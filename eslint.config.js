@@ -18,6 +18,28 @@ const NODE_IO_MODULES = [
   "node:child_process",
 ];
 
+// Guessed until the service picks its providers: the provider integration adds its SDK here if it is missing.
+const PROVIDER_SDK_PATTERNS = [
+  "openai",
+  "@anthropic-ai/*",
+  "@google/genai",
+  "@google/generative-ai",
+  "@mistralai/*",
+  "replicate",
+  "@fal-ai/*",
+  "groq-sdk",
+  "together-ai",
+  "@ai-sdk/*",
+];
+
+// Servers use @ckb-ccc/shell or @ckb-ccc/core; these connect a wallet in a browser.
+const BROWSER_WALLET_MODULES = [
+  "@ckb-ccc/connector-react",
+  "@ckb-ccc/connector",
+  "@ckb-ccc/ccc",
+  "@joyid/ckb",
+];
+
 function boundary(files, { patterns = [], paths = [] }) {
   return {
     files,
@@ -28,6 +50,12 @@ function boundary(files, { patterns = [], paths = [] }) {
 }
 
 const ioModules = (message) => NODE_IO_MODULES.map((name) => ({ name, message }));
+
+// A pattern group, unlike a `paths` entry, also refuses subpaths such as react-dom/client.
+const packages = (names, message) => ({
+  group: names.flatMap((name) => [name, `${name}/*`]),
+  message,
+});
 
 export default defineConfig([
   { ignores: ["**/dist/**", "**/coverage/**"] },
@@ -64,7 +92,7 @@ export default defineConfig([
       "no-restricted-imports": ["error", { patterns: [PARENT_IMPORT_PATTERN] }],
     },
   },
-  boundary(["packages/core/**/*.ts"], {
+  boundary(["packages/core/**/*.{ts,tsx}"], {
     patterns: [
       {
         group: ["@payasyouask/*"],
@@ -73,30 +101,44 @@ export default defineConfig([
     ],
     paths: ioModules("packages/core performs no I/O: pass the data in."),
   }),
-  boundary(["packages/fiber/**/*.ts"], {
+  boundary(["packages/fiber/**/*.{ts,tsx}"], {
     patterns: [
       {
         group: ["@payasyouask/*", "!@payasyouask/core"],
         message: "packages/fiber may depend on @payasyouask/core only.",
       },
+      {
+        group: PROVIDER_SDK_PATTERNS,
+        message: "packages/fiber knows nothing of the model providers.",
+      },
+      {
+        group: ["@payasyouask/core"],
+        importNamePattern: "[Vv]oucher|VOUCHER",
+        message: "packages/fiber knows nothing of vouchers.",
+      },
+      packages(["react", "react-dom"], "packages/fiber knows nothing of the user interface."),
     ],
-    paths: [{ name: "react", message: "packages/fiber knows nothing of the user interface." }],
   }),
-  boundary(["apps/service/**/*.ts", "apps/reseller/**/*.ts"], {
+  boundary(["apps/service/**/*.{ts,tsx}", "apps/reseller/**/*.{ts,tsx}"], {
     patterns: [
       {
         group: ["@payasyouask/web", "@payasyouask/web/*"],
         message: "Server code never imports the user app.",
       },
-    ],
-    paths: [
-      { name: "react", message: "Server code has no user interface." },
-      { name: "react-dom", message: "Server code has no user interface." },
       {
-        name: "@nervosnetwork/fiber-js",
+        group: ["@payasyouask/*", "!@payasyouask/core", "!@payasyouask/fiber"],
         message:
-          "Servers reach their own fnn over JSON-RPC (@payasyouask/fiber), never the in-page node.",
+          "apps/service and apps/reseller may depend on @payasyouask/core and @payasyouask/fiber only.",
       },
+      packages(["react", "react-dom"], "Server code has no user interface."),
+      packages(
+        ["@nervosnetwork/fiber-js"],
+        "Servers reach their own fnn over JSON-RPC (@payasyouask/fiber), never the in-page node.",
+      ),
+      packages(
+        BROWSER_WALLET_MODULES,
+        "Server code never imports browser wallet connectors; use @ckb-ccc/shell.",
+      ),
     ],
   }),
   boundary(["apps/web/src/**/*.{ts,tsx}"], {
@@ -109,6 +151,11 @@ export default defineConfig([
           "@payasyouask/reseller/*",
         ],
         message: "The user app never imports server code.",
+      },
+      {
+        group: PROVIDER_SDK_PATTERNS,
+        message:
+          "The user app never imports a model provider SDK: provider keys stay in the service.",
       },
     ],
     paths: ioModules("Browser code cannot use Node I/O."),
