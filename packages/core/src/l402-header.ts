@@ -10,10 +10,10 @@ const AUTHORIZATION_MAX_LENGTH = 512;
 const SCHEME_PREFIX = "l402 ";
 const LOWERCASE_HEX_PATTERN = /^[0-9a-f]+$/;
 const CREDENTIALS_PATTERN = /^([0-9a-f]+):([0-9a-f]{64})$/;
-// Printable ASCII without the space, '"' and '\', so the invoice needs no escaping inside a quoted string.
+// Printable ASCII without the space, '"' and '\': the invoice needs no escaping when quoted.
 const INVOICE_PATTERN = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 
-/** Throws `L402InputError` for a token that is not lowercase hex or an invoice that would need escaping. */
+/** Throws `L402InputError` for a token not in lowercase hex or an invoice that needs escaping. */
 export function formatL402Challenge(input: {
   readonly token: string;
   readonly invoice: string;
@@ -50,8 +50,8 @@ function parseL402Authorization(
 }
 
 /**
- * The preimage is 64 lowercase hex characters without Fiber's `0x`. Proves payment only for an invoice created with
- * SHA-256. Pure, so two concurrent requests can both pass: record `tokenId` with an atomic insert-if-absent.
+ * The preimage is 64 lowercase hex characters without Fiber's `0x`. Proves payment only for an
+ * invoice created with SHA-256. Pure: record `tokenId` with an atomic insert-if-absent.
  */
 export function verifyL402Authorization(input: {
   readonly authorization: string | undefined;
