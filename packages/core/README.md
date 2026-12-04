@@ -18,6 +18,8 @@ three outcomes of a polled operation. Used by the user app, the service and the 
 | `src/l402-token.ts`          | Mints and checks the single-use L402 token bound to one invoice              |
 | `src/l402-header.ts`         | Writes the `WWW-Authenticate` challenge and checks the `Authorization` retry |
 | `src/constant-time-equal.ts` | Compares secret bytes without leaking where they differ                      |
+| `src/invoice-check.ts`       | Checks a decoded invoice against its quote                                   |
+| `src/poll-outcome.ts`        | The three outcomes of a polled operation                                     |
 
 ## L402 tokens
 
@@ -51,6 +53,48 @@ What this does not guarantee:
   identifier with an atomic insert-if-absent and treats a conflict as `TOKEN_REUSED`.
 - The expiry bounds the paid retry, not the payment: set it beyond the invoice's expiry plus the time a payment may
   take, or a user who paid can be refused.
+
+## Invoice check
+
+`checkInvoice({ invoice, quote, nowMs })` runs before every payment and returns an `InvoiceCheck`.
+`invoice` is a `DecodedInvoice`: the node's `parse_invoice` result, converted by the caller to
+`bigint` shannons, a creation time in milliseconds and an expiry in seconds. `quote` is an
+`InvoiceQuote`, what the user was shown. Both name the network as a `FiberCurrency`. The result
+is `{ ok: invoice }` or `{ refuse: code }`, where the code is an `InvoiceRefusalCode`, one of
+`INVOICE_REFUSAL_CODES`. The first failure, in this order, is the one reported:
+
+| Code                        | Refused when                                                |
+| --------------------------- | ----------------------------------------------------------- |
+| `INVOICE_CURRENCY_MISMATCH` | Another network, or paid in a token instead of CKB          |
+| `INVOICE_AMOUNT_MISMATCH`   | Any amount other than the quote, or no amount               |
+| `INVOICE_PAYEE_MISMATCH`    | Another node, or no node, as payee                          |
+| `INVOICE_EXPIRED`           | Expired at `nowMs`, no expiry stated, or times out of range |
+
+The amount must equal the quote exactly, lower as well as higher. A reseller's commission is not
+part of the invoice: it is a routing fee the reseller keeps when it forwards the payment, paid on
+top of the invoice and capped when the payment is sent.
+
+Not guaranteed: an invoice accepted close to its expiry can still expire while the payment is in
+flight, and the check does not verify the invoice's signature. The check throws `RangeError` only
+when the quoted amount is not positive or `nowMs` is not a non-negative integer; nothing in the
+invoice itself makes it throw.
+
+## Poll outcomes
+
+Every wait on a payment, an invoice or a channel ends in one of three outcomes, a `PollOutcome<T>`
+(the values are `POLL_OUTCOMES`), each carrying `lastObserved`, the last value seen:
+
+- `reached`: the awaited final state was observed.
+- `failed`: a final failure was observed.
+- `timeout`: the deadline passed with no final state. This means "we can't confirm yet", never a
+  failure: the same invoice is checked again or retried, never replaced by a second one.
+  `lastObserved` is `undefined` if nothing was observed.
+
+`decidePollOutcome({ observation, nowMs, deadlineMs })` is one step of a polling loop: it returns
+the outcome, or `undefined` to poll again. The caller maps the polled system's own state to a
+`PollObservation<T>`: `reached` or `failed` with the value seen, or `pending` with the value seen so
+far, if any. A known final state wins even past the deadline, and a time that is not finite ends the
+wait as a `timeout` instead of polling forever.
 
 ## Run
 

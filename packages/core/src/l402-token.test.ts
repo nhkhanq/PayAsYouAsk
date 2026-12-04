@@ -11,7 +11,7 @@ import {
   type L402InputErrorCode,
 } from "#src/l402-token.ts";
 
-// Wraps the real comparison: the spy only observes which bytes reach the helper, every result stays real.
+// Wraps the real comparison: the spy only sees which bytes reach the helper; results stay real.
 vi.mock(import("#src/constant-time-equal.ts"), async (importOriginal) => {
   const actual = await importOriginal();
   return { constantTimeEqual: vi.fn(actual.constantTimeEqual) };
