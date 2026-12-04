@@ -1,0 +1,67 @@
+name: Bug report
+description: Something does not behave as documented.
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If the problem could let someone take, lock or misreport money, stop here and report it
+        privately instead, through "Report a security vulnerability" on the new issue page.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is wrong, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps from a clean start. Include the network (local, testnet) and the role (user, reseller).
+      placeholder: |
+        1. Redeem a demo voucher on Android Chrome
+        2. Send one chat message on the low-cost model
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead, with the exact message shown and any payment or transaction hash.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - User app
+        - Service
+        - Reseller kit
+        - Core rules (prices, tokens, vouchers)
+        - Fiber integration
+        - CKB integration
+        - Documentation or tooling
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: PayAsYouAsk commit, browser and version, operating system, Fiber node version.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines. Remove secrets, keys, tokens and personal data first.
+      render: text
