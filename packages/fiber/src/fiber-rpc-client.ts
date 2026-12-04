@@ -1,0 +1,447 @@
+import type { FiberCurrency } from "@payasyouask/core";
+import {
+  encodeQuantity,
+  readArray,
+  readBoolean,
+  readEnum,
+  readField,
+  readHash256,
+  readHexBytes,
+  readNull,
+  readOptional,
+  readPubkey,
+  readRecord,
+  readString,
+  readStringArray,
+  readU128,
+  readU64,
+  type JsonRecord,
+  type QuantityWidth,
+  type Reader,
+} from "#src/rpc-decode.ts";
+import { FiberRpcError } from "#src/rpc-error.ts";
+import { createFiberRpcTransport, type FiberRpcTransportOptions } from "#src/rpc-transport.ts";
+import {
+  CHANNEL_STATE_NAMES,
+  CKB_INVOICE_STATUSES,
+  HASH_ALGORITHMS,
+  INBOUND_TLC_STATUSES,
+  OUTBOUND_TLC_STATUSES,
+  SCRIPT_HASH_TYPES,
+  type Channel,
+  type ChannelInfo,
+  type ChannelState,
+  type ChannelUpdateInfo,
+  type CkbInvoice,
+  type GraphChannelsParams,
+  type GraphChannelsResult,
+  type Htlc,
+  type InvoiceAttribute,
+  type InvoiceResult,
+  type ListChannelsParams,
+  type NewInvoiceParams,
+  type NewInvoiceResult,
+  type NodeInfo,
+  type OpenChannelParams,
+  type OpenChannelResult,
+  type Script,
+  type SettleInvoiceParams,
+  type ShutdownChannelParams,
+  type TlcStatus,
+  type UdtCfgInfo,
+  type UpdateChannelParams,
+} from "#src/rpc-types.ts";
+
+export type FiberRpcClientOptions = FiberRpcTransportOptions;
+
+export type FiberRpcClient = {
+  readonly newInvoice: (params: NewInvoiceParams) => Promise<NewInvoiceResult>;
+  readonly getInvoice: (paymentHash: string) => Promise<InvoiceResult>;
+  /** fnn also cancels a `Received` hold, though its README says `Open` only. */
+  readonly cancelInvoice: (paymentHash: string) => Promise<InvoiceResult>;
+  readonly settleInvoice: (params: SettleInvoiceParams) => Promise<undefined>;
+  readonly listChannels: (params?: ListChannelsParams) => Promise<readonly Channel[]>;
+  readonly openChannel: (params: OpenChannelParams) => Promise<OpenChannelResult>;
+  readonly updateChannel: (params: UpdateChannelParams) => Promise<undefined>;
+  readonly shutdownChannel: (params: ShutdownChannelParams) => Promise<undefined>;
+  readonly nodeInfo: () => Promise<NodeInfo>;
+  readonly graphChannels: (params?: GraphChannelsParams) => Promise<GraphChannelsResult>;
+};
+
+const CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
+const HASH256_PARAM_PATTERN = /^0x[0-9a-fA-F]{64}$/;
+const PUBKEY_PARAM_PATTERN = /^(?:0x)?0[23][0-9a-fA-F]{64}$/;
+
+function readScript(value: unknown, path: string): Script {
+  const record = readRecord(value, path);
+  return {
+    code_hash: readField(record, "code_hash", path, readHash256),
+    hash_type: readField(record, "hash_type", path, (entry, at) =>
+      readEnum(entry, at, SCRIPT_HASH_TYPES),
+    ),
+    args: readField(record, "args", path, readHexBytes),
+  };
+}
+
+function readAttribute(value: unknown, path: string): InvoiceAttribute {
+  const record = readRecord(value, path);
+  const keys = Object.keys(record);
+  const [key] = keys;
+  if (keys.length !== 1 || key === undefined) {
+    throw new FiberRpcError("RPC_INVALID_RESPONSE", `${path}: expected a single-key attribute`);
+  }
+  const at = `${path}.${key}`;
+  const entry = record[key];
+  switch (key) {
+    case "final_htlc_timeout":
+      return { final_htlc_timeout: readU64(entry, at) };
+    case "final_htlc_minimum_expiry_delta":
+      return { final_htlc_minimum_expiry_delta: readU64(entry, at) };
+    case "expiry_time":
+      return { expiry_time: readU64(entry, at) };
+    case "description":
+      return { description: readString(entry, at) };
+    case "fallback_addr":
+      return { fallback_addr: readString(entry, at) };
+    case "udt_script":
+      return { udt_script: readHexBytes(entry, at) };
+    case "payee_public_key":
+      return { payee_public_key: readPubkey(entry, at) };
+    case "hash_algorithm":
+      return { hash_algorithm: readEnum(entry, at, HASH_ALGORITHMS) };
+    case "feature":
+      return { feature: readStringArray(entry, at) };
+    case "payment_secret":
+      return { payment_secret: readString(entry, at) };
+    default:
+      throw new FiberRpcError("RPC_INVALID_RESPONSE", `${path}: unknown attribute`);
+  }
+}
+
+function readInvoice(value: unknown, path: string): CkbInvoice {
+  const record = readRecord(value, path);
+  const data = readField(record, "data", path, readRecord);
+  const dataPath = `${path}.data`;
+  return {
+    currency: readField(record, "currency", path, (entry, at) => readEnum(entry, at, CURRENCIES)),
+    amount: readOptional(record, "amount", path, readU128),
+    signature: readOptional(record, "signature", path, readString),
+    data: {
+      timestamp: readField(data, "timestamp", dataPath, readU128),
+      payment_hash: readField(data, "payment_hash", dataPath, readHash256),
+      attrs: readField(data, "attrs", dataPath, (entry, at) => readArray(entry, at, readAttribute)),
+    },
+  };
+}
+
+function readNewInvoiceResult(value: unknown, path: string): NewInvoiceResult {
+  const record = readRecord(value, path);
+  return {
+    invoice_address: readField(record, "invoice_address", path, readString),
+    invoice: readField(record, "invoice", path, readInvoice),
+  };
+}
+
+function readInvoiceResult(value: unknown, path: string): InvoiceResult {
+  const record = readRecord(value, path);
+  return {
+    ...readNewInvoiceResult(record, path),
+    status: readField(record, "status", path, (entry, at) =>
+      readEnum(entry, at, CKB_INVOICE_STATUSES),
+    ),
+  };
+}
+
+// The fnn docs show `state_flags` both as a list and, in older notes, as "A | B": accept both.
+function readStateFlags(value: unknown, path: string): readonly string[] {
+  if (typeof value !== "string") return readStringArray(value, path);
+  return value
+    .split("|")
+    .map((flag) => flag.trim())
+    .filter((flag) => flag.length > 0);
+}
+
+function readChannelState(value: unknown, path: string): ChannelState {
+  const record = readRecord(value, path);
+  return {
+    state_name: readField(record, "state_name", path, (entry, at) =>
+      readEnum(entry, at, CHANNEL_STATE_NAMES),
+    ),
+    state_flags: readOptional(record, "state_flags", path, readStateFlags) ?? [],
+  };
+}
+
+function readTlcStatus(value: unknown, path: string): TlcStatus {
+  const record = readRecord(value, path);
+  if (Object.keys(record).length !== 1) {
+    throw new FiberRpcError("RPC_INVALID_RESPONSE", `${path}: expected Inbound or Outbound`);
+  }
+  if ("Inbound" in record) {
+    return {
+      Inbound: readField(record, "Inbound", path, (e, at) => readEnum(e, at, INBOUND_TLC_STATUSES)),
+    };
+  }
+  return {
+    Outbound: readField(record, "Outbound", path, (e, at) =>
+      readEnum(e, at, OUTBOUND_TLC_STATUSES),
+    ),
+  };
+}
+
+function readHtlc(value: unknown, path: string): Htlc {
+  const record = readRecord(value, path);
+  return {
+    id: readField(record, "id", path, readU64),
+    amount: readField(record, "amount", path, readU128),
+    payment_hash: readField(record, "payment_hash", path, readHash256),
+    expiry: readField(record, "expiry", path, readU64),
+    forwarding_channel_id: readOptional(record, "forwarding_channel_id", path, readHash256),
+    forwarding_tlc_id: readOptional(record, "forwarding_tlc_id", path, readU64),
+    status: readField(record, "status", path, readTlcStatus),
+  };
+}
+
+function readChannel(value: unknown, path: string): Channel {
+  const record = readRecord(value, path);
+  const u128 = (key: string): bigint => readField(record, key, path, readU128);
+  return {
+    channel_id: readField(record, "channel_id", path, readHash256),
+    is_public: readField(record, "is_public", path, readBoolean),
+    is_acceptor: readField(record, "is_acceptor", path, readBoolean),
+    is_one_way: readField(record, "is_one_way", path, readBoolean),
+    channel_outpoint: readOptional(record, "channel_outpoint", path, readHexBytes),
+    pubkey: readField(record, "pubkey", path, readPubkey),
+    funding_udt_type_script: readOptional(record, "funding_udt_type_script", path, readScript),
+    state: readField(record, "state", path, readChannelState),
+    local_balance: u128("local_balance"),
+    offered_tlc_balance: u128("offered_tlc_balance"),
+    remote_balance: u128("remote_balance"),
+    received_tlc_balance: u128("received_tlc_balance"),
+    pending_tlcs: readField(record, "pending_tlcs", path, (e, at) => readArray(e, at, readHtlc)),
+    latest_commitment_transaction_hash: readOptional(
+      record,
+      "latest_commitment_transaction_hash",
+      path,
+      readHash256,
+    ),
+    created_at: readField(record, "created_at", path, readU64),
+    enabled: readField(record, "enabled", path, readBoolean),
+    tlc_expiry_delta: readField(record, "tlc_expiry_delta", path, readU64),
+    tlc_fee_proportional_millionths: u128("tlc_fee_proportional_millionths"),
+    shutdown_transaction_hash: readOptional(record, "shutdown_transaction_hash", path, readHash256),
+    failure_detail: readOptional(record, "failure_detail", path, readString),
+  };
+}
+
+function readUdtCfgInfo(value: unknown, path: string): UdtCfgInfo {
+  const record = readRecord(value, path);
+  const script = readField(record, "script", path, readRecord);
+  const scriptPath = `${path}.script`;
+  return {
+    name: readField(record, "name", path, readString),
+    script: {
+      code_hash: readField(script, "code_hash", scriptPath, readHash256),
+      hash_type: readField(script, "hash_type", scriptPath, (e, at) =>
+        readEnum(e, at, SCRIPT_HASH_TYPES),
+      ),
+      args: readField(script, "args", scriptPath, readString),
+    },
+    auto_accept_amount: readOptional(record, "auto_accept_amount", path, readU128),
+  };
+}
+
+function readNodeInfo(value: unknown, path: string): NodeInfo {
+  const record = readRecord(value, path);
+  const u64 = (key: string): bigint => readField(record, key, path, readU64);
+  const u128 = (key: string): bigint => readField(record, key, path, readU128);
+  return {
+    version: readField(record, "version", path, readString),
+    commit_hash: readField(record, "commit_hash", path, readString),
+    pubkey: readField(record, "pubkey", path, readPubkey),
+    features: readField(record, "features", path, readStringArray),
+    node_name: readOptional(record, "node_name", path, readString),
+    addresses: readField(record, "addresses", path, readStringArray),
+    chain_hash: readField(record, "chain_hash", path, readHash256),
+    open_channel_auto_accept_min_ckb_funding_amount: u128(
+      "open_channel_auto_accept_min_ckb_funding_amount",
+    ),
+    auto_accept_channel_ckb_funding_amount: u128("auto_accept_channel_ckb_funding_amount"),
+    default_funding_lock_script: readField(record, "default_funding_lock_script", path, readScript),
+    tlc_expiry_delta: u64("tlc_expiry_delta"),
+    tlc_min_value: u128("tlc_min_value"),
+    tlc_fee_proportional_millionths: u128("tlc_fee_proportional_millionths"),
+    channel_count: u64("channel_count"),
+    pending_channel_count: u64("pending_channel_count"),
+    peers_count: u64("peers_count"),
+    udt_cfg_infos: readField(record, "udt_cfg_infos", path, (e, at) =>
+      readArray(e, at, readUdtCfgInfo),
+    ),
+  };
+}
+
+function readChannelUpdateInfo(value: unknown, path: string): ChannelUpdateInfo {
+  const record = readRecord(value, path);
+  return {
+    timestamp: readField(record, "timestamp", path, readU64),
+    enabled: readField(record, "enabled", path, readBoolean),
+    outbound_liquidity: readOptional(record, "outbound_liquidity", path, readU128),
+    tlc_expiry_delta: readField(record, "tlc_expiry_delta", path, readU64),
+    tlc_minimum_value: readField(record, "tlc_minimum_value", path, readU128),
+    fee_rate: readField(record, "fee_rate", path, readU64),
+  };
+}
+
+function readChannelInfo(value: unknown, path: string): ChannelInfo {
+  const record = readRecord(value, path);
+  return {
+    channel_outpoint: readField(record, "channel_outpoint", path, readHexBytes),
+    node1: readField(record, "node1", path, readPubkey),
+    node2: readField(record, "node2", path, readPubkey),
+    created_timestamp: readField(record, "created_timestamp", path, readU64),
+    update_info_of_node1: readOptional(record, "update_info_of_node1", path, readChannelUpdateInfo),
+    update_info_of_node2: readOptional(record, "update_info_of_node2", path, readChannelUpdateInfo),
+    capacity: readField(record, "capacity", path, readU128),
+    chain_hash: readField(record, "chain_hash", path, readHash256),
+    udt_type_script: readOptional(record, "udt_type_script", path, readScript),
+  };
+}
+
+function readGraphChannels(value: unknown, path: string): GraphChannelsResult {
+  const record = readRecord(value, path);
+  return {
+    channels: readField(record, "channels", path, (e, at) => readArray(e, at, readChannelInfo)),
+    last_cursor: readField(record, "last_cursor", path, readHexBytes),
+  };
+}
+
+type Quantities = Readonly<Record<string, QuantityWidth>>;
+
+function toWire(params: object, quantities: Quantities): JsonRecord {
+  const wire: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) continue;
+    const width = quantities[key];
+    wire[key] = width === undefined ? value : encodeQuantity(value, width, key);
+  }
+  return wire;
+}
+
+function assertParam(isValid: boolean, message: string): void {
+  if (!isValid) throw new FiberRpcError("RPC_INVALID_PARAMS", message);
+}
+
+function assertHash256(value: unknown, name: string): void {
+  assertParam(
+    typeof value === "string" && HASH256_PARAM_PATTERN.test(value),
+    `${name}: expected 0x and 64 hex digits`,
+  );
+}
+
+function assertPubkey(value: unknown, name: string): void {
+  assertParam(
+    typeof value === "string" && PUBKEY_PARAM_PATTERN.test(value),
+    `${name}: expected a compressed public key in hex`,
+  );
+}
+
+export function createFiberRpcClient(options: FiberRpcClientOptions): FiberRpcClient {
+  const transport = createFiberRpcTransport(options);
+
+  async function call<T>(
+    method: string,
+    params: JsonRecord,
+    read: Reader<T>,
+    secrets: readonly string[] = [],
+  ): Promise<T> {
+    return transport.call({ method, params, read, secrets });
+  }
+
+  return {
+    async newInvoice(params) {
+      // README:678: "If preimage is set, hash must be absent". Without either, fnn picks a preimage
+      // and a lost reply leaves no hash to look the invoice up by.
+      const given: { readonly payment_preimage?: unknown; readonly payment_hash?: unknown } =
+        params;
+      assertParam(
+        (given.payment_preimage === undefined) !== (given.payment_hash === undefined),
+        "new_invoice: give exactly one of payment_preimage and payment_hash",
+      );
+      if (params.payment_preimage !== undefined) {
+        assertHash256(params.payment_preimage, "payment_preimage");
+      }
+      if (params.payment_hash !== undefined) assertHash256(params.payment_hash, "payment_hash");
+      const wire = toWire(params, {
+        amount: "u128",
+        expiry: "u64",
+        final_expiry_delta: "u64",
+      });
+      const secrets = params.payment_preimage === undefined ? [] : [params.payment_preimage];
+      return call("new_invoice", wire, readNewInvoiceResult, secrets);
+    },
+    async getInvoice(paymentHash) {
+      assertHash256(paymentHash, "payment_hash");
+      return call("get_invoice", { payment_hash: paymentHash }, readInvoiceResult);
+    },
+    async cancelInvoice(paymentHash) {
+      assertHash256(paymentHash, "payment_hash");
+      return call("cancel_invoice", { payment_hash: paymentHash }, readInvoiceResult);
+    },
+    async settleInvoice(params) {
+      assertHash256(params.payment_hash, "payment_hash");
+      assertHash256(params.payment_preimage, "payment_preimage");
+      const wire = { payment_hash: params.payment_hash, payment_preimage: params.payment_preimage };
+      return call("settle_invoice", wire, readNull, [params.payment_preimage]);
+    },
+    async listChannels(params = {}) {
+      assertParam(
+        params.include_closed !== true || params.only_pending !== true,
+        "list_channels: include_closed and only_pending exclude each other",
+      );
+      if (params.pubkey !== undefined) assertPubkey(params.pubkey, "pubkey");
+      return call("list_channels", toWire(params, {}), (value, path) =>
+        readField(readRecord(value, path), "channels", path, (e, at) =>
+          readArray(e, at, readChannel),
+        ),
+      );
+    },
+    async openChannel(params) {
+      assertPubkey(params.pubkey, "pubkey");
+      const wire = toWire(params, {
+        funding_amount: "u128",
+        commitment_delay_epoch: "u64",
+        commitment_fee_rate: "u64",
+        funding_fee_rate: "u64",
+        tlc_expiry_delta: "u64",
+        tlc_min_value: "u128",
+        tlc_fee_proportional_millionths: "u128",
+        max_tlc_value_in_flight: "u128",
+        max_tlc_number_in_flight: "u64",
+      });
+      return call("open_channel", wire, (value, path) => {
+        const record = readRecord(value, path);
+        return {
+          temporary_channel_id: readField(record, "temporary_channel_id", path, readHash256),
+        };
+      });
+    },
+    async updateChannel(params) {
+      assertHash256(params.channel_id, "channel_id");
+      const wire = toWire(params, {
+        tlc_expiry_delta: "u64",
+        tlc_minimum_value: "u128",
+        tlc_fee_proportional_millionths: "u128",
+      });
+      return call("update_channel", wire, readNull);
+    },
+    async shutdownChannel(params) {
+      assertHash256(params.channel_id, "channel_id");
+      return call("shutdown_channel", toWire(params, { fee_rate: "u64" }), readNull);
+    },
+    async nodeInfo() {
+      return call("node_info", {}, readNodeInfo);
+    },
+    async graphChannels(params = {}) {
+      return call("graph_channels", toWire(params, { limit: "u64" }), readGraphChannels);
+    },
+  };
+}
