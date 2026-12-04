@@ -7,8 +7,7 @@ describe("decidePollOutcome", () => {
   it("keeps polling while the state is pending and the deadline is ahead", () => {
     expect(
       decidePollOutcome({
-        lastObserved: "Inflight",
-        observation: "pending",
+        observation: { state: "pending", value: "Inflight" },
         nowMs: DEADLINE_MS - 1,
         deadlineMs: DEADLINE_MS,
       }),
@@ -17,8 +16,7 @@ describe("decidePollOutcome", () => {
 
   it("reports a pending state at the deadline as a timeout, neither reached nor failed", () => {
     const result = decidePollOutcome({
-      lastObserved: "Inflight",
-      observation: "pending",
+      observation: { state: "pending", value: "Inflight" },
       nowMs: DEADLINE_MS,
       deadlineMs: DEADLINE_MS,
     });
@@ -30,8 +28,7 @@ describe("decidePollOutcome", () => {
   it("reports a timeout with nothing observed when nothing arrived before the deadline", () => {
     expect(
       decidePollOutcome({
-        lastObserved: undefined,
-        observation: undefined,
+        observation: { state: "pending", value: undefined },
         nowMs: DEADLINE_MS + 1,
         deadlineMs: DEADLINE_MS,
       }),
@@ -41,8 +38,7 @@ describe("decidePollOutcome", () => {
   it("reports reached when the final state is observed before the deadline", () => {
     expect(
       decidePollOutcome({
-        lastObserved: "Success",
-        observation: "reached",
+        observation: { state: "reached", value: "Success" },
         nowMs: 0,
         deadlineMs: DEADLINE_MS,
       }),
@@ -52,8 +48,7 @@ describe("decidePollOutcome", () => {
   it("reports failed when a failure is observed before the deadline", () => {
     expect(
       decidePollOutcome({
-        lastObserved: "Failed",
-        observation: "failed",
+        observation: { state: "failed", value: "Failed" },
         nowMs: 0,
         deadlineMs: DEADLINE_MS,
       }),
@@ -63,42 +58,25 @@ describe("decidePollOutcome", () => {
   it("prefers a known final state over a passed deadline", () => {
     expect(
       decidePollOutcome({
-        lastObserved: "Success",
-        observation: "reached",
+        observation: { state: "reached", value: "Success" },
         nowMs: DEADLINE_MS + 5000,
         deadlineMs: DEADLINE_MS,
       }),
     ).toEqual({ outcome: "reached", lastObserved: "Success" });
   });
 
-  it("throws a RangeError when a time is not finite", () => {
-    expect(() =>
+  it.each([
+    ["a NaN now", Number.NaN, DEADLINE_MS],
+    ["a NaN deadline", 0, Number.NaN],
+    ["an infinite deadline", 0, Number.POSITIVE_INFINITY],
+  ])("ends the wait as a timeout on %s instead of polling forever", (_, nowMs, deadlineMs) => {
+    expect(
       decidePollOutcome({
-        lastObserved: undefined,
-        observation: undefined,
-        nowMs: Number.NaN,
-        deadlineMs: DEADLINE_MS,
+        observation: { state: "pending", value: "Inflight" },
+        nowMs,
+        deadlineMs,
       }),
-    ).toThrow(RangeError);
-    expect(() =>
-      decidePollOutcome({
-        lastObserved: undefined,
-        observation: undefined,
-        nowMs: 0,
-        deadlineMs: Number.POSITIVE_INFINITY,
-      }),
-    ).toThrow(RangeError);
-  });
-
-  it("throws a RangeError when a final state comes without the observed value", () => {
-    expect(() =>
-      decidePollOutcome({
-        lastObserved: undefined,
-        observation: "reached",
-        nowMs: 0,
-        deadlineMs: DEADLINE_MS,
-      }),
-    ).toThrow(RangeError);
+    ).toEqual({ outcome: "timeout", lastObserved: "Inflight" });
   });
 
   it("has exactly three outcomes", () => {

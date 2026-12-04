@@ -90,12 +90,11 @@ Every wait on a payment, an invoice or a channel ends in one of three outcomes, 
   failure: the same invoice is checked again or retried, never replaced by a second one.
   `lastObserved` is `undefined` if nothing was observed.
 
-`decidePollOutcome({ lastObserved, observation, nowMs, deadlineMs })` is one step of a polling
-loop: it returns the outcome, or `undefined` to poll again. A known final state wins even when
-observed past the deadline. The caller maps the polled system's own states to a `PollObservation`:
-`reached`, `failed` or `pending`, or passes `undefined` when nothing was observed yet. It throws
-`RangeError` when `nowMs` or `deadlineMs` is not finite, or when `observation` is `reached` or
-`failed` but `lastObserved` is `undefined`.
+`decidePollOutcome({ observation, nowMs, deadlineMs })` is one step of a polling loop: it returns
+the outcome, or `undefined` to poll again. The caller maps the polled system's own state to a
+`PollObservation<T>`: `reached` or `failed` with the value seen, or `pending` with the value seen so
+far, if any. A known final state wins even past the deadline, and a time that is not finite ends the
+wait as a `timeout` instead of polling forever.
 
 ## Run
 
