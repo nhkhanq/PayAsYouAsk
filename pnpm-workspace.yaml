@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+
+saveExact: true
+minimumReleaseAge: 20160
+minimumReleaseAgeExclude:
+  - fiber-test-lab
