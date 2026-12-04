@@ -22,13 +22,44 @@ enforces free tries and daily budget caps.
 
 ## Contents
 
-| Module                         | What                                                    |
-| ------------------------------ | ------------------------------------------------------- |
-| `src/package-manifest.test.ts` | Checks that dependencies are exact and stay server-side |
+| Module                         | What                                                                    |
+| ------------------------------ | ----------------------------------------------------------------------- |
+| `src/main.ts`                  | Entry point: reads the configuration, starts the HTTP server            |
+| `src/config.ts`                | Reads and validates the environment; a bad value stops the start        |
+| `src/logger.ts`                | JSON log lines with every secret value redacted                         |
+| `src/node-probe.ts`            | Asks the Fiber node for `node_info`: reachable, unreachable or unknown  |
+| `src/server.ts`                | HTTP server: `GET /health`, a request id on every response and log line |
+| `src/package-manifest.test.ts` | Checks that dependencies are exact and stay server-side                 |
+
+## Configuration
+
+Read from the environment only, once at start. A missing or malformed value stops the process with a message that names
+the variable, never its value.
+
+| Variable                  | Required | What                                                                   |
+| ------------------------- | -------- | ---------------------------------------------------------------------- |
+| `FIBER_RPC_URL`           | Yes      | `http` or `https` URL of the service's own Fiber node RPC              |
+| `L402_ROOT_KEY`           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes           |
+| `FIBER_RPC_TOKEN`         | No       | Bearer token for the node RPC, needed only when it is not on localhost |
+| `PROVIDER_<NAME>_API_KEY` | No       | API key of one model provider; any number of them                      |
+| `SERVICE_HOST`            | No       | Address to listen on, default `127.0.0.1`                              |
+| `SERVICE_PORT`            | No       | Port to listen on, an integer from 1 to 65535, default `8080`          |
+
+`FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
+host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
+
+`L402_ROOT_KEY`, `FIBER_RPC_TOKEN` and every provider key are secrets: they are redacted from every log line.
+
+## Health
+
+`GET /health` answers `200 {"service":"ok","node":"reachable"}` when the node answers, and `503` with `"node"` set to
+`"unreachable"` (no connection, an HTTP error or a reply that is not JSON-RPC) or `"unknown"` (no answer in time: we
+can't confirm yet).
 
 ## Run
 
 ```sh
+pnpm --filter @payasyouask/service start
 pnpm --filter @payasyouask/service test
 pnpm --filter @payasyouask/service typecheck
 ```
