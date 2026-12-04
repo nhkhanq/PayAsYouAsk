@@ -13,3 +13,18 @@ export {
   type L402RefusalCode,
   type L402TokenFields,
 } from "#src/l402-token.ts";
+export {
+  checkInvoice,
+  INVOICE_REFUSAL_CODES,
+  type DecodedInvoice,
+  type FiberCurrency,
+  type InvoiceCheck,
+  type InvoiceQuote,
+  type InvoiceRefusalCode,
+} from "#src/invoice-check.ts";
+export {
+  decidePollOutcome,
+  POLL_OUTCOMES,
+  type PollObservation,
+  type PollOutcome,
+} from "#src/poll-outcome.ts";
