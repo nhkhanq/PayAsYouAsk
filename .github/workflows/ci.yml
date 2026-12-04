@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop, staging, canary]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, version from packageManager
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
+  pull-request-title:
+    name: Pull request title is a Conventional Commits header
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|refactor|perf|test|docs|build|ci|chore|revert'
+          scopes='core|fiber|ckb|service|reseller|web|deploy|repo|deps|docs'
+          pattern="^(${types})\((${scopes})\)!?: [a-z0-9].*[^.]$"
+          if ! printf '%s' "$TITLE" | grep -Eq "$pattern"; then
+            echo "Title must look like 'feat(core): refuse reused tokens' (types: ${types}; scopes: ${scopes})." >&2
+            exit 1
+          fi
+          if [ "${#TITLE}" -gt 72 ]; then
+            echo "Title is ${#TITLE} characters; the header may have at most 72." >&2
+            exit 1
+          fi
