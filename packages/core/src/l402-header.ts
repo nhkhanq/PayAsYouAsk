@@ -13,11 +13,7 @@ const CREDENTIALS_PATTERN = /^([0-9a-f]+):([0-9a-f]{64})$/;
 // Printable ASCII without the space, '"' and '\', so the invoice needs no escaping inside a quoted string.
 const INVOICE_PATTERN = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 
-/**
- * Formats the `WWW-Authenticate` value of a 402 answer: `L402 token="<token>", invoice="<invoice>"`. Throws
- * `L402InputError` with `TOKEN_FIELD_INVALID` for a token that is not lowercase hex, or `INVOICE_INVALID` for an
- * empty invoice or one with a character that would need escaping.
- */
+/** Throws `L402InputError` for a token that is not lowercase hex or an invoice that would need escaping. */
 export function formatL402Challenge(input: {
   readonly token: string;
   readonly invoice: string;
@@ -54,15 +50,8 @@ function parseL402Authorization(
 }
 
 /**
- * Checks the `Authorization` value of a paid retry, `L402 <token>:<preimage>`: scheme in any case, one space, the
- * token as minted, and the preimage as 64 lowercase hex characters without `0x` (the client strips the prefix Fiber
- * adds). Returns the grant, or a refusal: `TOKEN_MALFORMED` for any other shape, then the token check's refusals in
- * order (`TOKEN_SIGNATURE_INVALID`, `TOKEN_EXPIRED`, `PREIMAGE_MISMATCH`, `TOKEN_REUSED`). Never throws on the header;
- * throws `L402InputError` only for a bad `l402RootKey` or `nowMs`.
- *
- * The payment is proven only when the invoice was created with SHA-256 as its hash algorithm. This check is pure: two
- * concurrent requests can both pass, so the caller records the grant's `tokenId` with an atomic insert-if-absent and
- * treats a conflict as `TOKEN_REUSED`.
+ * The preimage is 64 lowercase hex characters without Fiber's `0x`. Proves payment only for an invoice created with
+ * SHA-256. Pure, so two concurrent requests can both pass: record `tokenId` with an atomic insert-if-absent.
  */
 export function verifyL402Authorization(input: {
   readonly authorization: string | undefined;

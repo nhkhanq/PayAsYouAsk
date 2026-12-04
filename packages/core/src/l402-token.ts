@@ -5,19 +5,11 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { constantTimeEqual } from "#src/constant-time-equal.ts";
 
-/** Length of the random token identifier the caller supplies, in bytes. */
 export const L402_TOKEN_ID_BYTES = 16;
-/** Shortest root key accepted, in bytes: the output size of SHA-256. */
+/** The output size of SHA-256. */
 export const L402_ROOT_KEY_MIN_BYTES = 32;
-/** Longest model name a token can carry, in characters. */
 export const L402_MODEL_MAX_LENGTH = 64;
 
-/**
- * Why a presented token grants nothing. `TOKEN_MALFORMED`: the header or token is not in the expected shape.
- * `TOKEN_SIGNATURE_INVALID`: the token was not minted with this root key, or was changed. `TOKEN_EXPIRED`: the
- * current time is at or past its expiry. `PREIMAGE_MISMATCH`: the preimage does not hash to the token's payment hash,
- * so the payment is not proven. `TOKEN_REUSED`: the token already granted its one request.
- */
 export const L402_REFUSAL_CODES = [
   "TOKEN_MALFORMED",
   "TOKEN_SIGNATURE_INVALID",
@@ -115,11 +107,9 @@ export function assertL402CheckInputs(l402RootKey: Uint8Array, nowMs: number): v
 }
 
 /**
- * Mints the token for one invoice: a versioned binary record, MAC'd with HMAC-SHA-256 under `l402RootKey`, as
- * lowercase hex (222 to 348 characters). `tokenId` must be 16 fresh bytes from a CSPRNG: a repeated id makes a later
- * paid request look reused. `expiresAtMs` bounds the paid retry, not the payment, so set it past the invoice's expiry
- * plus the time a payment may take. Throws `L402InputError` (`ROOT_KEY_TOO_SHORT`, `TOKEN_ID_INVALID`,
- * `TOKEN_FIELD_INVALID`) for an argument out of range.
+ * `tokenId` must be 16 fresh bytes from a CSPRNG: a repeated id makes a later paid request look reused. Set
+ * `expiresAtMs` past the invoice's expiry plus the payment time: it bounds the paid retry, not the payment. Throws
+ * `L402InputError` for an argument out of range.
  */
 export function mintL402Token(
   input: L402TokenFields & {
@@ -197,10 +187,8 @@ function decodeFields(bytes: Uint8Array, macOffset: number): L402Grant {
 }
 
 /**
- * Checks a token and the preimage presented with it, in this order: shape (`TOKEN_MALFORMED`), MAC
- * (`TOKEN_SIGNATURE_INVALID`), expiry (`TOKEN_EXPIRED`), `sha256(preimage) == paymentHash` (`PREIMAGE_MISMATCH`), and
- * last `isTokenUsed` (`TOKEN_REUSED`), which is asked only about an authentic, unexpired, paid token. Throws
- * `L402InputError` only for a bad `l402RootKey` or `nowMs`.
+ * Refuses in the order of `L402_REFUSAL_CODES`, so `isTokenUsed` is asked only about an authentic, unexpired, paid
+ * token. Throws `L402InputError` only for a bad `l402RootKey` or `nowMs`.
  */
 export function checkL402Token(input: {
   readonly token: string;
