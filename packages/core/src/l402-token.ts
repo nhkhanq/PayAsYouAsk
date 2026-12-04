@@ -1,5 +1,5 @@
-// HMAC-SHA-256 and SHA-256 come from the audited @noble/hashes, the hashing library the CKB SDK itself depends on,
-// so the token's cryptography is never written by hand.
+// HMAC-SHA-256 and SHA-256 come from the audited @noble/hashes, which the CKB SDK also depends
+// on, so the token's cryptography is never written by hand.
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
@@ -46,8 +46,8 @@ export type L402InputErrorCode =
   | "INVOICE_INVALID";
 
 /**
- * Thrown for an argument the caller controls and got wrong (configuration or programming error), never for anything
- * a client sent. The message names the argument, never its value.
+ * Thrown for a caller's wrong argument (configuration or programming error), never for anything a
+ * client sent. The message names the argument, never its value.
  */
 export class L402InputError extends Error {
   override readonly name = "L402InputError";
@@ -93,8 +93,8 @@ function assertField(isValid: boolean, field: string): void {
 }
 
 /**
- * Checks the arguments of a token check that come from the caller, before any client input is read. Throws
- * `ROOT_KEY_TOO_SHORT`, or `NOW_INVALID` when `nowMs` is not a safe integer (a NaN would accept an expired token).
+ * Runs before any client input is read. Throws `ROOT_KEY_TOO_SHORT`, or `NOW_INVALID` when `nowMs`
+ * is not a safe integer (a NaN would accept an expired token).
  */
 export function assertL402CheckInputs(l402RootKey: Uint8Array, nowMs: number): void {
   assertRootKey(l402RootKey);
@@ -107,9 +107,9 @@ export function assertL402CheckInputs(l402RootKey: Uint8Array, nowMs: number): v
 }
 
 /**
- * `tokenId` must be 16 fresh bytes from a CSPRNG: a repeated id makes a later paid request look reused. Set
- * `expiresAtMs` past the invoice's expiry plus the payment time: it bounds the paid retry, not the payment. Throws
- * `L402InputError` for an argument out of range.
+ * `tokenId` must be 16 fresh bytes from a CSPRNG, or a later paid request looks reused. Set
+ * `expiresAtMs` past the invoice's expiry plus the payment time: it bounds the retry, not the
+ * payment. Throws `L402InputError` for an argument out of range.
  */
 export function mintL402Token(
   input: L402TokenFields & {
@@ -156,7 +156,7 @@ export function mintL402Token(
   return bytesToHex(bytes);
 }
 
-/** Reads only the version and lengths, which is all that may be trusted before the MAC is checked. */
+/** Reads only the version and lengths: all that may be trusted before the MAC is checked. */
 function decodeStructure(token: string): { bytes: Uint8Array; macOffset: number } | undefined {
   const maxHexLength = 2 * (FIXED_BYTES + L402_MODEL_MAX_LENGTH);
   if (token.length > maxHexLength || !LOWERCASE_HEX_PATTERN.test(token)) {
@@ -187,8 +187,8 @@ function decodeFields(bytes: Uint8Array, macOffset: number): L402Grant {
 }
 
 /**
- * Refuses in the order of `L402_REFUSAL_CODES`, so `isTokenUsed` is asked only about an authentic, unexpired, paid
- * token. Throws `L402InputError` only for a bad `l402RootKey` or `nowMs`.
+ * Refuses in the order of `L402_REFUSAL_CODES`, so `isTokenUsed` is asked only about an authentic,
+ * unexpired, paid token. Throws `L402InputError` only for a bad `l402RootKey` or `nowMs`.
  */
 export function checkL402Token(input: {
   readonly token: string;
