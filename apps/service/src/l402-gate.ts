@@ -171,7 +171,10 @@ export function createL402Gate(options: {
       });
       if ("refuse" in check) return check;
       const grant = check.ok;
-      if (grant.model !== model) return { refuse: "TOKEN_MODEL_MISMATCH" };
+      // A token priced by another table (an image) must not buy a chat use.
+      if (grant.model !== model || !quotes.has(grant.model)) {
+        return { refuse: "TOKEN_MODEL_MISMATCH" };
+      }
       let status: CkbInvoiceStatus;
       try {
         status = await node.readInvoiceStatus(grant.paymentHash);

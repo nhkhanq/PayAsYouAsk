@@ -146,4 +146,19 @@ describe("loadServiceConfig", () => {
       [TEST_ROOT_KEY_HEX, TEST_RPC_TOKEN, TEST_PROVIDER_API_KEY].sort(),
     );
   });
+
+  it("holds an image payment for at most 600 s unless IMAGE_HOLD_LIMIT_SEC is set", () => {
+    expect(loadServiceConfig(fullEnv).imageHoldLimitMs).toBe(600_000);
+    const config = loadServiceConfig({ ...fullEnv, IMAGE_HOLD_LIMIT_SEC: "180" });
+    expect(config.imageHoldLimitMs).toBe(180_000);
+  });
+
+  it("refuses an IMAGE_HOLD_LIMIT_SEC outside 180 to 3600 or not an integer", () => {
+    for (const value of ["179", "3601", "60.5", "-600", "ten"]) {
+      expect(configErrorOf({ ...fullEnv, IMAGE_HOLD_LIMIT_SEC: value })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "IMAGE_HOLD_LIMIT_SEC",
+      });
+    }
+  });
 });
