@@ -44,6 +44,9 @@ importers:
       '@payasyouask/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@payasyouask/fiber':
+        specifier: workspace:*
+        version: link:../../packages/fiber
     devDependencies:
       '@types/node':
         specifier: 24.19.2

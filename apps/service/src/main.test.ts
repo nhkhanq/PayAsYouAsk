@@ -61,6 +61,7 @@ describe("service entry point", () => {
     try {
       const run = await runMain({
         FIBER_RPC_URL: "http://127.0.0.1:1",
+        FIBER_CURRENCY: "Fibd",
         L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
         SERVICE_PORT: String(address.port),
       });
@@ -83,6 +84,7 @@ describe("service entry point", () => {
       env: {
         FIBER_RPC_URL: `http://127.0.0.1:${String(await freePort())}`,
         FIBER_RPC_TOKEN: TEST_RPC_TOKEN,
+        FIBER_CURRENCY: "Fibd",
         L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
         SERVICE_PORT: String(port),
       },
