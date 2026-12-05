@@ -1,10 +1,11 @@
-import { L402_ROOT_KEY_MIN_BYTES } from "@payasyouask/core";
+import { L402_ROOT_KEY_MIN_BYTES, type FiberCurrency } from "@payasyouask/core";
 
 export type ServiceConfig = {
   readonly host: string;
   readonly port: number;
   readonly fiberRpcUrl: string;
   readonly fiberRpcToken?: string;
+  readonly fiberCurrency: FiberCurrency;
   readonly l402RootKey: Uint8Array;
   readonly providerApiKeys: Readonly<Record<string, string>>;
   readonly secretValues: readonly string[];
@@ -28,6 +29,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 8080;
+const FIBER_CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
 const PROVIDER_API_KEY_PATTERN = /^PROVIDER_([A-Z0-9_]+)_API_KEY$/;
 
 function optional(env: Env, variable: string): string | undefined {
@@ -78,6 +80,13 @@ function readRootKey(env: Env): { readonly hex: string; readonly bytes: Uint8Arr
   return { hex, bytes: new Uint8Array(Buffer.from(hex, "hex")) };
 }
 
+function readCurrency(env: Env): FiberCurrency {
+  const value = required(env, "FIBER_CURRENCY");
+  const currency = FIBER_CURRENCIES.find((candidate) => candidate === value);
+  if (currency === undefined) throw invalid("FIBER_CURRENCY", "Fibb, Fibt or Fibd");
+  return currency;
+}
+
 function readPort(env: Env): number {
   const value = optional(env, "SERVICE_PORT");
   if (value === undefined) return DEFAULT_PORT;
@@ -102,6 +111,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const fiberRpcToken = optional(env, "FIBER_RPC_TOKEN");
   const fiberRpcUrl = readRpcUrl(env, fiberRpcToken !== undefined);
   const rootKey = readRootKey(env);
+  const fiberCurrency = readCurrency(env);
   const providerApiKeys = readProviderApiKeys(env);
   const port = readPort(env);
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
@@ -112,6 +122,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     port,
     fiberRpcUrl,
     ...(fiberRpcToken === undefined ? {} : { fiberRpcToken }),
+    fiberCurrency,
     l402RootKey: rootKey.bytes,
     providerApiKeys,
     secretValues,

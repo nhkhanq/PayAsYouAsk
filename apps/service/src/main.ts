@@ -1,9 +1,19 @@
+import { randomBytes } from "node:crypto";
+import { createFiberRpcClient } from "@payasyouask/fiber";
 import { loadServiceConfig, ServiceConfigError, type ServiceConfig } from "#src/config.ts";
+import { createFiberInvoiceNode } from "#src/invoice-node.ts";
+import { createL402Gate } from "#src/l402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
-import { createServiceServer } from "#src/server.ts";
+import { PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
+import { createServiceServer, type ServeUse } from "#src/server.ts";
+import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
 const NODE_PROBE_TIMEOUT_MS = 2000;
+
+// Simulated: no model is called until the providers are connected.
+const simulatedUse: ServeUse = (grant) =>
+  Promise.resolve({ model: grant.model, reply: "Simulated reply.", simulated: true });
 
 function readConfig(): ServiceConfig | undefined {
   try {
@@ -29,7 +39,19 @@ function main(): void {
     timeoutMs: NODE_PROBE_TIMEOUT_MS,
     ...(config.fiberRpcToken === undefined ? {} : { authToken: config.fiberRpcToken }),
   });
-  const server = createServiceServer({ logger, probeNode });
+  const client = createFiberRpcClient({
+    url: config.fiberRpcUrl,
+    ...(config.fiberRpcToken === undefined ? {} : { authToken: config.fiberRpcToken }),
+  });
+  const gate = createL402Gate({
+    l402RootKey: config.l402RootKey,
+    node: createFiberInvoiceNode({ client, currency: config.fiberCurrency }),
+    usedTokens: createMemoryUsedTokenStore(),
+    quotes: PLACEHOLDER_QUOTE_TABLE,
+    now: () => Date.now(),
+    randomBytes: (size) => new Uint8Array(randomBytes(size)),
+  });
+  const server = createServiceServer({ logger, probeNode, gate, serveUse: simulatedUse });
   server.once("error", (error: NodeJS.ErrnoException) => {
     const where = `${config.host}:${String(config.port)}`;
     process.stderr.write(

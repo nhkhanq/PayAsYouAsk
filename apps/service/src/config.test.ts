@@ -7,6 +7,7 @@ const TEST_PROVIDER_API_KEY = "test-provider-api-key";
 
 const fullEnv = {
   FIBER_RPC_URL: "http://127.0.0.1:8227",
+  FIBER_CURRENCY: "Fibd",
   L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
   FIBER_RPC_TOKEN: TEST_RPC_TOKEN,
   PROVIDER_EXAMPLE_API_KEY: TEST_PROVIDER_API_KEY,
@@ -28,6 +29,19 @@ describe("loadServiceConfig", () => {
     expect(error.code).toBe("CONFIG_MISSING");
     expect(error.variable).toBe("FIBER_RPC_URL");
     expect(error.message).toContain("FIBER_RPC_URL");
+  });
+
+  it("refuses a missing FIBER_CURRENCY, or one that is not Fibb, Fibt or Fibd", () => {
+    expect(configErrorOf({ ...fullEnv, FIBER_CURRENCY: undefined })).toMatchObject({
+      code: "CONFIG_MISSING",
+      variable: "FIBER_CURRENCY",
+    });
+    for (const value of ["fibd", "CKB", "Fibx"]) {
+      expect(configErrorOf({ ...fullEnv, FIBER_CURRENCY: value })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "FIBER_CURRENCY",
+      });
+    }
   });
 
   it("refuses a missing or empty L402_ROOT_KEY", () => {
@@ -110,6 +124,7 @@ describe("loadServiceConfig", () => {
     expect(config.port).toBe(8080);
     expect(config.fiberRpcUrl).toBe("http://127.0.0.1:8227");
     expect(config.fiberRpcToken).toBe(TEST_RPC_TOKEN);
+    expect(config.fiberCurrency).toBe("Fibd");
     expect(config.l402RootKey).toEqual(new Uint8Array(32).fill(0xab));
     expect(config.providerApiKeys).toEqual({ example: TEST_PROVIDER_API_KEY });
   });

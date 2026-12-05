@@ -8,13 +8,15 @@
   "scripts": {
     "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke:l402": "node src/smoke/l402-smoke.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
     "vitest": "5.1.0"
   },
   "dependencies": {
-    "@payasyouask/core": "workspace:*"
+    "@payasyouask/core": "workspace:*",
+    "@payasyouask/fiber": "workspace:*"
   }
 }
