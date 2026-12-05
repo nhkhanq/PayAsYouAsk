@@ -28,6 +28,8 @@ cap, list and close channels, and poll every operation to one of three outcomes 
 | `src/rpc-transport.ts`         | JSON-RPC 2.0 over `fetch`, Biscuit bearer token, timeout, redacted logging |
 | `src/rpc-decode.ts`            | Validators for replies (hex integers, hashes, keys) and the hex encoder    |
 | `src/rpc-error.ts`             | `FiberRpcError` and its stable codes                                       |
+| `src/poll-until.ts`            | `pollUntil`: read at an interval until `reached`, `failed` or `timeout`    |
+| `src/poll-states.ts`           | Which invoice, payment and channel states count as reached or failed       |
 | `src/decoded-invoice.ts`       | `toDecodedInvoice`: a node invoice in the units `@payasyouask/core` checks |
 | `src/fixtures/fnn-0-10-1.ts`   | Replies recorded on a devnet `fnn` 0.10.1, or constructed and labelled so  |
 | `src/smoke/invoice-smoke.ts`   | Creates, reads and cancels one invoice on a real node                      |
@@ -63,6 +65,36 @@ const { status } = await client.getInvoice(invoice.data.payment_hash);
 - An invoice in `Received` is held, not paid. Only `Paid` is.
 - The optional `logger` receives the method, request id, duration and error code; never params, results, tokens,
   preimages or the node's error `data`.
+
+## Polling
+
+```ts
+const result = await pollUntil({
+  read: async () => (await client.getInvoice(paymentHash)).status,
+  observe: invoicePaidState,
+  intervalMs: 1_000,
+  timeoutMs: 60_000,
+  signal, // optional AbortSignal
+});
+// result.outcome is "reached", "failed" or "timeout"; result.lastObserved is the last status read.
+```
+
+- The deadline is fixed when the poll starts; the last read happens at the deadline, never after it.
+- `timeout` is neither success nor failure: "we can't confirm yet". Poll the same invoice or payment again.
+- Unknown-outcome errors (`isOutcomeUnknown`) are retried until the deadline and keep the last value read. Any other
+  error is rethrown unchanged at once. Pass `isTransientError` to classify errors from another reader.
+- Aborting the signal rejects with its reason and stops further reads, also while a read is in flight.
+- A channel wait must read with `listChannels({ include_closed: true })`: closed channels are left out by default,
+  so without it a closing channel is never seen as `failed`, only as a `timeout`.
+  `read: async () => (await client.listChannels({ include_closed: true })).find((c) => c.channel_id === id)`.
+- `intervalMs` must be finite and above 0, `timeoutMs` finite and 0 or more (`RangeError` otherwise).
+
+| Mapper                | `reached`          | `failed`                 | `pending`                               |
+| --------------------- | ------------------ | ------------------------ | --------------------------------------- |
+| `invoicePaidState`    | `Paid`             | `Cancelled`, `Expired`   | `Open`, `Received`                      |
+| `invoiceHeldState`    | `Received`, `Paid` | `Cancelled`, `Expired`   | `Open`                                  |
+| `paymentSettledState` | `Success`          | `Failed`                 | `Created`, `Inflight`                   |
+| `channelReadyState`   | `ChannelReady`     | `ShuttingDown`, `Closed` | funding states, `Stale`, not listed yet |
 
 ## Run
 

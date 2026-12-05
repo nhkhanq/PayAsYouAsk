@@ -7,6 +7,10 @@ export const CKB_INVOICE_STATUSES = ["Open", "Cancelled", "Expired", "Received",
 /** `Received` is held, not paid: only `Paid` is. */
 export type CkbInvoiceStatus = (typeof CKB_INVOICE_STATUSES)[number];
 
+// Created -> Inflight -> Success | Failed (README:1635).
+export const PAYMENT_STATUSES = ["Created", "Inflight", "Success", "Failed"] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
 export const HASH_ALGORITHMS = ["ckb_hash", "sha256"] as const;
 export type HashAlgorithm = (typeof HASH_ALGORITHMS)[number];
 

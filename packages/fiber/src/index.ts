@@ -5,6 +5,13 @@ export {
   type FiberRpcClientOptions,
 } from "#src/fiber-rpc-client.ts";
 export {
+  channelReadyState,
+  invoiceHeldState,
+  invoicePaidState,
+  paymentSettledState,
+} from "#src/poll-states.ts";
+export { pollUntil, type PollState, type PollUntilOptions } from "#src/poll-until.ts";
+export {
   FIBER_RPC_ERROR_CODES,
   FiberRpcError,
   isOutcomeUnknown,
