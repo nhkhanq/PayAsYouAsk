@@ -20,6 +20,7 @@ three outcomes of a polled operation. Used by the user app, the service and the 
 | `src/constant-time-equal.ts` | Compares secret bytes without leaking where they differ                      |
 | `src/invoice-check.ts`       | Checks a decoded invoice against its quote                                   |
 | `src/poll-outcome.ts`        | The three outcomes of a polled operation                                     |
+| `src/key-backup.ts`          | Encrypts and restores a password-protected backup of the in-page node's keys |
 
 ## L402 tokens
 
@@ -95,6 +96,40 @@ the outcome, or `undefined` to poll again. The caller maps the polled system's o
 `PollObservation<T>`: `reached` or `failed` with the value seen, or `pending` with the value seen so
 far, if any. A known final state wins even past the deadline, and a time that is not finite ends the
 wait as a `timeout` instead of polling forever.
+
+## Key backup
+
+`encryptKeyBackup({ keys, password, salt, nonce })` turns the in-page node's two keys into a backup file, and
+`decryptKeyBackup({ backup, password })` turns it back. The keys are the node key (the Fiber identity) and the CKB key,
+each a 32-byte secp256k1 secret key. The backup never holds the node's database: a node restored from an old database
+cannot safely use its channels.
+
+- **Format, version 1.** 125 bytes: `PAYK` (4 bytes), the version `0x01`, a 16-byte salt, a 24-byte nonce, then both
+  keys encrypted with XChaCha20-Poly1305 (64 bytes) and its 16-byte tag. The first 45 bytes are authenticated as
+  associated data, so a change to any byte is detected.
+- **Key derivation.** scrypt with N = 2^17, r = 8, p = 1 (128 MiB) over the UTF-8 bytes of the password in Unicode
+  NFKC form. The parameters are fixed by the version and never read from the file, so a file cannot demand more memory
+  or time. Both algorithms come from the audited `@noble/ciphers` and `@noble/hashes`.
+- **Randomness.** The caller supplies the salt and the nonce from a cryptographically secure random source, new for
+  every backup; the package draws no random numbers.
+- **Restore.** `decryptKeyBackup` checks the format, the tag and both keys before it returns them, and replaces
+  nothing. It returns `{ ok: { nodeKey, ckbKey } }` or one refusal:
+
+  | Code                         | Refused when                                                         |
+  | ---------------------------- | -------------------------------------------------------------------- |
+  | `BACKUP_VERSION_UNSUPPORTED` | the file starts with `PAYK` but names a version other than 1         |
+  | `BACKUP_UNREADABLE`          | wrong format or size, wrong password, a changed byte, or invalid key |
+
+  A wrong password and a damaged file are deliberately the same refusal. Arguments the caller got wrong on encryption
+  (an empty password, a salt or nonce of the wrong size, an invalid key) throw a `KeyBackupInputError` with a code.
+
+What this does not guarantee:
+
+- The backup is only as strong as the password; the package sets no password rules.
+- Buffers the package creates for keys, the password and the derived key are overwritten after use, as a best effort.
+  JavaScript cannot guarantee that no copy remains in memory.
+- That the in-page node accepts any valid secp256k1 secret key as its node key and CKB key is assumed, not yet checked
+  against the node itself.
 
 ## Run
 

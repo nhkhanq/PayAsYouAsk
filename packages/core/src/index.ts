@@ -28,3 +28,19 @@ export {
   type PollObservation,
   type PollOutcome,
 } from "#src/poll-outcome.ts";
+export {
+  decryptKeyBackup,
+  encryptKeyBackup,
+  KEY_BACKUP_BYTES,
+  KEY_BACKUP_NONCE_BYTES,
+  KEY_BACKUP_REFUSAL_CODES,
+  KEY_BACKUP_SALT_BYTES,
+  KEY_BACKUP_SCRYPT_PARAMS,
+  KEY_BACKUP_VERSION,
+  KeyBackupInputError,
+  NODE_SECRET_KEY_BYTES,
+  type KeyBackupCheck,
+  type KeyBackupInputErrorCode,
+  type KeyBackupRefusalCode,
+  type NodeKeys,
+} from "#src/key-backup.ts";
