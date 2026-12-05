@@ -6,11 +6,15 @@
     "#src/*": "./src/*"
   },
   "scripts": {
+    "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
     "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "@payasyouask/core": "workspace:*"
   }
 }
