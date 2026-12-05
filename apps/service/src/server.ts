@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { formatL402Challenge, type L402Grant } from "@payasyouask/core";
-import type { L402Gate, WaitCode } from "#src/l402-gate.ts";
+import type { ImageContentRefusal, ImageJobs } from "#src/image-jobs.ts";
+import type { ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
 
@@ -13,6 +14,7 @@ export type ServiceServerOptions = {
   readonly probeNode: NodeProbe;
   readonly gate: L402Gate;
   readonly serveUse: ServeUse;
+  readonly images?: ImageJobs;
   readonly healthProbeTimeoutMs?: number;
 };
 
@@ -20,6 +22,18 @@ const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 3000;
 const CHAT_BODY_MAX_BYTES = 16 * 1024;
 const RETRY_AFTER_SEC = 2;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const IMAGE_PATH_PATTERN = /^\/v1\/images\/(?:0x)?([0-9a-f]{64})(\/content)?$/;
+
+const IMAGE_CONTENT_STATUS: Readonly<Record<ImageContentRefusal, number>> = {
+  TOKEN_MALFORMED: 401,
+  TOKEN_SIGNATURE_INVALID: 401,
+  TOKEN_EXPIRED: 401,
+  PREIMAGE_MISMATCH: 401,
+  TOKEN_REUSED: 401,
+  TOKEN_JOB_MISMATCH: 401,
+  JOB_UNKNOWN: 404,
+  IMAGE_NOT_DELIVERED: 409,
+};
 
 type BodyRefusalCode = "BODY_TOO_LARGE" | "BODY_INVALID" | "IDEMPOTENCY_KEY_INVALID";
 
@@ -70,6 +84,23 @@ async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
   return Buffer.concat(chunks);
 }
 
+function challengeReply(result: ChallengeResult, logger: Logger, hasHash: boolean): Reply {
+  if ("wait" in result) return waitReply(result.wait);
+  if ("refuse" in result) return { status: 400, body: { error: result.refuse } };
+  const { token, invoiceAddress, paymentHashHex, priceShannons } = result.ok;
+  const paymentHash = paymentHashHex.slice(2);
+  logger.info("payment required", { paymentHash });
+  return {
+    status: 402,
+    body: {
+      error: "PAYMENT_REQUIRED",
+      priceShannons: String(priceShannons),
+      ...(hasHash ? { paymentHash } : {}),
+    },
+    headers: { "www-authenticate": formatL402Challenge({ token, invoice: invoiceAddress }) },
+  };
+}
+
 function parseChatRequest(body: Buffer): ChatRequest | undefined {
   let parsed: unknown;
   try {
@@ -118,15 +149,50 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       bodyHash: createHash("sha256").update(body).digest("hex"),
       ...(idempotencyKey === undefined ? {} : { idempotencyKey: String(idempotencyKey) }),
     });
-    if ("wait" in result) return waitReply(result.wait);
-    if ("refuse" in result) return { status: 400, body: { error: result.refuse } };
-    const { token, invoiceAddress, paymentHashHex, priceShannons } = result.ok;
-    logger.info("payment required", { paymentHash: paymentHashHex.slice(2) });
-    return {
-      status: 402,
-      body: { error: "PAYMENT_REQUIRED", priceShannons: String(priceShannons) },
-      headers: { "www-authenticate": formatL402Challenge({ token, invoice: invoiceAddress }) },
-    };
+    return challengeReply(result, logger, false);
+  };
+
+  const createImage = async (
+    images: ImageJobs,
+    request: IncomingMessage,
+    logger: Logger,
+  ): Promise<Reply> => {
+    const body = await readBody(request);
+    if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
+    const imageRequest = parseChatRequest(body);
+    if (imageRequest === undefined) return bodyRefusal("BODY_INVALID");
+    const header = request.headers["idempotency-key"];
+    const idempotencyKey = header === undefined ? undefined : String(header);
+    if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+      return bodyRefusal("IDEMPOTENCY_KEY_INVALID");
+    }
+    const result = await images.challenge({
+      ...imageRequest,
+      bodyHash: createHash("sha256").update(body).digest("hex"),
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    });
+    return challengeReply(result, logger, true);
+  };
+
+  const sendImage = (
+    images: ImageJobs,
+    request: IncomingMessage,
+    response: ServerResponse,
+    logger: Logger,
+    paymentHashHex: string,
+  ): void => {
+    const result = images.content(request.headers.authorization ?? "", paymentHashHex);
+    if ("refuse" in result) {
+      logger.info("image refused", { paymentHash: paymentHashHex, code: result.refuse });
+      sendJson(response, IMAGE_CONTENT_STATUS[result.refuse], { error: result.refuse });
+      return;
+    }
+    response.writeHead(200, {
+      "content-type": result.ok.mimeType,
+      "cache-control": "no-store",
+      ...(result.simulated === true ? { "x-simulated": "true" } : {}),
+    });
+    response.end(result.ok.bytes);
   };
 
   const route = async (
@@ -134,14 +200,28 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     response: ServerResponse,
     logger: Logger,
   ): Promise<void> => {
-    const path = (request.url ?? "/").split("?")[0];
+    const path = (request.url ?? "/").split("?")[0] ?? "/";
+    const { images } = options;
     if (request.method === "GET" && path === "/health") {
       const node = await probeWithin(options.probeNode, healthProbeTimeoutMs);
       sendJson(response, node === "reachable" ? 200 : 503, { service: "ok", node });
       return;
     }
-    if (request.method === "POST" && path === "/v1/chat") {
-      const reply = await chat(request, logger);
+    const imagePath = IMAGE_PATH_PATTERN.exec(path);
+    if (images !== undefined && request.method === "GET" && imagePath?.[1] !== undefined) {
+      if (imagePath[2] !== undefined) {
+        sendImage(images, request, response, logger, imagePath[1]);
+        return;
+      }
+      const view = images.status(imagePath[1]);
+      sendJson(response, view === undefined ? 404 : 200, view ?? { error: "JOB_UNKNOWN" });
+      return;
+    }
+    const isImage = images !== undefined && path === "/v1/images";
+    if (request.method === "POST" && (path === "/v1/chat" || isImage)) {
+      const reply = isImage
+        ? await createImage(images, request, logger)
+        : await chat(request, logger);
       for (const [name, value] of Object.entries(reply.headers ?? {})) {
         response.setHeader(name, value);
       }

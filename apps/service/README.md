@@ -22,35 +22,39 @@ enforces free tries and daily budget caps.
 
 ## Contents
 
-| Module                         | What                                                                   |
-| ------------------------------ | ---------------------------------------------------------------------- |
-| `src/main.ts`                  | Entry point: reads the configuration, starts the HTTP server           |
-| `src/config.ts`                | Reads and validates the environment; a bad value stops the start       |
-| `src/logger.ts`                | JSON log lines with every secret value redacted                        |
-| `src/node-probe.ts`            | Asks the Fiber node for `node_info`: reachable, unreachable or unknown |
-| `src/server.ts`                | HTTP server: `GET /health`, `POST /v1/chat`, a request id per response |
-| `src/l402-gate.ts`             | Issues the `402` challenge and serves a paid token once                |
-| `src/invoice-node.ts`          | Creates SHA-256 invoices on the service's node and reads their status  |
-| `src/quote.ts`                 | Price and output cap per model (placeholder table, simulated prices)   |
-| `src/used-tokens.ts`           | Tokens claimed or served, in memory                                    |
-| `src/pending-challenges.ts`    | Challenges already issued per `Idempotency-Key`, in memory             |
-| `src/smoke/l402-smoke.ts`      | Devnet test: one real payment unlocks exactly one request              |
-| `src/package-manifest.test.ts` | Checks that dependencies are exact and stay server-side                |
+| Module                          | What                                                                                   |
+| ------------------------------- | -------------------------------------------------------------------------------------- |
+| `src/main.ts`                   | Entry point: reads the configuration, starts the HTTP server                           |
+| `src/config.ts`                 | Reads and validates the environment; a bad value stops the start                       |
+| `src/logger.ts`                 | JSON log lines with every secret value redacted                                        |
+| `src/node-probe.ts`             | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                 |
+| `src/server.ts`                 | HTTP server: health, chat and image routes, a request id per response                  |
+| `src/l402-gate.ts`              | Issues the `402` challenge and serves a paid token once                                |
+| `src/invoice-node.ts`           | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel |
+| `src/image-jobs.ts`             | Image holds: watch, generate, settle on delivery, cancel otherwise                     |
+| `src/image-generator.ts`        | Image generator interface and the simulated generator                                  |
+| `src/quote.ts`                  | Price and output cap per model (placeholder table, simulated prices)                   |
+| `src/used-tokens.ts`            | Tokens claimed or served, in memory                                                    |
+| `src/pending-challenges.ts`     | Challenges already issued per `Idempotency-Key`, in memory                             |
+| `src/smoke/l402-smoke.ts`       | Devnet test: one real payment unlocks exactly one request                              |
+| `src/smoke/image-hold-smoke.ts` | Devnet test: a delivered image is charged, a failed one is not                         |
+| `src/package-manifest.test.ts`  | Checks that dependencies are exact and stay server-side                                |
 
 ## Configuration
 
 Read from the environment only, once at start. A missing or malformed value stops the process with a message that names
 the variable, never its value.
 
-| Variable                  | Required | What                                                                   |
-| ------------------------- | -------- | ---------------------------------------------------------------------- |
-| `FIBER_RPC_URL`           | Yes      | `http` or `https` URL of the service's own Fiber node RPC              |
-| `FIBER_CURRENCY`          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`       |
-| `L402_ROOT_KEY`           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes           |
-| `FIBER_RPC_TOKEN`         | No       | Bearer token for the node RPC, needed only when it is not on localhost |
-| `PROVIDER_<NAME>_API_KEY` | No       | API key of one model provider; any number of them                      |
-| `SERVICE_HOST`            | No       | Address to listen on, default `127.0.0.1`                              |
-| `SERVICE_PORT`            | No       | Port to listen on, an integer from 1 to 65535, default `8080`          |
+| Variable                  | Required | What                                                                         |
+| ------------------------- | -------- | ---------------------------------------------------------------------------- |
+| `FIBER_RPC_URL`           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                    |
+| `FIBER_CURRENCY`          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`             |
+| `L402_ROOT_KEY`           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                 |
+| `FIBER_RPC_TOKEN`         | No       | Bearer token for the node RPC, needed only when it is not on localhost       |
+| `PROVIDER_<NAME>_API_KEY` | No       | API key of one model provider; any number of them                            |
+| `SERVICE_HOST`            | No       | Address to listen on, default `127.0.0.1`                                    |
+| `SERVICE_PORT`            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                |
+| `IMAGE_HOLD_LIMIT_SEC`    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600` |
 
 `FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
 host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
@@ -108,6 +112,42 @@ What is not guaranteed:
   answer and its delivery can therefore serve one payment twice.
 - The token binds the model, output cap, price and payment hash, not the prompt.
 
+## Images: `POST /v1/images`
+
+Body: JSON `{"model": string, "prompt": string}`, at most 16 KiB; `Idempotency-Key` as for chat. An image is paid with
+a **hold invoice**: the payment reaches the service's node but is not completed until the service settles it.
+
+1. The answer is `402` with the same `WWW-Authenticate` header as chat and
+   `{"error":"PAYMENT_REQUIRED","priceShannons":"<amount>","paymentHash":"<64 hex>"}`. The invoice expires after 120 s.
+2. Pay the invoice. While the image is generated the payment stays `Inflight` on your node.
+3. Poll `GET /v1/images/<paymentHash>`: `{"status": ...}` with `awaiting_payment`, `generating`, `delivered`,
+   `not_charged` (with `"reason"`) or `unconfirmed` (a settle or cancel reply was lost: we can't confirm yet, the
+   service retries the same call; poll again). Unknown hash: `404 JOB_UNKNOWN`.
+4. On delivery the service settles: your payment becomes `Success` and `get_payment` returns the preimage. Fetch
+   `GET /v1/images/<paymentHash>/content` with `Authorization: L402 <token>:<preimage>`; it can be fetched again until
+   the token expires and is charged once.
+
+The service cancels the hold, so the payment becomes `Failed` and the amount stays in your channel, when generation
+fails (`GENERATION_FAILED`, also for an empty image or a type other than PNG, JPEG or WebP), the provider refuses the
+prompt (`CONTENT_REFUSED`), or `IMAGE_HOLD_LIMIT_SEC` passes first (`HOLD_LIMIT_REACHED`; the generation is aborted
+and a late image is discarded). An invoice never paid ends `not_charged` with `INVOICE_EXPIRED`. At most 100 image
+payments are in progress at once; beyond that `503 SERVICE_BUSY`.
+
+Content errors: `401` with the L402 codes above or `TOKEN_JOB_MISMATCH` (token for another image), `404 JOB_UNKNOWN`,
+`409 IMAGE_NOT_DELIVERED`.
+
+Images are simulated (a fixed 1x1 PNG, marked `"simulated": true` in the status and `x-simulated: true` on the
+download) until the providers are connected; an image token is refused on `/v1/chat` (`TOKEN_MODEL_MISMATCH`); `test-image-model` is priced at a
+placeholder 2 CKB.
+
+What is not guaranteed:
+
+- The service holds the preimage, so "charged only on delivery" rests on the service's code, not on the protocol.
+- Jobs and preimages are kept in memory. **A restart during a hold leaves the payment held until it expires on the
+  network** (hours), when it fails back to the payer; the service cannot settle or cancel it after the restart.
+- A crash between the settle and the download can leave an image paid but not downloadable.
+- Which channel carries a hold is chosen by the payer's route, not by the service.
+
 ## Devnet test
 
 Makes **one real payment** from a payer node to the service's node over a channel that must already be open and ready;
@@ -121,6 +161,10 @@ FIBER_RPC_URL=http://127.0.0.1:<service port> PAYER_RPC_URL=http://127.0.0.1:<pa
 It checks: `402` with an invoice for the quoted amount; a wrong preimage refused `PREIMAGE_MISMATCH`; after `Success`,
 `sha256(preimage)` equals the payment hash, the request is served (`200`) and the same token is refused `TOKEN_REUSED`;
 a cancelled, unpaid invoice never unlocks. Each line prints `PASS` or `FAIL`.
+
+`smoke:image-hold` (same variables) makes **two real hold payments** over a ready channel and changes no channel: the
+first image is delivered (payer `Success`, `sha256(preimage)` equals the hash, invoice `Paid`, image served); the
+second generation fails (payer `Failed`, invoice `Cancelled`, `not_charged`, channel balance unchanged, no TLC left).
 
 ## Run
 

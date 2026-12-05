@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { createFiberRpcClient } from "@payasyouask/fiber";
 import { loadServiceConfig, ServiceConfigError, type ServiceConfig } from "#src/config.ts";
+import { createSimulatedImageGenerator } from "#src/image-generator.ts";
+import { createImageJobs } from "#src/image-jobs.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
-import { PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
+import { PLACEHOLDER_IMAGE_QUOTE_TABLE, PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
 import { createServiceServer, type ServeUse } from "#src/server.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
@@ -43,15 +45,34 @@ function main(): void {
     url: config.fiberRpcUrl,
     ...(config.fiberRpcToken === undefined ? {} : { authToken: config.fiberRpcToken }),
   });
+  const invoiceNode = createFiberInvoiceNode({ client, currency: config.fiberCurrency });
   const gate = createL402Gate({
     l402RootKey: config.l402RootKey,
-    node: createFiberInvoiceNode({ client, currency: config.fiberCurrency }),
+    node: invoiceNode,
     usedTokens: createMemoryUsedTokenStore(),
     quotes: PLACEHOLDER_QUOTE_TABLE,
     now: () => Date.now(),
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
   });
-  const server = createServiceServer({ logger, probeNode, gate, serveUse: simulatedUse });
+  const images = createImageJobs({
+    node: invoiceNode,
+    generator: createSimulatedImageGenerator(),
+    l402RootKey: config.l402RootKey,
+    quotes: PLACEHOLDER_IMAGE_QUOTE_TABLE,
+    holdLimitMs: config.imageHoldLimitMs,
+    now: () => Date.now(),
+    randomBytes: (size) => new Uint8Array(randomBytes(size)),
+    onError: (error, paymentHash) => {
+      logger.error("image job error", { paymentHash, error });
+    },
+  });
+  const server = createServiceServer({
+    logger,
+    probeNode,
+    gate,
+    serveUse: simulatedUse,
+    images,
+  });
   server.once("error", (error: NodeJS.ErrnoException) => {
     const where = `${config.host}:${String(config.port)}`;
     process.stderr.write(

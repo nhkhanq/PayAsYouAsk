@@ -53,6 +53,13 @@ function fakeNode(answers: readonly RpcAnswer[]): {
   return { calls, node: createFiberInvoiceNode({ client, currency: "Fibd" }) };
 }
 
+const PAYMENT_HASH = new Uint8Array(Buffer.from(PAYMENT_HASH_HEX.slice(2), "hex"));
+const HOLD_INPUT = {
+  priceShannons: 100_000_000n,
+  invoiceExpirySec: 120n,
+  finalExpiryDeltaMs: 9_600_000n,
+  paymentHash: PAYMENT_HASH,
+};
 const CREATE_INPUT = { priceShannons: 100_000_000n, invoiceExpirySec: 600n, preimage: PREIMAGE };
 
 describe("createFiberInvoiceNode", () => {
@@ -124,5 +131,44 @@ describe("createFiberInvoiceNode", () => {
     const paymentHash = Buffer.from(PAYMENT_HASH_HEX.slice(2), "hex");
     expect(await node.readInvoiceStatus(new Uint8Array(paymentHash))).toBe("Paid");
     expect(calls).toEqual([{ method: "get_invoice", params: { payment_hash: PAYMENT_HASH_HEX } }]);
+  });
+
+  it("asks for a sha256 hold invoice by hash only, with the shortest final expiry", async () => {
+    const { calls, node } = fakeNode([{ result: invoiceReply() }]);
+    const issued = await node.createHoldInvoice(HOLD_INPUT);
+    expect(calls).toEqual([
+      {
+        method: "new_invoice",
+        params: {
+          amount: "0x5f5e100",
+          currency: "Fibd",
+          expiry: "0x78",
+          final_expiry_delta: "0x927c00",
+          hash_algorithm: "sha256",
+          payment_hash: PAYMENT_HASH_HEX,
+        },
+      },
+    ]);
+    expect(issued.paymentHashHex).toBe(PAYMENT_HASH_HEX);
+  });
+
+  it("reads the hold invoice by the same hash after a lost reply", async () => {
+    const { calls, node } = fakeNode(["network-failure", { result: invoiceReply("Open") }]);
+    expect((await node.createHoldInvoice(HOLD_INPUT)).invoiceAddress).toBe(INVOICE_ADDRESS);
+    expect(calls.map((call) => call.method)).toEqual(["new_invoice", "get_invoice"]);
+    expect(calls[1]?.params).toEqual({ payment_hash: PAYMENT_HASH_HEX });
+  });
+
+  it("settles a hold with its hash and preimage, and cancels one by its hash", async () => {
+    const { calls, node } = fakeNode([{ result: null }, { result: invoiceReply("Cancelled") }]);
+    await node.settleHold({ paymentHash: PAYMENT_HASH, preimage: PREIMAGE });
+    expect(await node.cancelHold(PAYMENT_HASH)).toBe("Cancelled");
+    expect(calls).toEqual([
+      {
+        method: "settle_invoice",
+        params: { payment_hash: PAYMENT_HASH_HEX, payment_preimage: `0x${"07".repeat(32)}` },
+      },
+      { method: "cancel_invoice", params: { payment_hash: PAYMENT_HASH_HEX } },
+    ]);
   });
 });

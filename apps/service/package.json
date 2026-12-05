@@ -9,7 +9,8 @@
     "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "smoke:l402": "node src/smoke/l402-smoke.ts"
+    "smoke:l402": "node src/smoke/l402-smoke.ts",
+    "smoke:image-hold": "node src/smoke/image-hold-smoke.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

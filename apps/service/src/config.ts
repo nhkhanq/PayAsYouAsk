@@ -7,6 +7,7 @@ export type ServiceConfig = {
   readonly fiberRpcToken?: string;
   readonly fiberCurrency: FiberCurrency;
   readonly l402RootKey: Uint8Array;
+  readonly imageHoldLimitMs: number;
   readonly providerApiKeys: Readonly<Record<string, string>>;
   readonly secretValues: readonly string[];
 };
@@ -29,6 +30,9 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 8080;
+const DEFAULT_IMAGE_HOLD_LIMIT_SEC = 600;
+// Above the 120 s image invoice expiry, so a payment arriving late still has time to generate.
+const IMAGE_HOLD_LIMIT_SEC_RANGE = { min: 180, max: 3600 };
 const FIBER_CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
 const PROVIDER_API_KEY_PATTERN = /^PROVIDER_([A-Z0-9_]+)_API_KEY$/;
 
@@ -95,6 +99,17 @@ function readPort(env: Env): number {
   return port;
 }
 
+function readImageHoldLimitMs(env: Env): number {
+  const value = optional(env, "IMAGE_HOLD_LIMIT_SEC");
+  if (value === undefined) return DEFAULT_IMAGE_HOLD_LIMIT_SEC * 1000;
+  const { min, max } = IMAGE_HOLD_LIMIT_SEC_RANGE;
+  const seconds = /^\d{1,4}$/.test(value) ? Number(value) : 0;
+  if (seconds < min || seconds > max) {
+    throw invalid("IMAGE_HOLD_LIMIT_SEC", `an integer from ${String(min)} to ${String(max)}`);
+  }
+  return seconds * 1000;
+}
+
 function readProviderApiKeys(env: Env): Record<string, string> {
   const providerApiKeys: Record<string, string> = {};
   for (const variable of Object.keys(env)) {
@@ -114,6 +129,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const fiberCurrency = readCurrency(env);
   const providerApiKeys = readProviderApiKeys(env);
   const port = readPort(env);
+  const imageHoldLimitMs = readImageHoldLimitMs(env);
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
   const secretValues = [rootKey.hex, ...Object.values(providerApiKeys)];
   if (fiberRpcToken !== undefined) secretValues.push(fiberRpcToken);
@@ -124,6 +140,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     ...(fiberRpcToken === undefined ? {} : { fiberRpcToken }),
     fiberCurrency,
     l402RootKey: rootKey.bytes,
+    imageHoldLimitMs,
     providerApiKeys,
     secretValues,
   };

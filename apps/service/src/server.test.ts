@@ -4,11 +4,12 @@ import type { AddressInfo } from "node:net";
 import { FiberRpcError, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadServiceConfig } from "#src/config.ts";
-import type { InvoiceNode } from "#src/invoice-node.ts";
+import { createImageJobs } from "#src/image-jobs.ts";
+import type { HoldInvoiceNode, InvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate, type L402Gate } from "#src/l402-gate.ts";
 import { createLogger, type Logger } from "#src/logger.ts";
 import { createNodeInfoProbe, type NodeProbe } from "#src/node-probe.ts";
-import { PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
+import { PLACEHOLDER_IMAGE_QUOTE_TABLE, PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
 import { createServiceServer, type ServeUse } from "#src/server.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
@@ -368,5 +369,231 @@ describe("POST /v1/chat", () => {
     for (const secret of [token, preimageHex, invoice, "a private prompt"]) {
       expect(log).not.toContain(secret);
     }
+  });
+});
+
+// Fake hold node as fnn 0.10.1 behaves when observed: Open on creation, Paid after a settle with
+// the preimage of a Received hold, Cancelled after a cancel.
+function fakeHoldNode() {
+  const statuses = new Map<string, CkbInvoiceStatus>();
+  const settled = new Map<string, string>();
+  const hexOf = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
+  const node: HoldInvoiceNode = {
+    createHoldInvoice({ paymentHash }) {
+      const hashHex = hexOf(paymentHash);
+      statuses.set(hashHex, "Open");
+      return Promise.resolve({
+        invoiceAddress: `fibd1${hashHex.slice(0, 40)}`,
+        paymentHashHex: `0x${hashHex}`,
+        amountShannons: 200_000_000n,
+      });
+    },
+    readInvoiceStatus(paymentHash) {
+      const status = statuses.get(hexOf(paymentHash));
+      return status === undefined
+        ? Promise.reject(new FiberRpcError("RPC_ERROR", "invoice not found"))
+        : Promise.resolve(status);
+    },
+    settleHold({ paymentHash, preimage }) {
+      const hashHex = hexOf(paymentHash);
+      if (statuses.get(hashHex) !== "Received") {
+        return Promise.reject(new FiberRpcError("RPC_ERROR", "Invoice is still open"));
+      }
+      statuses.set(hashHex, "Paid");
+      settled.set(hashHex, hexOf(preimage));
+      return Promise.resolve();
+    },
+    cancelHold(paymentHash) {
+      statuses.set(hexOf(paymentHash), "Cancelled");
+      return Promise.resolve("Cancelled");
+    },
+  };
+  return { node, statuses, settled };
+}
+
+const IMAGE_PROMPT = "a private image prompt";
+const IMAGE_BODY = JSON.stringify({ model: "test-image-model", prompt: IMAGE_PROMPT });
+const SIMULATED_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+async function startImages() {
+  const fake = fakeHoldNode();
+  const { lines, logger } = captureLogger();
+  const preimages: string[] = [];
+  const images = createImageJobs({
+    node: fake.node,
+    generator: () =>
+      Promise.resolve({ ok: { bytes: SIMULATED_PNG, mimeType: "image/png" }, simulated: true }),
+    l402RootKey: new Uint8Array(32).fill(0xcd),
+    quotes: PLACEHOLDER_IMAGE_QUOTE_TABLE,
+    holdLimitMs: 600_000,
+    pollIntervalMs: 5,
+    now: () => Date.now(),
+    // Records each 32-byte draw: the first of each challenge is its preimage.
+    randomBytes: (size) => {
+      const bytes = crypto.getRandomValues(new Uint8Array(size));
+      if (size === 32) preimages.push(Buffer.from(bytes).toString("hex"));
+      return bytes;
+    },
+    onError: (error) => {
+      throw error;
+    },
+  });
+  stoppers.push(images.stop);
+  const service = await listen(
+    createServiceServer({
+      logger,
+      probeNode: () => Promise.resolve("reachable"),
+      gate: testGate(fakeInvoiceNode().node),
+      serveUse: echoUse,
+      images,
+    }),
+  );
+  const create = async (headers: Record<string, string> = {}) => {
+    const response = await fetch(`${service}/v1/images`, {
+      method: "POST",
+      headers,
+      body: IMAGE_BODY,
+    });
+    const header = response.headers.get("www-authenticate") ?? "";
+    const token = /^L402 token="([0-9a-f]+)"/.exec(header)?.[1] ?? "";
+    const body = (await response.json()) as Record<string, string>;
+    return { response, header, token, body, hash: body.paymentHash ?? "" };
+  };
+  const status = async (hash: string) => {
+    const response = await fetch(`${service}/v1/images/${hash}`);
+    return { code: response.status, body: await response.json() };
+  };
+  const content = (hash: string, authorization?: string) =>
+    fetch(`${service}/v1/images/${hash}/content`, {
+      headers: authorization === undefined ? {} : { authorization },
+    });
+  const chat = (authorization: string) =>
+    fetch(`${service}/v1/chat`, {
+      method: "POST",
+      headers: { authorization },
+      body: JSON.stringify({ model: "test-image-model", prompt: "chat with an image token" }),
+    });
+  const deliver = async (hash: string): Promise<string> => {
+    fake.statuses.set(hash, "Received");
+    for (let tries = 0; tries < 200 && fake.settled.get(hash) === undefined; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    return fake.settled.get(hash) ?? "";
+  };
+  return { ...fake, lines, preimages, create, status, content, chat, deliver };
+}
+
+const stoppers: (() => void)[] = [];
+afterEach(() => {
+  for (const stopJobs of stoppers.splice(0)) stopJobs();
+});
+
+describe("image routes", () => {
+  it("answers an image request with 402, a challenge, the price and the payment hash", async () => {
+    const images = await startImages();
+    const { response, body, hash, token } = await images.create();
+    expect(response.status).toBe(402);
+    expect(body).toEqual({
+      error: "PAYMENT_REQUIRED",
+      priceShannons: "200000000",
+      paymentHash: hash,
+    });
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(token).not.toBe("");
+    expect(await images.status(hash)).toEqual({ code: 200, body: { status: "awaiting_payment" } });
+  });
+
+  it("returns the same challenge for the same Idempotency-Key and body", async () => {
+    const images = await startImages();
+    const first = await images.create({ "idempotency-key": "image-1" });
+    const second = await images.create({ "idempotency-key": "image-1" });
+    expect(second.header).toBe(first.header);
+    expect(images.statuses.size).toBe(1);
+  });
+
+  it("answers 404 JOB_UNKNOWN for a payment hash it does not know", async () => {
+    const images = await startImages();
+    expect(await images.status("ab".repeat(32))).toEqual({
+      code: 404,
+      body: { error: "JOB_UNKNOWN" },
+    });
+    expect((await images.content("ab".repeat(32))).status).toBe(404);
+  });
+
+  it("refuses the image without a preimage, with a wrong one, and before delivery", async () => {
+    const images = await startImages();
+    const { hash, token } = await images.create();
+    const missing = await images.content(hash);
+    expect(missing.status).toBe(401);
+    expect(await missing.json()).toEqual({ error: "TOKEN_MALFORMED" });
+    const wrong = await images.content(hash, `L402 ${token}:${"ab".repeat(32)}`);
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toEqual({ error: "PREIMAGE_MISMATCH" });
+  });
+
+  it("answers 409 IMAGE_NOT_DELIVERED to a valid preimage before delivery", async () => {
+    const images = await startImages();
+    const { hash, token } = await images.create();
+    const preimage = images.preimages.find(
+      (candidate) =>
+        createHash("sha256").update(Buffer.from(candidate, "hex")).digest("hex") === hash,
+    );
+    const early = await images.content(hash, `L402 ${token}:${String(preimage)}`);
+    expect(early.status).toBe(409);
+    expect(await early.json()).toEqual({ error: "IMAGE_NOT_DELIVERED" });
+  });
+
+  it("serves a delivered image twice with a valid preimage and logs no secret", async () => {
+    const images = await startImages();
+    const { hash, token } = await images.create();
+    const preimage = await images.deliver(hash);
+    expect(createHash("sha256").update(Buffer.from(preimage, "hex")).digest("hex")).toBe(hash);
+    expect(await images.status(hash)).toEqual({
+      code: 200,
+      body: { status: "delivered", simulated: true },
+    });
+    for (let round = 0; round < 2; round += 1) {
+      const served = await images.content(`0x${hash}`, `L402 ${token}:${preimage}`);
+      expect(served.status).toBe(200);
+      expect(served.headers.get("content-type")).toBe("image/png");
+      expect(new Uint8Array(await served.arrayBuffer())).toEqual(SIMULATED_PNG);
+    }
+    const imageText = Buffer.from(SIMULATED_PNG).toString("latin1");
+    for (const line of images.lines) {
+      for (const secret of [preimage, token, IMAGE_PROMPT, imageText]) {
+        expect(line).not.toContain(secret);
+      }
+    }
+  });
+
+  it("labels a delivered simulated image in its status and its download", async () => {
+    const images = await startImages();
+    const { hash, token } = await images.create();
+    const preimage = await images.deliver(hash);
+    expect(await images.status(hash)).toEqual({
+      code: 200,
+      body: { status: "delivered", simulated: true },
+    });
+    const served = await images.content(hash, `L402 ${token}:${preimage}`);
+    expect(served.headers.get("x-simulated")).toBe("true");
+  });
+
+  it("refuses with 401 TOKEN_JOB_MISMATCH the token and preimage of another image", async () => {
+    const images = await startImages();
+    const first = await images.create({ "idempotency-key": "first" });
+    const second = await images.create({ "idempotency-key": "second" });
+    const preimage = await images.deliver(first.hash);
+    const refused = await images.content(second.hash, `L402 ${first.token}:${preimage}`);
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toEqual({ error: "TOKEN_JOB_MISMATCH" });
+  });
+
+  it("refuses a paid image token on /v1/chat with 401 TOKEN_MODEL_MISMATCH", async () => {
+    const images = await startImages();
+    const { hash, token } = await images.create();
+    const preimage = await images.deliver(hash);
+    const refused = await images.chat(`L402 ${token}:${preimage}`);
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toEqual({ error: "TOKEN_MODEL_MISMATCH" });
   });
 });
