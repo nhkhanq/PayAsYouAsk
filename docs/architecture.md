@@ -46,16 +46,20 @@ refused. A cancelled payment leaves the money in the user's channel.
 ## Withdrawing and recovering
 
 - **Withdraw:** a cooperative close of the channel pays the unspent balance to an address the user names.
-- **Recover:** the in-page node's keys can be exported as an encrypted backup. If the browser's data is lost, the user
-  restores the keys; the reseller closes the idle channel, and the remaining balance, paid to the node's own key, is
-  swept with the restored keys.
+- **Recover:** the in-page node's keys can be exported as an encrypted backup. Keys alone are not enough today: after
+  a force close, the user's share is locked to a per-channel key that only the node's own data holds, and a node
+  restored from keys alone does not claim it. So the app withdraws by cooperative close, and never reconnects a
+  restored node with its old key while it still has open channels (the reseller would force-close them). Recovery
+  from keys alone after a force close is not guaranteed yet.
 
 ## Resellers and liquidity
 
 A reseller supplies the liquidity its users spend: its channel to the service carries their payments, and what users
 pay sits on the reseller's side of their one-way channels until those close. The reseller kit closes spent or idle
-channels, recovers the money on CKB, and opens new channels to the service as needed. The reseller earns a routing fee
-on every payment it forwards.
+channels, recovers the money on CKB, and opens new channels to the service as needed. Accepting a user's one-way
+channel also locks 100 CKB of the reseller's own. The reseller earns a routing fee on every payment it forwards; the
+app pays with a raised fee cap so the commission is allowed, and finds the route itself, since every payment enters
+through the user's only channel, the one to its reseller.
 
 ## Limits
 
