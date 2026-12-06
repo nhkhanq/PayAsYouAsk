@@ -1,0 +1,17 @@
+export const ROUTES = ["chat", "images", "wallet", "help"] as const;
+export type RouteId = (typeof ROUTES)[number];
+
+export const DEFAULT_ROUTE: RouteId = "chat";
+
+function isRouteId(value: string): value is RouteId {
+  return (ROUTES as readonly string[]).includes(value);
+}
+
+export function parseRoute(hash: string): RouteId {
+  const id = hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "";
+  return isRouteId(id) ? id : DEFAULT_ROUTE;
+}
+
+export function routeHref(id: RouteId): string {
+  return `#/${id}`;
+}
