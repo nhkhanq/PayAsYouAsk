@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { createFiberRpcClient, type FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import {
   CANCEL_INVOICE_CANCELLED,
+  CONNECT_PEER_OK,
   CANCEL_INVOICE_NOT_OPEN,
   FIXTURE_HOLD_PREIMAGE,
   FIXTURE_PREIMAGE,
   GET_INVOICE_NOT_FOUND,
+  GET_PAYMENT_SUCCESS,
   GET_INVOICE_OPEN,
   GRAPH_CHANNELS,
   GRAPH_CHANNELS_INVALID_PARAMS,
@@ -17,6 +19,9 @@ import {
   NEW_INVOICE_SHA256,
   NODE_INFO,
   OPEN_CHANNEL_OK,
+  PARSE_INVOICE_SHA256,
+  SEND_PAYMENT_DRY_RUN,
+  SEND_PAYMENT_NO_PATH,
   SETTLE_INVOICE_CANCELLED,
   SETTLE_INVOICE_OK,
   SHUTDOWN_CHANNEL_OK,
@@ -619,5 +624,54 @@ describe("secrets", () => {
       expect(spy).not.toHaveBeenCalled();
       spy.mockRestore();
     }
+  });
+});
+
+describe("payment methods", () => {
+  const invoice = NEW_INVOICE_SHA256.reply.result.invoice_address;
+
+  it("sends send_payment with hex quantities and reads the reply", async () => {
+    const { client, stub } = clientWith(SEND_PAYMENT_DRY_RUN.reply);
+    const result = await client.sendPayment({ invoice, max_fee_rate: 150n, dry_run: true });
+    expect(stub.requests[0]?.body.params).toEqual([
+      { invoice, max_fee_rate: "0x96", dry_run: true },
+    ]);
+    expect(result).toMatchObject({
+      status: "Created",
+      fee: 20_000_000n,
+      payment_preimage: undefined,
+    });
+  });
+
+  it("redacts the invoice from a send_payment error", async () => {
+    const reply = {
+      ...SEND_PAYMENT_NO_PATH.reply,
+      error: { code: -32000, message: `bad ${invoice}` },
+    };
+    const error = await rejection(
+      clientWith(reply).client.sendPayment({ invoice, max_fee_rate: 5n }),
+    );
+    expect(error.code).toBe("RPC_ERROR");
+    expect(error.message).not.toContain(invoice.slice(0, 24));
+  });
+
+  it("reads get_payment with its preimage and fee", async () => {
+    const { client } = clientWith(GET_PAYMENT_SUCCESS.reply);
+    const result = await client.getPayment(GET_PAYMENT_SUCCESS.reply.result.payment_hash);
+    expect(result).toMatchObject({ status: "Success", fee: 0n });
+    expect(result.payment_preimage).toBe(GET_PAYMENT_SUCCESS.reply.result.payment_preimage);
+  });
+
+  it("parses an invoice", async () => {
+    const { client } = clientWith(PARSE_INVOICE_SHA256.reply);
+    const result = await client.parseInvoice(invoice);
+    expect(result.invoice.data.payment_hash).toBe(SHA256_HASH);
+  });
+
+  it("connects a peer by address and refuses a call without address or pubkey", async () => {
+    const { client, stub } = clientWith(CONNECT_PEER_OK.reply);
+    await client.connectPeer({ address: "/ip4/127.0.0.1/tcp/8228/ws" });
+    expect(stub.requests[0]?.body.params).toEqual([{ address: "/ip4/127.0.0.1/tcp/8228/ws" }]);
+    expect((await rejection(client.connectPeer({}))).code).toBe("RPC_INVALID_PARAMS");
   });
 });

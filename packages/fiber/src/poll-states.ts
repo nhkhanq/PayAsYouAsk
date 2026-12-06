@@ -53,3 +53,8 @@ export function paymentSettledState(status: PaymentStatus): PollState {
 export function channelReadyState(channel: Channel | undefined): PollState {
   return channel === undefined ? "pending" : CHANNEL_READY[channel.state.state_name];
 }
+
+// A close has no failure state: anything short of Closed, or a vanished channel, is "not yet".
+export function channelClosedState(channel: Channel | undefined): PollState {
+  return channel?.state.state_name === "Closed" ? "reached" : "pending";
+}

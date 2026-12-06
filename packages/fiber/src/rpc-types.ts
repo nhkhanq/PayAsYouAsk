@@ -267,3 +267,31 @@ export type GraphChannelsResult = {
   readonly channels: readonly ChannelInfo[];
   readonly last_cursor: string;
 };
+
+export type ConnectPeerParams = {
+  readonly address?: string;
+  readonly pubkey?: string;
+  readonly save?: boolean;
+};
+
+export type ParseInvoiceResult = { readonly invoice: CkbInvoice };
+
+/** `max_fee_rate` is per thousand, default 5 (README:810); `dry_run` sends nothing (README:845). */
+export type SendPaymentParams = {
+  readonly invoice: string;
+  readonly max_fee_rate: bigint;
+  readonly dry_run?: boolean;
+  /** Seconds. */
+  readonly timeout?: bigint;
+};
+
+export type PaymentResult = {
+  readonly payment_hash: string;
+  /** Known only on `Success`; it is the proof of payment and is never logged. */
+  readonly payment_preimage: string | undefined;
+  readonly status: PaymentStatus;
+  readonly created_at: bigint;
+  readonly last_updated_at: bigint;
+  readonly failed_error: string | undefined;
+  readonly fee: bigint;
+};
