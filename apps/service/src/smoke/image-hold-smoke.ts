@@ -19,7 +19,12 @@ import { createSimulatedImageGenerator } from "#src/image-generator.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
 import { createLogger } from "#src/logger.ts";
-import { PLACEHOLDER_IMAGE_QUOTE_TABLE, PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
+import { createQuoteBook, type QuoteBook } from "#src/quote-book.ts";
+import {
+  PLACEHOLDER_IMAGE_QUOTE_TABLE,
+  PLACEHOLDER_QUOTE_TABLE,
+  type QuoteTable,
+} from "#src/quote.ts";
 import { createServiceServer } from "#src/server.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
@@ -71,13 +76,26 @@ function readPayment(value: unknown): Payment {
   return { status: known, preimage: typeof preimage === "string" ? preimage : undefined };
 }
 
+// Simulated: a fixed rate of 1 US cent per CKB, so the smoke needs no rate source.
+const bookFor = (prices: QuoteTable): QuoteBook =>
+  createQuoteBook({
+    prices,
+    rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() }),
+    feeRatePpm: 100_000n,
+    now: () => Date.now(),
+    maxRateAgeMs: 120_000,
+    validitySec: 60,
+    isSimulated: true,
+  });
+
 async function main(): Promise<void> {
   const serviceUrl = requireEnv("FIBER_RPC_URL");
   const payerUrl = requireEnv("PAYER_RPC_URL");
   const currency = CURRENCIES.find((candidate) => candidate === process.env.FIBER_CURRENCY);
   if (currency === undefined) throw new Error("FIBER_CURRENCY must be Fibb, Fibt or Fibd");
-  const quote = PLACEHOLDER_IMAGE_QUOTE_TABLE.get(MODEL);
-  if (quote === undefined) throw new Error(`no quote for ${MODEL}`);
+  const priced = bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE).quote(MODEL);
+  if ("refuse" in priced) throw new Error(`no quote for ${MODEL}: ${priced.refuse}`);
+  const quote = priced.ok;
 
   const serviceClient = clientFor(serviceUrl);
   const payerClient = clientFor(payerUrl);
@@ -109,7 +127,7 @@ async function main(): Promise<void> {
         ? Promise.reject(new Error("simulated provider failure"))
         : simulated(request, signal),
     l402RootKey,
-    quotes: PLACEHOLDER_IMAGE_QUOTE_TABLE,
+    quotes: bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
     holdLimitMs: HOLD_LIMIT_MS,
     now: () => Date.now(),
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
@@ -122,7 +140,7 @@ async function main(): Promise<void> {
       l402RootKey,
       node: invoiceNode,
       usedTokens: createMemoryUsedTokenStore(),
-      quotes: PLACEHOLDER_QUOTE_TABLE,
+      quotes: bookFor(PLACEHOLDER_QUOTE_TABLE),
       now: () => Date.now(),
       randomBytes: (size) => new Uint8Array(randomBytes(size)),
     }),

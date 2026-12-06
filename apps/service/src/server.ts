@@ -4,6 +4,8 @@ import { formatL402Challenge, type L402Grant } from "@payasyouask/core";
 import type { ImageContentRefusal, ImageJobs } from "#src/image-jobs.ts";
 import type { ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
+import type { QuoteBook } from "#src/quote-book.ts";
+import type { Quote } from "#src/quote.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
 
 export type ChatRequest = { readonly model: string; readonly prompt: string };
@@ -15,6 +17,8 @@ export type ServiceServerOptions = {
   readonly gate: L402Gate;
   readonly serveUse: ServeUse;
   readonly images?: ImageJobs;
+  /** Every model that can be quoted, for `GET /v1/quotes`. */
+  readonly quotes?: QuoteBook;
   readonly healthProbeTimeoutMs?: number;
 };
 
@@ -71,6 +75,41 @@ const waitReply = (code: WaitCode): Reply => ({
   headers: { "retry-after": String(RETRY_AFTER_SEC) },
 });
 
+// We cannot quote: nothing was refused about the request, so the client asks again shortly.
+const rateReply = (code: "RATE_STALE" | "RATE_MISSING"): Reply => ({
+  status: 503,
+  body: { error: code },
+  headers: { "retry-after": String(RETRY_AFTER_SEC) },
+});
+
+const quoteView = (quote: Quote) => ({
+  model: quote.model,
+  priceUsdCents: String(quote.priceUsdCents),
+  priceShannons: String(quote.priceShannons),
+  // An estimate of the reseller's routing fee, paid on top of the invoice by the payer's node.
+  feeShannons: String(quote.feeShannons),
+  totalShannons: String(quote.totalShannons),
+  rate: String(quote.ckbRateMicroUsdCentsPerCkb),
+  quotedAtMs: quote.issuedAtMs,
+  validUntilMs: quote.validUntilMs,
+});
+
+function quotesReply(book: QuoteBook, model: string | null): Reply {
+  const body = (quotes: readonly Quote[]) => ({
+    simulated: book.isSimulated,
+    quotes: quotes.map(quoteView),
+  });
+  if (model === null) {
+    const listed = book.list();
+    return "refuse" in listed ? rateReply(listed.refuse) : { status: 200, body: body(listed.ok) };
+  }
+  const quoted = book.quote(model);
+  if ("ok" in quoted) return { status: 200, body: body([quoted.ok]) };
+  return quoted.refuse === "MODEL_UNKNOWN"
+    ? { status: 404, body: { error: "MODEL_UNKNOWN" } }
+    : rateReply(quoted.refuse);
+}
+
 const bodyRefusal = (code: BodyRefusalCode): Reply => ({ status: 400, body: { error: code } });
 
 async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
@@ -86,8 +125,16 @@ async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
 
 function challengeReply(result: ChallengeResult, logger: Logger, hasHash: boolean): Reply {
   if ("wait" in result) return waitReply(result.wait);
-  if ("refuse" in result) return { status: 400, body: { error: result.refuse } };
-  const { token, invoiceAddress, paymentHashHex, priceShannons } = result.ok;
+  if ("refuse" in result) {
+    if (result.refuse === "RATE_STALE" || result.refuse === "RATE_MISSING") {
+      return rateReply(result.refuse);
+    }
+    if (result.refuse === "INVOICE_ABOVE_QUOTE")
+      return { status: 502, body: { error: result.refuse } };
+    return { status: 400, body: { error: result.refuse } };
+  }
+  const { token, invoiceAddress, paymentHashHex, priceShannons, feeShannons, totalShannons } =
+    result.ok;
   const paymentHash = paymentHashHex.slice(2);
   logger.info("payment required", { paymentHash });
   return {
@@ -95,6 +142,9 @@ function challengeReply(result: ChallengeResult, logger: Logger, hasHash: boolea
     body: {
       error: "PAYMENT_REQUIRED",
       priceShannons: String(priceShannons),
+      feeShannons: String(feeShannons),
+      totalShannons: String(totalShannons),
+      validUntilMs: result.ok.validUntilMs,
       ...(hasHash ? { paymentHash } : {}),
     },
     headers: { "www-authenticate": formatL402Challenge({ token, invoice: invoiceAddress }) },
@@ -200,8 +250,16 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     response: ServerResponse,
     logger: Logger,
   ): Promise<void> => {
-    const path = (request.url ?? "/").split("?")[0] ?? "/";
-    const { images } = options;
+    const [path = "/", query] = (request.url ?? "/").split("?");
+    const { images, quotes } = options;
+    if (quotes !== undefined && request.method === "GET" && path === "/v1/quotes") {
+      const reply = quotesReply(quotes, new URLSearchParams(query).get("model"));
+      for (const [name, value] of Object.entries(reply.headers ?? {})) {
+        response.setHeader(name, value);
+      }
+      sendJson(response, reply.status, reply.body);
+      return;
+    }
     if (request.method === "GET" && path === "/health") {
       const node = await probeWithin(options.probeNode, healthProbeTimeoutMs);
       sendJson(response, node === "reachable" ? 200 : 503, { service: "ok", node });

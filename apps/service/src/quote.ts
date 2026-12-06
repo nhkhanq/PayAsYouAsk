@@ -1,19 +1,18 @@
-export type QuoteEntry = { readonly priceShannons: bigint; readonly outputCapTokens: number };
-export type QuoteTable = ReadonlyMap<string, QuoteEntry>;
-export type Quote = QuoteEntry & { readonly model: string };
-export type QuoteResult = { readonly ok: Quote } | { readonly refuse: "MODEL_UNKNOWN" };
+import type { RateQuote } from "@payasyouask/core";
 
-// Simulated: a placeholder price until real prices (US cents converted to CKB) are set.
+export type QuoteEntry = { readonly priceUsdCents: bigint; readonly outputCapTokens: number };
+export type QuoteTable = ReadonlyMap<string, QuoteEntry>;
+/** A use priced from a live rate: `priceShannons` is what the invoice asks. */
+export type Quote = RateQuote & { readonly model: string; readonly outputCapTokens: number };
+export type QuoteRefusalCode = "MODEL_UNKNOWN" | "RATE_STALE" | "RATE_MISSING";
+export type QuoteResult = { readonly ok: Quote } | { readonly refuse: QuoteRefusalCode };
+
+// Simulated: a placeholder price in US cents until real prices are set.
 export const PLACEHOLDER_QUOTE_TABLE: QuoteTable = new Map([
-  ["test-model", { priceShannons: 100_000_000n, outputCapTokens: 1024 }],
+  ["test-model", { priceUsdCents: 1n, outputCapTokens: 1024 }],
 ]);
 
 // Simulated: a placeholder image price; an image has no output tokens.
 export const PLACEHOLDER_IMAGE_QUOTE_TABLE: QuoteTable = new Map([
-  ["test-image-model", { priceShannons: 200_000_000n, outputCapTokens: 0 }],
+  ["test-image-model", { priceUsdCents: 4n, outputCapTokens: 0 }],
 ]);
-
-export function quoteRequest(table: QuoteTable, model: string): QuoteResult {
-  const entry = table.get(model);
-  return entry === undefined ? { refuse: "MODEL_UNKNOWN" } : { ok: { model, ...entry } };
-}

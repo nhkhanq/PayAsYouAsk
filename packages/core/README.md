@@ -12,17 +12,18 @@ three outcomes of a polled operation. Used by the user app, the service and the 
 
 ## Contents
 
-| Module                       | What                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| `src/format-ckb.ts`          | Formats shannons as "12 CKB" or "1.5 CKB", exactly                           |
-| `src/l402-token.ts`          | Mints and checks the single-use L402 token bound to one invoice              |
-| `src/l402-header.ts`         | Writes the `WWW-Authenticate` challenge and checks the `Authorization` retry |
-| `src/constant-time-equal.ts` | Compares secret bytes without leaking where they differ                      |
-| `src/invoice-check.ts`       | Checks a decoded invoice against its quote                                   |
-| `src/poll-outcome.ts`        | The three outcomes of a polled operation                                     |
-| `src/price-conversion.ts`    | Converts US cents to shannons and adds the reseller's routing fee            |
-| `src/key-backup.ts`          | Encrypts and restores a password-protected backup of the in-page node's keys |
-| `src/voucher-code.ts`        | Formats, generates and checks single-use voucher codes                       |
+| Module                       | What                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| `src/format-ckb.ts`          | Formats shannons as "12 CKB" or "1.5 CKB", exactly                            |
+| `src/l402-token.ts`          | Mints and checks the single-use L402 token bound to one invoice               |
+| `src/l402-header.ts`         | Writes the `WWW-Authenticate` challenge and checks the `Authorization` retry  |
+| `src/constant-time-equal.ts` | Compares secret bytes without leaking where they differ                       |
+| `src/invoice-check.ts`       | Checks a decoded invoice against its quote                                    |
+| `src/poll-outcome.ts`        | The three outcomes of a polled operation                                      |
+| `src/price-conversion.ts`    | Converts US cents to shannons and adds the reseller's routing fee             |
+| `src/key-backup.ts`          | Encrypts and restores a password-protected backup of the in-page node's keys  |
+| `src/voucher-code.ts`        | Formats, generates and checks single-use voucher codes                        |
+| `src/rate-quote.ts`          | Quotes a price from a rate reading: staleness, validity, invoice within quote |
 
 ## L402 tokens
 
@@ -204,6 +205,31 @@ What this does not guarantee:
 - Two or more typos, or a swap of characters that are not adjacent, are caught only most of the time.
 - A valid code proves nothing about the reseller's records. Single use, and whether the code was ever sold, is the
   reseller's record and not this package's. Until it is redeemed, anyone who reads the code can redeem it.
+
+## Rate quote
+
+`buildRateQuote({ priceUsdCents, reading, feeRatePpm, nowMs, maxRateAgeMs, validitySec })` prices one use from a
+`RateReading` (`{ ckbRateMicroUsdCentsPerCkb, observedAtMs }`) with `quoteUse`, and adds when the quote was issued and
+`validUntilMs`. The caller supplies the reading and the clock.
+
+- **Fresh.** `checkRateFresh` accepts a reading younger than `maxAgeMs`; a reading exactly that old, or dated in the
+  future, is stale.
+- **Valid.** `checkQuoteValid` accepts a quote until `validUntilMs`, not at it.
+- **Within quote.** `checkInvoiceWithinQuote` refuses an invoice above `priceShannons`, or one whose amount the payer
+  chooses. Equality with the quote stays `checkInvoice`'s rule.
+- **Refusals.** `{ refuse: code }`: the codes of price conversion (`RATE_MISSING` and `RATE_NOT_POSITIVE` among them),
+  and:
+
+  | Code                  | Refused when                                                   |
+  | --------------------- | -------------------------------------------------------------- |
+  | `RATE_STALE`          | the reading is at or past `maxRateAgeMs`, or from the future   |
+  | `QUOTE_EXPIRED`       | the current time is at or past the quote's `validUntilMs`      |
+  | `INVOICE_ABOVE_QUOTE` | the invoice asks more than the quote, or lets the payer choose |
+
+  A limit or a clock that is not a positive integer throws `RangeError`.
+
+What this does not guarantee: where the rate comes from, and that it is the market's. A quote bounds what the service
+asks, not what the routing fee turns out to be.
 
 ## Run
 

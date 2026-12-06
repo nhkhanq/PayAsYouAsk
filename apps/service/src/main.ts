@@ -1,17 +1,28 @@
 import { randomBytes } from "node:crypto";
 import { createFiberRpcClient } from "@payasyouask/fiber";
 import { loadServiceConfig, ServiceConfigError, type ServiceConfig } from "#src/config.ts";
+import { createHttpRateSource, createUsdPerCkbParser } from "#src/http-rate-source.ts";
 import { createSimulatedImageGenerator } from "#src/image-generator.ts";
 import { createImageJobs } from "#src/image-jobs.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
-import { PLACEHOLDER_IMAGE_QUOTE_TABLE, PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
+import { createQuoteBook } from "#src/quote-book.ts";
+import {
+  PLACEHOLDER_IMAGE_QUOTE_TABLE,
+  PLACEHOLDER_QUOTE_TABLE,
+  type QuoteTable,
+} from "#src/quote.ts";
+import { createRateProvider, createSingleFlight, type RateSource } from "#src/rate-source.ts";
+import { startupLogFields } from "#src/startup-log.ts";
 import { createServiceServer, type ServeUse } from "#src/server.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
 const NODE_PROBE_TIMEOUT_MS = 2000;
+const RATE_FETCH_TIMEOUT_MS = 5000;
+// Simulated: 0.1 US cent per CKB, used only when no rate source is configured.
+const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
 // Simulated: no model is called until the providers are connected.
 const simulatedUse: ServeUse = (grant) =>
@@ -46,11 +57,65 @@ function main(): void {
     ...(config.fiberRpcToken === undefined ? {} : { authToken: config.fiberRpcToken }),
   });
   const invoiceNode = createFiberInvoiceNode({ client, currency: config.fiberCurrency });
+  const nowMs = (): number => Date.now();
+  const configuredSources: RateSource[] = config.rateSources.map((source, index) =>
+    createHttpRateSource({
+      name: index === 0 ? "primary" : "fallback",
+      url: source.url,
+      fetch,
+      timeoutMs: RATE_FETCH_TIMEOUT_MS,
+      parse: createUsdPerCkbParser(source.fieldPath),
+      now: nowMs,
+      onError: (code) => {
+        logger.warn("rate source error", { source: index === 0 ? "primary" : "fallback", code });
+      },
+    }),
+  );
+  const isRateSimulated = configuredSources.length === 0;
+  const sources: RateSource[] = isRateSimulated
+    ? [
+        {
+          name: "simulated",
+          read: () =>
+            Promise.resolve({
+              ckbRateMicroUsdCentsPerCkb: SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB,
+              observedAtMs: nowMs(),
+            }),
+        },
+      ]
+    : configuredSources;
+  const rates = createRateProvider({
+    sources,
+    now: nowMs,
+    maxAgeMs: config.rateStaleAfterMs,
+    onError: (source, code) => {
+      logger.warn("rate source unusable", { source, code });
+    },
+  });
+  const refreshOnce = createSingleFlight(() => rates.refresh());
+  const refreshRate = (): void => {
+    refreshOnce().catch((error: unknown) => {
+      logger.error("rate refresh failed", { error });
+    });
+  };
+  refreshRate();
+  setInterval(refreshRate, config.rateRefreshMs).unref();
+  // Simulated: the prices are placeholders, so every quote says so.
+  const bookFor = (prices: QuoteTable) =>
+    createQuoteBook({
+      prices,
+      rate: rates.current,
+      feeRatePpm: config.resellerFeePpm,
+      now: nowMs,
+      maxRateAgeMs: config.rateStaleAfterMs,
+      validitySec: config.quoteValiditySec,
+      isSimulated: true,
+    });
   const gate = createL402Gate({
     l402RootKey: config.l402RootKey,
     node: invoiceNode,
     usedTokens: createMemoryUsedTokenStore(),
-    quotes: PLACEHOLDER_QUOTE_TABLE,
+    quotes: bookFor(PLACEHOLDER_QUOTE_TABLE),
     now: () => Date.now(),
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
   });
@@ -58,7 +123,7 @@ function main(): void {
     node: invoiceNode,
     generator: createSimulatedImageGenerator(),
     l402RootKey: config.l402RootKey,
-    quotes: PLACEHOLDER_IMAGE_QUOTE_TABLE,
+    quotes: bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
     holdLimitMs: config.imageHoldLimitMs,
     now: () => Date.now(),
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
@@ -72,6 +137,7 @@ function main(): void {
     gate,
     serveUse: simulatedUse,
     images,
+    quotes: bookFor(new Map([...PLACEHOLDER_QUOTE_TABLE, ...PLACEHOLDER_IMAGE_QUOTE_TABLE])),
   });
   server.once("error", (error: NodeJS.ErrnoException) => {
     const where = `${config.host}:${String(config.port)}`;
@@ -81,7 +147,7 @@ function main(): void {
     process.exitCode = 1;
   });
   server.listen(config.port, config.host, () => {
-    logger.info("service started", { host: config.host, port: config.port });
+    logger.info("service started", startupLogFields({ ...config, isRateSimulated }));
   });
 }
 

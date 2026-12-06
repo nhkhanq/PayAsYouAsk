@@ -68,3 +68,15 @@ export {
   type VoucherParse,
   type VoucherRefusalCode,
 } from "#src/voucher-code.ts";
+export {
+  buildRateQuote,
+  checkInvoiceWithinQuote,
+  checkQuoteValid,
+  checkRateFresh,
+  RATE_QUOTE_REFUSAL_CODES,
+  type RateFreshness,
+  type RateQuote,
+  type RateQuoteRefusalCode,
+  type RateQuoteResult,
+  type RateReading,
+} from "#src/rate-quote.ts";

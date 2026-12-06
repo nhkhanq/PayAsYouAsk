@@ -1,30 +1,19 @@
 import { describe, expect, it } from "vitest";
-import {
-  PLACEHOLDER_IMAGE_QUOTE_TABLE,
-  PLACEHOLDER_QUOTE_TABLE,
-  quoteRequest,
-} from "#src/quote.ts";
+import { PLACEHOLDER_IMAGE_QUOTE_TABLE, PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
 
-describe("quoteRequest", () => {
-  it("quotes the placeholder test model at 1 CKB with output capped at 1,024 tokens", () => {
-    expect(quoteRequest(PLACEHOLDER_QUOTE_TABLE, "test-model")).toEqual({
-      ok: { model: "test-model", priceShannons: 100_000_000n, outputCapTokens: 1024 },
+describe("the placeholder quote tables", () => {
+  it("price the test model at 1 US cent with output capped at 1,024 tokens", () => {
+    expect(PLACEHOLDER_QUOTE_TABLE.get("test-model")).toEqual({
+      priceUsdCents: 1n,
+      outputCapTokens: 1024,
     });
   });
 
-  it("refuses a model missing from the table with MODEL_UNKNOWN", () => {
-    expect(quoteRequest(PLACEHOLDER_QUOTE_TABLE, "other-model")).toEqual({
-      refuse: "MODEL_UNKNOWN",
+  it("price the test image model at 4 US cents and keep it out of the chat table", () => {
+    expect(PLACEHOLDER_IMAGE_QUOTE_TABLE.get("test-image-model")).toEqual({
+      priceUsdCents: 4n,
+      outputCapTokens: 0,
     });
-    expect(quoteRequest(PLACEHOLDER_QUOTE_TABLE, "toString")).toEqual({ refuse: "MODEL_UNKNOWN" });
-  });
-
-  it("quotes the placeholder image model at 2 CKB", () => {
-    expect(quoteRequest(PLACEHOLDER_IMAGE_QUOTE_TABLE, "test-image-model")).toEqual({
-      ok: { model: "test-image-model", priceShannons: 200_000_000n, outputCapTokens: 0 },
-    });
-    expect(quoteRequest(PLACEHOLDER_IMAGE_QUOTE_TABLE, "test-model")).toEqual({
-      refuse: "MODEL_UNKNOWN",
-    });
+    expect(PLACEHOLDER_QUOTE_TABLE.has("test-image-model")).toBe(false);
   });
 });

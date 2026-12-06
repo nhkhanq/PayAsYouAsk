@@ -161,4 +161,84 @@ describe("loadServiceConfig", () => {
       });
     }
   });
+
+  it("quotes with a 120 s staleness limit, 60 s validity, 30 s refresh and a 10% fee by default", () => {
+    const config = loadServiceConfig(fullEnv);
+    expect(config).toMatchObject({
+      rateStaleAfterMs: 120_000,
+      quoteValiditySec: 60,
+      rateRefreshMs: 30_000,
+      resellerFeePpm: 100_000n,
+      rateSources: [],
+    });
+  });
+
+  it("reads the rate limits, the fee and the sources from the environment", () => {
+    const config = loadServiceConfig({
+      ...fullEnv,
+      RATE_STALE_AFTER_SEC: "300",
+      QUOTE_VALID_SEC: "30",
+      RATE_REFRESH_SEC: "10",
+      RESELLER_FEE_PPM: "50000",
+      RATE_SOURCE_URL: "https://rates.example.invalid/a?key=k1",
+      RATE_SOURCE_FIELD: "ckb.usd",
+      RATE_FALLBACK_SOURCE_URL: "https://rates.example.invalid/b",
+      RATE_FALLBACK_SOURCE_FIELD: "price",
+    });
+    expect(config).toMatchObject({
+      rateStaleAfterMs: 300_000,
+      quoteValiditySec: 30,
+      rateRefreshMs: 10_000,
+      resellerFeePpm: 50_000n,
+      rateSources: [
+        { url: "https://rates.example.invalid/a?key=k1", fieldPath: ["ckb", "usd"] },
+        { url: "https://rates.example.invalid/b", fieldPath: ["price"] },
+      ],
+    });
+    expect(config.secretValues).toContain("https://rates.example.invalid/a?key=k1");
+  });
+
+  it("refuses an out-of-range rate setting with CONFIG_INVALID naming the variable", () => {
+    const cases: [string, string][] = [
+      ["RATE_STALE_AFTER_SEC", "5"],
+      ["RATE_STALE_AFTER_SEC", "abc"],
+      ["RATE_REFRESH_SEC", "0"],
+      ["QUOTE_VALID_SEC", "99999"],
+      ["RESELLER_FEE_PPM", "1000001"],
+      ["RESELLER_FEE_PPM", "-1"],
+      ["RATE_SOURCE_URL", "ftp://rates.example.invalid"],
+    ];
+    for (const [variable, value] of cases) {
+      const env = { ...fullEnv, RATE_SOURCE_FIELD: "ckb.usd", [variable]: value };
+      expect(configErrorOf(env)).toMatchObject({ code: "CONFIG_INVALID", variable });
+    }
+  });
+
+  it("refuses a RATE_REFRESH_SEC that is not smaller than RATE_STALE_AFTER_SEC", () => {
+    for (const refresh of ["120", "200"]) {
+      expect(configErrorOf({ ...fullEnv, RATE_REFRESH_SEC: refresh })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "RATE_REFRESH_SEC",
+      });
+    }
+    expect(configErrorOf({ ...fullEnv, RATE_STALE_AFTER_SEC: "20" })).toMatchObject({
+      variable: "RATE_REFRESH_SEC",
+    });
+  });
+
+  it("refuses a rate source URL without its field, and a fallback without a primary", () => {
+    expect(
+      configErrorOf({ ...fullEnv, RATE_SOURCE_URL: "https://rates.example.invalid" }),
+    ).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "RATE_SOURCE_FIELD",
+    });
+    expect(
+      configErrorOf({
+        ...fullEnv,
+        RATE_FALLBACK_SOURCE_URL: "https://rates.example.invalid",
+        RATE_FALLBACK_SOURCE_FIELD: "ckb.usd",
+      }),
+    ).toMatchObject({ code: "CONFIG_INVALID", variable: "RATE_FALLBACK_SOURCE_URL" });
+  });
 });

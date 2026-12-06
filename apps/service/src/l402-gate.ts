@@ -1,4 +1,5 @@
 import {
+  checkInvoiceWithinQuote,
   mintL402Token,
   verifyL402Authorization,
   L402_TOKEN_ID_BYTES,
@@ -8,7 +9,8 @@ import {
 import { isOutcomeUnknown, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import type { InvoiceNode } from "#src/invoice-node.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
-import { quoteRequest, type Quote, type QuoteTable } from "#src/quote.ts";
+import type { QuoteBook } from "#src/quote-book.ts";
+import type { Quote } from "#src/quote.ts";
 import type { UsedTokenStore } from "#src/used-tokens.ts";
 
 export const INVOICE_EXPIRY_SEC = 600n;
@@ -22,9 +24,17 @@ export type Challenge = {
   readonly invoiceAddress: string;
   readonly paymentHashHex: string;
   readonly priceShannons: bigint;
+  readonly feeShannons: bigint;
+  readonly totalShannons: bigint;
+  readonly validUntilMs: number;
 };
 
-export type ChallengeRefusalCode = "MODEL_UNKNOWN" | "IDEMPOTENCY_KEY_REUSED";
+export type ChallengeRefusalCode =
+  | "MODEL_UNKNOWN"
+  | "IDEMPOTENCY_KEY_REUSED"
+  | "RATE_STALE"
+  | "RATE_MISSING"
+  | "INVOICE_ABOVE_QUOTE";
 export type AuthorizeRefusalCode = L402RefusalCode | "TOKEN_MODEL_MISMATCH" | "INVOICE_NOT_PAID";
 /** We can't confirm yet: the client retries the same request or token, never asks for another. */
 export type WaitCode = "INVOICE_UNCONFIRMED" | "PAYMENT_UNCONFIRMED" | "SERVICE_BUSY";
@@ -83,7 +93,7 @@ export function createL402Gate(options: {
   readonly l402RootKey: Uint8Array;
   readonly node: InvoiceNode;
   readonly usedTokens: UsedTokenStore;
-  readonly quotes: QuoteTable;
+  readonly quotes: QuoteBook;
   readonly now: () => number;
   readonly randomBytes: (size: number) => Uint8Array;
 }): L402Gate {
@@ -103,6 +113,12 @@ export function createL402Gate(options: {
       if (isOutcomeUnknown(error)) return INVOICE_UNCONFIRMED;
       throw error;
     }
+    // The node's own report: an invoice above the quote is never handed to the user.
+    if (
+      "refuse" in checkInvoiceWithinQuote({ invoiceAmountShannons: invoice.amountShannons, quote })
+    ) {
+      return { refuse: "INVOICE_ABOVE_QUOTE" };
+    }
     const token = mintL402Token({
       tokenId,
       l402RootKey,
@@ -113,7 +129,17 @@ export function createL402Gate(options: {
       expiresAtMs,
     });
     const { invoiceAddress, paymentHashHex } = invoice;
-    return { ok: { token, invoiceAddress, paymentHashHex, priceShannons: quote.priceShannons } };
+    return {
+      ok: {
+        token,
+        invoiceAddress,
+        paymentHashHex,
+        priceShannons: quote.priceShannons,
+        feeShannons: quote.feeShannons,
+        totalShannons: quote.totalShannons,
+        validUntilMs: quote.validUntilMs,
+      },
+    };
   }
 
   async function issuePending(key: string, entry: Pending, draft: Draft): Promise<ChallengeResult> {
@@ -137,9 +163,17 @@ export function createL402Gate(options: {
 
   return {
     async challenge({ model, bodyHash, idempotencyKey }) {
-      const quoted = quoteRequest(quotes, model);
-      if ("refuse" in quoted) return quoted;
       const nowMs = now();
+      // A retry keeps the invoice and quote it was first issued with, even if the rate has gone stale.
+      const known =
+        idempotencyKey === undefined ? undefined : pending.get(idempotencyKey, nowMs)?.value;
+      if (idempotencyKey !== undefined && known !== undefined) {
+        return known.bodyHash === bodyHash
+          ? settle(idempotencyKey, known)
+          : { refuse: "IDEMPOTENCY_KEY_REUSED" };
+      }
+      const quoted = quotes.quote(model);
+      if ("refuse" in quoted) return quoted;
       const draft: Draft = {
         quote: quoted.ok,
         preimage: randomBytes(PREIMAGE_BYTES),
@@ -147,12 +181,6 @@ export function createL402Gate(options: {
         expiresAtMs: nowMs + TOKEN_LIFETIME_MS,
       };
       if (idempotencyKey === undefined) return issue(draft);
-      const known = pending.get(idempotencyKey, nowMs)?.value;
-      if (known !== undefined) {
-        return known.bodyHash === bodyHash
-          ? settle(idempotencyKey, known)
-          : { refuse: "IDEMPOTENCY_KEY_REUSED" };
-      }
       const entry: Pending = { bodyHash, draft, attempt: Promise.resolve(INVOICE_UNCONFIRMED) };
       const isStored = pending.set(
         idempotencyKey,

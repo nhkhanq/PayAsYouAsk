@@ -10,6 +10,7 @@ import {
   type Challenge,
   type ChallengeResult,
 } from "#src/l402-gate.ts";
+import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
@@ -45,7 +46,7 @@ function setup() {
       return Promise.resolve({
         invoiceAddress: `fibd1${paymentHashHex.slice(2, 30)}`,
         paymentHashHex,
-        amountShannons: input.priceShannons,
+        amountShannons: rate.isInflated ? input.priceShannons + 1n : input.priceShannons,
       });
     },
     async readInvoiceStatus(paymentHash) {
@@ -59,11 +60,25 @@ function setup() {
         : Promise.resolve(status);
     },
   };
+  // 1 US cent per CKB, so a price in cents reads as the same number of CKB.
+  const rate = { isMissing: false, isInflated: false, ageMs: 0 };
+  const quotes = createQuoteBook({
+    prices: PLACEHOLDER_QUOTE_TABLE,
+    rate: () =>
+      rate.isMissing
+        ? undefined
+        : { ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: clock.nowMs - rate.ageMs },
+    feeRatePpm: 100_000n,
+    now: () => clock.nowMs,
+    maxRateAgeMs: 120_000,
+    validitySec: 60,
+    isSimulated: true,
+  });
   const gate = createL402Gate({
     l402RootKey: L402_ROOT_KEY,
     node,
     usedTokens: createMemoryUsedTokenStore(),
-    quotes: PLACEHOLDER_QUOTE_TABLE,
+    quotes,
     now: () => clock.nowMs,
     randomBytes: (size) => new Uint8Array(size).fill(++counter),
   });
@@ -78,6 +93,7 @@ function setup() {
   };
   return {
     gate,
+    rate,
     created,
     statuses,
     createErrors,
@@ -126,6 +142,38 @@ describe("createL402Gate challenge", () => {
     expect(`0x${toHex(grants[0]?.paymentHash ?? new Uint8Array())}`).toBe(challenge.paymentHashHex);
   });
 
+  it("quotes the price, the fee estimate and the validity of the challenge", async () => {
+    const { gate, created } = setup();
+    okChallenge(await gate.challenge(request));
+    expect(created[0]?.priceShannons).toBe(PRICE_SHANNONS);
+    expect(okChallenge(await gate.challenge(request)).validUntilMs).toBe(START_MS + 60_000);
+    expect(okChallenge(await gate.challenge(request))).toMatchObject({
+      priceShannons: PRICE_SHANNONS,
+      feeShannons: 10_000_000n,
+      totalShannons: 110_000_000n,
+    });
+  });
+
+  it("refuses with RATE_STALE and creates no invoice when the rate is too old", async () => {
+    const { gate, created, rate } = setup();
+    rate.ageMs = 120_000;
+    expect(await gate.challenge(request)).toEqual({ refuse: "RATE_STALE" });
+    expect(created).toHaveLength(0);
+  });
+
+  it("refuses with RATE_MISSING and creates no invoice when there is no rate", async () => {
+    const { gate, created, rate } = setup();
+    rate.isMissing = true;
+    expect(await gate.challenge(request)).toEqual({ refuse: "RATE_MISSING" });
+    expect(created).toHaveLength(0);
+  });
+
+  it("refuses with INVOICE_ABOVE_QUOTE when the node reports a larger amount than quoted", async () => {
+    const { gate, rate } = setup();
+    rate.isInflated = true;
+    expect(await gate.challenge(request)).toEqual({ refuse: "INVOICE_ABOVE_QUOTE" });
+  });
+
   it("refuses an unknown model with MODEL_UNKNOWN and creates no invoice", async () => {
     const { gate, created } = setup();
     expect(await gate.challenge({ ...request, model: "no-such-model" })).toEqual({
@@ -172,6 +220,29 @@ describe("createL402Gate challenge", () => {
     expect(created).toHaveLength(2);
     expect(created[1]?.preimage).toEqual(created[0]?.preimage);
     expect(challenge.paymentHashHex).toBe(sha256Hex(created[0]?.preimage ?? new Uint8Array()));
+  });
+
+  it("retries a lost reply with the same invoice and quote after the rate went stale", async () => {
+    const { gate, created, createErrors, rate } = setup();
+    createErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));
+    const keyed = { ...request, idempotencyKey: "key-1" };
+    expect(await gate.challenge(keyed)).toEqual({ wait: "INVOICE_UNCONFIRMED" });
+    rate.ageMs = 120_000;
+    const challenge = okChallenge(await gate.challenge(keyed));
+    expect(created).toHaveLength(2);
+    expect(created[1]?.preimage).toEqual(created[0]?.preimage);
+    expect(created[1]?.priceShannons).toBe(PRICE_SHANNONS);
+    expect(challenge).toMatchObject({
+      priceShannons: PRICE_SHANNONS,
+      feeShannons: 10_000_000n,
+      totalShannons: 110_000_000n,
+      // The window of the quote the invoice was issued from, not a new one.
+      validUntilMs: START_MS + 60_000,
+    });
+    expect(await gate.challenge({ ...request, idempotencyKey: "key-2" })).toEqual({
+      refuse: "RATE_STALE",
+    });
+    expect(created).toHaveLength(2);
   });
 
   it("rethrows a definite node error and forgets the key", async () => {
