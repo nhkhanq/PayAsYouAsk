@@ -1,8 +1,8 @@
 # @payasyouask/fiber
 
 The Fiber adapter: a JSON-RPC client for `fnn` (service and reseller nodes) and a wrapper around the in-page node
-(`@nervosnetwork/fiber-js`): start and restore, open a one-way channel, pay with a pinned route and an explicit fee
-cap, list and close channels, and poll every operation to one of three outcomes (`reached`, `failed`, `timeout`).
+(`@nervosnetwork/fiber-js`): start and restore, open a one-way channel, pay with an explicit fee cap (the node finds
+the route), list and close channels cooperatively, and poll every operation to one of three outcomes (`reached`, `failed`, `timeout`).
 
 ## May depend on
 
@@ -20,20 +20,24 @@ cap, list and close channels, and poll every operation to one of three outcomes 
 
 ## Contents
 
-| Module                         | What                                                                       |
-| ------------------------------ | -------------------------------------------------------------------------- |
-| `src/index.ts`                 | The public entry                                                           |
-| `src/fiber-rpc-client.ts`      | `createFiberRpcClient`: one typed, validated call per `fnn` 0.10.1 method  |
-| `src/rpc-types.ts`             | Params and results, keyed as on the wire, every hex integer a `bigint`     |
-| `src/rpc-transport.ts`         | JSON-RPC 2.0 over `fetch`, Biscuit bearer token, timeout, redacted logging |
-| `src/rpc-decode.ts`            | Validators for replies (hex integers, hashes, keys) and the hex encoder    |
-| `src/rpc-error.ts`             | `FiberRpcError` and its stable codes                                       |
-| `src/poll-until.ts`            | `pollUntil`: read at an interval until `reached`, `failed` or `timeout`    |
-| `src/poll-states.ts`           | Which invoice, payment and channel states count as reached or failed       |
-| `src/decoded-invoice.ts`       | `toDecodedInvoice`: a node invoice in the units `@payasyouask/core` checks |
-| `src/fixtures/fnn-0-10-1.ts`   | Replies recorded on a devnet `fnn` 0.10.1, or constructed and labelled so  |
-| `src/smoke/invoice-smoke.ts`   | Creates, reads and cancels one invoice on a real node                      |
-| `src/package-manifest.test.ts` | Checks that dependencies are exact and know no UI or provider              |
+| Module                            | What                                                                        |
+| --------------------------------- | --------------------------------------------------------------------------- |
+| `src/index.ts`                    | The public entry                                                            |
+| `src/fiber-rpc-client.ts`         | `createFiberRpcClient`: one typed, validated call per `fnn` 0.10.1 method   |
+| `src/rpc-types.ts`                | Params and results, keyed as on the wire, every hex integer a `bigint`      |
+| `src/rpc-transport.ts`            | JSON-RPC 2.0 over `fetch`, Biscuit bearer token, timeout, redacted logging  |
+| `src/rpc-decode.ts`               | Validators for replies (hex integers, hashes, keys) and the hex encoder     |
+| `src/rpc-error.ts`                | `FiberRpcError` and its stable codes                                        |
+| `src/poll-until.ts`               | `pollUntil`: read at an interval until `reached`, `failed` or `timeout`     |
+| `src/poll-states.ts`              | Which invoice, payment and channel states count as reached or failed        |
+| `src/decoded-invoice.ts`          | `toDecodedInvoice`: a node invoice in the units `@payasyouask/core` checks  |
+| `src/fixtures/fnn-0-10-1.ts`      | Replies recorded on a devnet `fnn` 0.10.1, or constructed and labelled so   |
+| `src/smoke/invoice-smoke.ts`      | Creates, reads and cancels one invoice on a real node                       |
+| `src/fiber-js-transport.ts`       | The same transport over fiber-js `invokeCommand`, errors coded and redacted |
+| `src/in-page-node.ts`             | `startInPageNode`: start or restore, refuse a node whose storage was lost   |
+| `src/user-channel.ts`             | `createUserChannelOps`: open one-way, pay with a fee cap, list, close       |
+| `src/smoke/user-channel-smoke.ts` | Open, pay three invoices, list and close against a real `fnn`               |
+| `src/package-manifest.test.ts`    | Checks that dependencies are exact and know no UI or provider               |
 
 ## RPC client
 
@@ -66,6 +70,23 @@ const { status } = await client.getInvoice(invoice.data.payment_hash);
 - The optional `logger` receives the method, request id, duration and error code; never params, results, tokens,
   preimages or the node's error `data`.
 
+## In-page node and the user's channel
+
+- `startInPageNode({ fiber, config, keys, databasePrefix, startTimeoutMs, knownChannelIds })` takes a `Fiber`
+  from the app (this package never imports fiber-js). It returns `started`, `timeout`, or `NODE_STORAGE_LOST` when a
+  channel the app knew is missing: that node is stopped and never reconnects, since a peer force-closes the channels
+  of a node that comes back with its old key and no state. The config must not list the reseller as a bootnode.
+- `openOneWayChannel` connects the reseller and opens `{ one_way: true, public: false }`, then waits for the new
+  channel's final id to reach `ChannelReady`. A ready channel that is not one-way from this node: `OPEN_NOT_ONE_WAY`.
+- `pay` refuses, before any call, a quoted fee above `amount * maxFeeRatePerThousand / 1000`
+  (`PAY_FEE_ABOVE_CAP`); checks the invoice (`INVOICE_*`); runs a dry run and refuses a fee above the quote
+  (`PAY_FEE_ABOVE_QUOTE`); then sends `send_payment` with `max_fee_rate` and polls `get_payment`. The node's default
+  cap is 5 per thousand, below a reseller's commission, so the caller always passes one. Pinned routes are not
+  used: `send_payment_with_router` refuses fees above 0.5%. `no path found` is `wait: PAY_NO_ROUTE_YET` (not paid;
+  retry the same invoice). A `timeout` is polled again with `waitForPayment(paymentHash)`, never sent twice.
+- `closeChannel` is cooperative only, with the `close_script` the user names (secp256k1 per the RPC reference);
+  `force` is never sent.
+
 ## Polling
 
 ```ts
@@ -95,6 +116,7 @@ const result = await pollUntil({
 | `invoiceHeldState`    | `Received`, `Paid` | `Cancelled`, `Expired`   | `Open`                                  |
 | `paymentSettledState` | `Success`          | `Failed`                 | `Created`, `Inflight`                   |
 | `channelReadyState`   | `ChannelReady`     | `ShuttingDown`, `Closed` | funding states, `Stale`, not listed yet |
+| `channelClosedState`  | `Closed`           | none                     | every other state, not listed           |
 
 ## Run
 
@@ -105,3 +127,11 @@ FIBER_RPC_URL=http://127.0.0.1:8227 FIBER_CURRENCY=Fibd pnpm --filter @payasyoua
 ```
 
 `smoke:invoice` also reads `FIBER_RPC_TOKEN` when the node requires one.
+
+```sh
+FIBER_RPC_URL=<payer> RESELLER_RPC_URL=<reseller> SERVICE_RPC_URL=<service> CKB_RPC_URL=<devnet ckb> \
+  pnpm --filter @payasyouask/fiber smoke:user-channel
+```
+
+It opens a new one-way channel from the payer to the reseller, pays three invoices made on the service, lists
+channels and closes the new channel cooperatively. It moves real (devnet) funds.

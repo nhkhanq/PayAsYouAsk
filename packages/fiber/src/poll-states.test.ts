@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  channelClosedState,
   channelReadyState,
   invoiceHeldState,
   invoicePaidState,
@@ -96,5 +97,27 @@ describe("channelReadyState", () => {
 
   it("keeps waiting while the channel is not listed yet", () => {
     expect(channelReadyState(undefined)).toBe("pending");
+  });
+});
+
+describe("channelClosedState", () => {
+  it("reaches only Closed and never fails", () => {
+    expect(
+      Object.fromEntries(CHANNEL_STATE_NAMES.map((s) => [s, channelClosedState(channelIn(s))])),
+    ).toEqual({
+      NegotiatingFunding: "pending",
+      CollaboratingFundingTx: "pending",
+      SigningCommitment: "pending",
+      AwaitingTxSignatures: "pending",
+      AwaitingChannelReady: "pending",
+      ChannelReady: "pending",
+      ShuttingDown: "pending",
+      Closed: "reached",
+      Stale: "pending",
+    });
+  });
+
+  it("keeps waiting when the channel is not listed", () => {
+    expect(channelClosedState(undefined)).toBe("pending");
   });
 });
