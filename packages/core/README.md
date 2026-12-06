@@ -20,6 +20,7 @@ three outcomes of a polled operation. Used by the user app, the service and the 
 | `src/constant-time-equal.ts` | Compares secret bytes without leaking where they differ                      |
 | `src/invoice-check.ts`       | Checks a decoded invoice against its quote                                   |
 | `src/poll-outcome.ts`        | The three outcomes of a polled operation                                     |
+| `src/price-conversion.ts`    | Converts US cents to shannons and adds the reseller's routing fee            |
 | `src/key-backup.ts`          | Encrypts and restores a password-protected backup of the in-page node's keys |
 
 ## L402 tokens
@@ -130,6 +131,42 @@ What this does not guarantee:
   JavaScript cannot guarantee that no copy remains in memory.
 - That the in-page node accepts any valid secp256k1 secret key as its node key and CKB key is assumed, not yet checked
   against the node itself.
+
+## Price conversion
+
+`quoteUse({ priceUsdCents, ckbRateMicroUsdCentsPerCkb, feeRatePpm })` turns a price into the amounts of one use, and
+`convertUsdCentsToShannons` and `routingFeeShannons` are its two steps. All amounts are `bigint`; nothing is a
+`number`.
+
+- **Units.** The price is whole US cents. The rate is the price of one CKB in millionths of a US cent, so 0.7 US cent
+  per CKB is `700_000n`. The fee rate is in parts per million (`Ppm`), the unit of Fiber's
+  `tlc_fee_proportional_millionths`: `100_000n` is 10% and `1_000_000n` is 100%. 1 CKB is 100,000,000 shannons.
+- **Rounding.** The price converts to shannons rounded up, so a quote never undercharges. The fee is
+  `ceil(amount x feeRatePpm / 1,000,000)`, rounded up as Fiber's documentation describes.
+- **Quote.** `priceShannons` is what the invoice asks, the amount `checkInvoice` expects. `feeShannons` is the
+  reseller's routing fee, paid on top and never part of the invoice. `totalShannons` is their sum, what the user's
+  node spends. Show amounts with `formatCkb`.
+- **Refusals.** The result is `{ ok }` or `{ refuse: code }`, checked in this order:
+
+  | Code                | Refused when                                               |
+  | ------------------- | ---------------------------------------------------------- |
+  | `PRICE_NOT_INTEGER` | the price is not a `bigint`                                |
+  | `PRICE_NEGATIVE`    | the price is below zero                                    |
+  | `RATE_MISSING`      | the caller passes no rate                                  |
+  | `RATE_NOT_POSITIVE` | the rate is zero, negative or not a `bigint`               |
+  | `FEE_RATE_INVALID`  | the fee rate is below 0, above 1,000,000 or not a `bigint` |
+  | `AMOUNT_NEGATIVE`   | the amount given to `routingFeeShannons` is below zero     |
+
+What this does not guarantee:
+
+- The rate is the caller's. The package reads no clock and makes no network call, so a stale rate gives a stale quote;
+  the caller decides how old a rate may be.
+- The fee is computed by the documented formula. The node may charge one shannon more or less, so the fee may differ
+  from the node's by one shannon.
+- A zero price gives a zero quote, which `checkInvoice` does not accept as an invoice amount. A price that converts to
+  less than the least amount a node can pay is not checked here.
+- A quote only describes amounts. It moves no funds and does not raise the payment's `max_fee_rate` cap, which the
+  caller sets when it pays.
 
 ## Run
 
