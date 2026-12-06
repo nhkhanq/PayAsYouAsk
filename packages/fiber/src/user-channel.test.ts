@@ -266,6 +266,30 @@ describe("openOneWayChannel", () => {
     },
   );
 
+  it("retries open_channel refused right after connect_peer, then reaches ChannelReady", async () => {
+    let opens = 0;
+    const handlers = {
+      ...openHandlers(() => channelJson(NEW_ID, "ChannelReady")),
+      ["open_channel"]: () =>
+        ++opens === 1 ? rpcError("peer not ready") : { temporary_channel_id: TEMP_ID },
+    };
+    const { ops, node } = setup(handlers);
+    expect(await ops.openOneWayChannel(input)).toMatchObject({ outcome: "reached" });
+    expect(node.calls.filter((call) => call.name === "open_channel")).toHaveLength(2);
+  });
+
+  it("gives up after three refused opens and rethrows the refusal", async () => {
+    const handlers = {
+      ...openHandlers(() => channelJson(NEW_ID, "ChannelReady")),
+      ["open_channel"]: () => rpcError("refused"),
+    };
+    const { ops, node } = setup(handlers);
+    const error = await ops.openOneWayChannel(input).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(FiberRpcError);
+    expect((error as FiberRpcError).code).toBe("RPC_ERROR");
+    expect(node.calls.filter((call) => call.name === "open_channel")).toHaveLength(3);
+  });
+
   it("reports Closed as failed and a never-ready channel as timeout", async () => {
     const closed = setup(openHandlers(() => channelJson(NEW_ID, "Closed")));
     expect(await closed.ops.openOneWayChannel(input)).toMatchObject({ outcome: "failed" });
