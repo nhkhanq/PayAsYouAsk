@@ -44,3 +44,15 @@ export {
   type KeyBackupRefusalCode,
   type NodeKeys,
 } from "#src/key-backup.ts";
+export {
+  convertUsdCentsToShannons,
+  FEE_RATE_PPM_DENOMINATOR,
+  PRICE_CONVERSION_REFUSAL_CODES,
+  quoteUse,
+  routingFeeShannons,
+  SHANNONS_PER_CKB,
+  type PriceConversion,
+  type PriceConversionRefusalCode,
+  type UseQuote,
+  type UseQuoteResult,
+} from "#src/price-conversion.ts";
