@@ -10,12 +10,19 @@ import type { FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import { channelClosedState, channelReadyState, paymentSettledState } from "#src/poll-states.ts";
 import { pollUntil } from "#src/poll-until.ts";
 import { FiberRpcError, isOutcomeUnknown } from "#src/rpc-error.ts";
-import type { Channel, ListChannelsParams, PaymentResult, Script } from "#src/rpc-types.ts";
+import type {
+  Channel,
+  ListChannelsParams,
+  OpenChannelParams,
+  PaymentResult,
+  Script,
+} from "#src/rpc-types.ts";
 
 const PER_THOUSAND = 1000n;
 // fnn answers so for a route whose fee is above max_fee_rate, or one not yet gossiped.
 const NO_PATH_PATTERN = /no path found/i;
 const PAYMENT_NOT_FOUND_PATTERN = /not found/i;
+const OPEN_ATTEMPTS = 3;
 
 export type UserChannelLogger = (line: string) => void;
 
@@ -84,6 +91,11 @@ export function maxFeeShannons(amountShannons: bigint, maxFeeRatePerThousand: bi
   return (amountShannons * maxFeeRatePerThousand) / PER_THOUSAND;
 }
 
+// An RPC_ERROR reply is a refusal, so nothing was opened; right after connect_peer the peer may not be ready yet.
+function isRefusal(error: unknown): boolean {
+  return error instanceof FiberRpcError && error.code === "RPC_ERROR";
+}
+
 function isNoPath(error: unknown): boolean {
   return (
     error instanceof FiberRpcError &&
@@ -118,6 +130,18 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
     return { ...outcome, paymentHash };
   }
 
+  async function openChannelOnceReady(params: OpenChannelParams) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await client.openChannel(params);
+      } catch (error) {
+        if (attempt >= OPEN_ATTEMPTS || !isRefusal(error)) throw error;
+        logger?.(`open_channel refused, retry ${String(attempt)}`);
+        await new Promise((resolve) => setTimeout(resolve, intervals.pollIntervalMs));
+      }
+    }
+  }
+
   return {
     async openOneWayChannel(input) {
       if (input.fundingShannons < input.minFundingShannons) return { refuse: "OPEN_BELOW_MINIMUM" };
@@ -128,7 +152,7 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
         ),
       );
       await client.connectPeer({ address: input.resellerAddress });
-      const { temporary_channel_id: temporaryChannelId } = await client.openChannel({
+      const { temporary_channel_id: temporaryChannelId } = await openChannelOnceReady({
         pubkey: resellerPubkey,
         funding_amount: input.fundingShannons,
         public: false,
