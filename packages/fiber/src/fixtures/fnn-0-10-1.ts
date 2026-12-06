@@ -494,6 +494,78 @@ export const UNAUTHORIZED = {
   },
 };
 
+export const CONNECT_PEER_OK = {
+  source: "constructed from README:1018 (returns None)",
+  reply: { jsonrpc: "2.0", id: 1, result: null },
+};
+
+export const PARSE_INVOICE_SHA256 = {
+  source: "constructed from README:710 and the recorded NEW_INVOICE_SHA256 invoice",
+  reply: { jsonrpc: "2.0", id: 1, result: { invoice: NEW_INVOICE_SHA256.reply.result.invoice } },
+};
+
+export const SEND_PAYMENT_DRY_RUN = {
+  source: "recorded: devnet fnn 0.10.1, 2026-12-05 (dry run, cap 150, 10% fee)",
+  reply: {
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      payment_hash: "0xa57e023ee6f645a84f314e84ad19877b06cc0567891681be41d72e15961d74c9",
+      payment_preimage: null,
+      status: "Created",
+      created_at: "0x1a24690f102",
+      last_updated_at: "0x1a24690f102",
+      failed_error: null,
+      fee: "0x1312d00",
+      custom_records: null,
+    },
+  },
+};
+
+export const SEND_PAYMENT_NO_PATH = {
+  source: "recorded: devnet fnn 0.10.1, 2026-12-05 (fee above the default cap)",
+  reply: {
+    jsonrpc: "2.0",
+    id: 1,
+    error: {
+      code: -32000,
+      message: "Send payment error: Failed to build route, PathFind error: no path found",
+    },
+  },
+};
+
+export const GET_PAYMENT_SUCCESS = {
+  source: "recorded: devnet fnn 0.10.1, 2026-12-05",
+  reply: {
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      payment_hash: "0x135ce59fc841a8478afc459e7c28ce9b9a5d2d43e3bad85b51a84e9881de2a15",
+      payment_preimage: "0xeb120fa9d0e90647b331284cb8fbf2787328fe391e1babe08e99cb67e124521b",
+      status: "Success",
+      created_at: "0x1a24694b8c7",
+      last_updated_at: "0x1a24694b8d4",
+      failed_error: null,
+      fee: "0x0",
+      custom_records: null,
+    },
+  },
+};
+
+export const GET_PAYMENT_FAILED = {
+  source: "constructed from README:871 and the recorded GET_PAYMENT_SUCCESS",
+  reply: {
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      ...GET_PAYMENT_SUCCESS.reply.result,
+      payment_preimage: null,
+      status: "Failed",
+      failed_error: "PaymentFailed",
+    },
+  },
+};
+
 export type StubbedRequest = {
   readonly url: string;
   readonly headers: Headers;

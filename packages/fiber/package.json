@@ -11,7 +11,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "smoke:invoice": "node src/smoke/invoice-smoke.ts"
+    "smoke:invoice": "node src/smoke/invoice-smoke.ts",
+    "smoke:user-channel": "node src/smoke/user-channel-smoke.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

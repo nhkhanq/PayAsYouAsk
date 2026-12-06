@@ -20,19 +20,25 @@ import {
   type Reader,
 } from "#src/rpc-decode.ts";
 import { FiberRpcError } from "#src/rpc-error.ts";
-import { createFiberRpcTransport, type FiberRpcTransportOptions } from "#src/rpc-transport.ts";
+import {
+  createFiberRpcTransport,
+  type FiberRpcTransport,
+  type FiberRpcTransportOptions,
+} from "#src/rpc-transport.ts";
 import {
   CHANNEL_STATE_NAMES,
   CKB_INVOICE_STATUSES,
   HASH_ALGORITHMS,
   INBOUND_TLC_STATUSES,
   OUTBOUND_TLC_STATUSES,
+  PAYMENT_STATUSES,
   SCRIPT_HASH_TYPES,
   type Channel,
   type ChannelInfo,
   type ChannelState,
   type ChannelUpdateInfo,
   type CkbInvoice,
+  type ConnectPeerParams,
   type GraphChannelsParams,
   type GraphChannelsResult,
   type Htlc,
@@ -44,7 +50,10 @@ import {
   type NodeInfo,
   type OpenChannelParams,
   type OpenChannelResult,
+  type ParseInvoiceResult,
+  type PaymentResult,
   type Script,
+  type SendPaymentParams,
   type SettleInvoiceParams,
   type ShutdownChannelParams,
   type TlcStatus,
@@ -66,6 +75,10 @@ export type FiberRpcClient = {
   readonly shutdownChannel: (params: ShutdownChannelParams) => Promise<undefined>;
   readonly nodeInfo: () => Promise<NodeInfo>;
   readonly graphChannels: (params?: GraphChannelsParams) => Promise<GraphChannelsResult>;
+  readonly connectPeer: (params: ConnectPeerParams) => Promise<undefined>;
+  readonly parseInvoice: (invoice: string) => Promise<ParseInvoiceResult>;
+  readonly sendPayment: (params: SendPaymentParams) => Promise<PaymentResult>;
+  readonly getPayment: (paymentHash: string) => Promise<PaymentResult>;
 };
 
 const CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
@@ -314,6 +327,19 @@ function readGraphChannels(value: unknown, path: string): GraphChannelsResult {
   };
 }
 
+function readPayment(value: unknown, path: string): PaymentResult {
+  const record = readRecord(value, path);
+  return {
+    payment_hash: readField(record, "payment_hash", path, readHash256),
+    payment_preimage: readOptional(record, "payment_preimage", path, readHash256),
+    status: readField(record, "status", path, (e, at) => readEnum(e, at, PAYMENT_STATUSES)),
+    created_at: readField(record, "created_at", path, readU64),
+    last_updated_at: readField(record, "last_updated_at", path, readU64),
+    failed_error: readOptional(record, "failed_error", path, readString),
+    fee: readField(record, "fee", path, readU128),
+  };
+}
+
 type Quantities = Readonly<Record<string, QuantityWidth>>;
 
 function toWire(params: object, quantities: Quantities): JsonRecord {
@@ -345,8 +371,10 @@ function assertPubkey(value: unknown, name: string): void {
 }
 
 export function createFiberRpcClient(options: FiberRpcClientOptions): FiberRpcClient {
-  const transport = createFiberRpcTransport(options);
+  return createFiberClient(createFiberRpcTransport(options));
+}
 
+export function createFiberClient(transport: FiberRpcTransport): FiberRpcClient {
   async function call<T>(
     method: string,
     params: JsonRecord,
@@ -442,6 +470,34 @@ export function createFiberRpcClient(options: FiberRpcClientOptions): FiberRpcCl
     },
     async graphChannels(params = {}) {
       return call("graph_channels", toWire(params, { limit: "u64" }), readGraphChannels);
+    },
+    async connectPeer(params) {
+      assertParam(
+        params.address !== undefined || params.pubkey !== undefined,
+        "connect_peer: give address or pubkey",
+      );
+      if (params.pubkey !== undefined) assertPubkey(params.pubkey, "pubkey");
+      return call("connect_peer", toWire(params, {}), readNull);
+    },
+    async parseInvoice(invoice) {
+      assertParam(invoice.length > 0, "invoice: expected an encoded invoice");
+      return call(
+        "parse_invoice",
+        { invoice },
+        (value, path) => ({
+          invoice: readField(readRecord(value, path), "invoice", path, readInvoice),
+        }),
+        [invoice],
+      );
+    },
+    async sendPayment(params) {
+      assertParam(params.invoice.length > 0, "invoice: expected an encoded invoice");
+      const wire = toWire(params, { max_fee_rate: "u64", timeout: "u64" });
+      return call("send_payment", wire, readPayment, [params.invoice]);
+    },
+    async getPayment(paymentHash) {
+      assertHash256(paymentHash, "payment_hash");
+      return call("get_payment", { payment_hash: paymentHash }, readPayment);
     },
   };
 }
