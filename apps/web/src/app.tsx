@@ -1,30 +1,28 @@
 import type { JSX } from "react";
-import styles from "#src/app.module.css";
-import { DropMark } from "#src/components/drop-mark.tsx";
+import { AppShell } from "#src/components/app-shell.tsx";
+import { I18nProvider } from "#src/i18n/i18n-context.tsx";
+import type { RouteId } from "#src/routes.ts";
+import { ChatScreen } from "#src/screens/chat-screen.tsx";
+import { HelpScreen } from "#src/screens/help-screen.tsx";
+import { ImagesScreen } from "#src/screens/images-screen.tsx";
+import { WalletScreen } from "#src/screens/wallet-screen.tsx";
+import { useRoute } from "#src/use-route.ts";
+
+const SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
+  chat: ChatScreen,
+  images: ImagesScreen,
+  wallet: WalletScreen,
+  help: HelpScreen,
+};
 
 export function App(): JSX.Element {
+  const route = useRoute();
+  const Screen = SCREENS[route];
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <DropMark />
-        <span className={styles.wordmark} translate="no">
-          PayAsYouAsk
-        </span>
-      </header>
-      <main className={styles.main}>
-        <h1 className={styles.title}>Pay only for what you ask.</h1>
-        <p className={styles.lead}>
-          Every top AI model, a few cents per use. No card, no subscription, no shared account.
-        </p>
-        <ul className={styles.points}>
-          <li>Each message is paid on its own over Fiber Network, from a channel you own.</li>
-          <li>Images are charged only when they are delivered.</li>
-          <li>Buy a voucher from a reseller near you, and redeem it in the app.</li>
-        </ul>
-        <p className={styles.note} role="note">
-          Preview build for the Fiber Network Product Hackathon. This page does not move money.
-        </p>
-      </main>
-    </div>
+    <I18nProvider>
+      <AppShell route={route}>
+        <Screen />
+      </AppShell>
+    </I18nProvider>
   );
 }

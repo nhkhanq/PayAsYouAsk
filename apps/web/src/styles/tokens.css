@@ -36,6 +36,8 @@
   --icon-sm: 16px;
   --icon-md: 24px;
   --mark-size: 40px;
+  --target-min: 44px;
+  --nav-height: 64px;
 
   /* Ink: cool greys with a blue cast, from airy white to deep navy. */
   --ink-050: hsl(190 33% 98%);

@@ -1,0 +1,22 @@
+export const en = {
+  "app.skipToContent": "Skip to content",
+  "app.notice":
+    "Preview build for the Fiber Network Product Hackathon. This page does not move money.",
+  "app.documentTitle": "{screen} - {brand}",
+  "nav.label": "Main",
+  "nav.chat": "Chat",
+  "nav.images": "Images",
+  "nav.wallet": "Wallet",
+  "nav.help": "Help",
+  "language.label": "Language",
+  "language.name": "English",
+  "screen.comingSoon": "{screen} is coming. Nothing on this screen is real yet.",
+  "chat.title": "Chat",
+  "chat.empty": "Ask any top AI model, and pay a few cents for each use.",
+  "images.title": "Images",
+  "images.empty": "Images are charged only when they are delivered.",
+  "wallet.title": "Wallet",
+  "wallet.empty": "Your balance will show here, in your channel.",
+  "help.title": "Help",
+  "help.empty": "Answers about vouchers, channels and receipts will live here.",
+} as const;

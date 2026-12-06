@@ -57,6 +57,54 @@ const packages = (names, message) => ({
   message,
 });
 
+const JSX_TEXT_MESSAGE = "User-facing text comes from the message catalogue: use t(...).";
+
+// Attributes that carry no visible or spoken text; props ending in Key hold catalogue keys.
+// Every other attribute is checked.
+const NON_TEXT_ATTRIBUTES =
+  "^(.+Key|className|key|ref|id|role|type|name|htmlFor|href|src|lang|dir|rel|target|value|translate|tabIndex|style|autoComplete|inputMode|variant|size|tone|as|focusable|viewBox|xmlns|d|fill|stroke.*|width|height|data-.*|aria-(?!label$|description$|placeholder$|roledescription$|valuetext$).*)$";
+
+const STRING_LITERAL = "Literal[value=type(string)][value=/\\S/]";
+
+const VALUE_ROOTS = [
+  "JSXElement > JSXExpressionContainer",
+  "JSXFragment > JSXExpressionContainer",
+  `JSXAttribute:not([name.name=/${NON_TEXT_ATTRIBUTES}/]) > JSXExpressionContainer`,
+];
+
+// Nodes a string can sit in on its way to the screen: branches, concatenation, arrays and objects.
+const CARRIERS = [
+  "ConditionalExpression",
+  "LogicalExpression",
+  'BinaryExpression[operator="+"]',
+  "ArrayExpression",
+  "ObjectExpression > Property",
+  "CallExpression > MemberExpression > ArrayExpression",
+];
+
+function carrierChains(maxDepth) {
+  let chains = [""];
+  let layer = [""];
+  for (let depth = 0; depth < maxDepth; depth += 1) {
+    layer = layer.flatMap((chain) => CARRIERS.map((carrier) => `${chain} > ${carrier}`));
+    chains = chains.concat(layer);
+  }
+  return chains;
+}
+
+const CHAINS = carrierChains(2);
+
+export const HARDCODED_STRING_SELECTORS = [
+  "JSXText[value=/\\S/]",
+  `JSXAttribute:not([name.name=/${NON_TEXT_ATTRIBUTES}/]) > ${STRING_LITERAL}`,
+  ...VALUE_ROOTS.flatMap((root) =>
+    CHAINS.flatMap((chain) => [
+      `${root}${chain} > ${STRING_LITERAL}`,
+      `${root}${chain} > TemplateLiteral`,
+    ]),
+  ),
+].map((selector) => ({ selector, message: JSX_TEXT_MESSAGE }));
+
 export default defineConfig([
   { ignores: ["**/dist/**", "**/coverage/**"] },
   {
@@ -164,6 +212,11 @@ export default defineConfig([
     files: ["apps/web/**/*.{ts,tsx}"],
     extends: [reactHooks.configs.flat["recommended-latest"]],
     languageOptions: { globals: globals.browser },
+  },
+  {
+    files: ["apps/web/src/**/*.tsx"],
+    ignores: ["apps/web/src/i18n/**", "apps/web/src/**/*.test.tsx"],
+    rules: { "no-restricted-syntax": ["error", ...HARDCODED_STRING_SELECTORS] },
   },
   {
     files: ["**/*.js"],

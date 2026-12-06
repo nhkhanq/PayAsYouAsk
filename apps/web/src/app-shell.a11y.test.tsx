@@ -1,0 +1,173 @@
+// @vitest-environment jsdom
+import axe from "axe-core";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { App } from "#src/app.tsx";
+import { LanguageSwitch } from "#src/components/language-switch.tsx";
+import { I18nProvider } from "#src/i18n/i18n-context.tsx";
+import { en } from "#src/i18n/messages/en.ts";
+import { ROUTES } from "#src/routes.ts";
+
+const SERIOUS = new Set(["serious", "critical"]);
+const SECOND_LOCALE = { ...en, "language.name": "Second" };
+
+let container: HTMLDivElement;
+let root: Root;
+
+async function render(element: React.JSX.Element): Promise<void> {
+  await act(() => {
+    root.render(element);
+    return Promise.resolve();
+  });
+}
+
+async function seriousViolations(): Promise<readonly string[]> {
+  const results = await axe.run(container, {
+    rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
+  });
+  return results.violations
+    .filter((violation) => SERIOUS.has(violation.impact ?? ""))
+    .map((violation) => violation.id);
+}
+
+beforeEach(() => {
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(() => {
+    root.unmount();
+    return Promise.resolve();
+  });
+  container.remove();
+  window.location.hash = "";
+});
+
+describe("app shell", () => {
+  it("lists Chat, Images, Wallet and Help in order and marks the current one", async () => {
+    window.location.hash = "#/wallet";
+    await render(<App />);
+    const links = [...container.querySelectorAll("nav a")];
+    expect(links.map((link) => link.textContent)).toEqual(["Chat", "Images", "Wallet", "Help"]);
+    expect(links.map((link) => link.getAttribute("aria-current"))).toEqual([
+      null,
+      null,
+      "page",
+      null,
+    ]);
+  });
+
+  it("has one main landmark, one h1 and the skip link first", async () => {
+    await render(<App />);
+    expect(container.querySelectorAll("main")).toHaveLength(1);
+    expect(container.querySelectorAll("h1")).toHaveLength(1);
+    const first = container.querySelector("a, button, select");
+    expect(first?.getAttribute("href")).toBe("#main");
+  });
+
+  it("keeps the route and hash and focuses main when the skip link is used", async () => {
+    window.location.hash = "#/wallet";
+    await render(<App />);
+    const skipLink = container.querySelector<HTMLAnchorElement>("a[href='#main']");
+    await act(() => {
+      skipLink?.click();
+      return Promise.resolve();
+    });
+    expect(window.location.hash).toBe("#/wallet");
+    expect(container.querySelector("h1")?.textContent).toBe("Wallet");
+    expect(document.activeElement).toBe(container.querySelector("main"));
+  });
+
+  it("does not move focus on first load, so the skip link stays the first Tab stop", async () => {
+    window.location.hash = "#/help";
+    await render(<App />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("moves focus to the heading after a route change", async () => {
+    window.location.hash = "#/chat";
+    await render(<App />);
+    await act(() => {
+      window.location.hash = "#/help";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      return Promise.resolve();
+    });
+    expect(document.activeElement?.tagName).toBe("H1");
+    expect(document.activeElement?.textContent).toBe("Help");
+  });
+
+  it("sets the document title from the catalogue", async () => {
+    window.location.hash = "#/help";
+    await render(<App />);
+    expect(document.title).toBe("Help - PayAsYouAsk");
+  });
+
+  it("opens chat for an unknown route", async () => {
+    window.location.hash = "#/nope";
+    await render(<App />);
+    expect(container.querySelector("h1")?.textContent).toBe("Chat");
+  });
+
+  it("shows the preview notice that nothing moves money", async () => {
+    await render(<App />);
+    expect(container.querySelector("[role=note]")?.textContent).toContain("does not move money");
+  });
+});
+
+describe("language switch", () => {
+  it("renders nothing with one locale", async () => {
+    await render(
+      <I18nProvider>
+        <LanguageSwitch locales={["en"]} names={{ en: "English" }} />
+      </I18nProvider>,
+    );
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("offers two locales and sets the document language on change", async () => {
+    await render(
+      <I18nProvider catalogues={{ en, fr: SECOND_LOCALE }}>
+        <LanguageSwitch locales={["en", "fr"]} names={{ en: "English", fr: "Second" }} />
+      </I18nProvider>,
+    );
+    const select = container.querySelector("select");
+    expect(select).not.toBeNull();
+    expect(select?.labels[0]?.textContent).toContain("Language");
+    expect([...(select?.options ?? [])].map((option) => option.value)).toEqual(["en", "fr"]);
+    await act(() => {
+      if (select) {
+        select.value = "fr";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      return Promise.resolve();
+    });
+    expect(document.documentElement.lang).toBe("fr");
+  });
+});
+
+describe("accessibility (axe, serious and critical)", () => {
+  it.each(ROUTES)("finds none on the %s screen", async (route) => {
+    window.location.hash = `#/${route}`;
+    await render(<App />);
+    expect(await seriousViolations()).toEqual([]);
+  });
+
+  it("finds none with a second language and the switch shown", async () => {
+    await render(
+      <I18nProvider catalogues={{ en, fr: SECOND_LOCALE }} initialLocale="fr">
+        <LanguageSwitch locales={["en", "fr"]} names={{ en: "English", fr: "Second" }} />
+      </I18nProvider>,
+    );
+    expect(await seriousViolations()).toEqual([]);
+  });
+
+  it("reports an unlabelled button, so the check can fail", async () => {
+    await render(<button type="button" />);
+    expect(await seriousViolations()).toContain("button-name");
+  });
+});

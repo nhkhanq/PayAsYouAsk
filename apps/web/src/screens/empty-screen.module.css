@@ -1,0 +1,30 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: var(--measure);
+}
+
+.title {
+  font-size: var(--text-4xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+}
+
+.title:focus-visible {
+  outline: none;
+}
+
+.lead {
+  font-size: var(--text-xl);
+  line-height: var(--leading-snug);
+}
+
+.soon {
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) dashed var(--border-control);
+  border-radius: var(--radius-control);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}

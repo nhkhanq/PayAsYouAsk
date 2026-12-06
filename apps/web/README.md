@@ -1,8 +1,8 @@
 # @payasyouask/web
 
 The PayAsYouAsk user app: React and Vite, installable as a PWA. Users redeem vouchers, pay for each AI use from a one-way
-Fiber channel their in-page node opens, see a receipt for every use, back up their keys and withdraw. Today it shows a
-placeholder page; the app is built from 4 December.
+Fiber channel their in-page node opens, see a receipt for every use, back up their keys and withdraw. Today it shows the app shell
+(header, navigation, empty screens); the screens are built from 4 December.
 
 ## Run
 
@@ -35,9 +35,41 @@ Copy `.env.example` to `.env.local` and set `CKB_RPC_URL` to let the page reach 
 | Path                           | What                                                               |
 | ------------------------------ | ------------------------------------------------------------------ |
 | `src/main.tsx`                 | Entry point                                                        |
-| `src/app.tsx`                  | Top-level screen (placeholder)                                     |
+| `src/app.tsx`                  | Composes the language provider, the shell and the current screen   |
+| `src/routes.ts`                | The four routes (`#/chat`, `#/images`, `#/wallet`, `#/help`)       |
+| `src/components/app-shell.tsx` | Header, navigation, skip link, main landmark, preview notice       |
+| `src/screens/`                 | One empty screen per route                                         |
+| `src/i18n/`                    | Message catalogues, `t()` and the language provider                |
 | `src/components/drop-mark.tsx` | The PayAsYouAsk mark                                               |
 | `src/styles/tokens.css`        | Design tokens: every color, space, radius and size comes from here |
 | `src/styles/fonts.css`         | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)         |
+
+## Translating
+
+Every user-facing string lives in a catalogue under `src/i18n/messages/`; `en.ts` is the reference and its keys define
+`MessageKey`. To add a language, add a file typed `Messages` (a missing key fails `pnpm typecheck`), register it in
+`CATALOGUES` in `src/i18n/messages.ts`, and give it a `language.name` in its own language. The language switch in the
+header appears once a second catalogue exists. Messages take `{name}` parameters; there are no plural rules yet.
+
+A lint rule (`no-restricted-syntax`, in `eslint.config.js`) rejects, in components, text between tags, string and
+template literals in any attribute that can carry text (including custom props such as `label="x"`), and strings
+reached through a conditional, `&&`, `??`, `+`, an array or an object inside a JSX expression. Attributes with no visible
+text are exempt (`className`, `key`, `id`, `role`, `type`, `name`, `href`, `htmlFor`, `data-*`, most `aria-*`, props ending
+in `Key`). The product name goes through `BRAND_NAME`.
+
+The rule is syntactic and has limits: it does not see strings built outside JSX (a constant, a helper function or a
+`.map` callback that returns text), nor strings in other files such as `.ts` modules. Review those by hand.
+
+## Accessibility checks
+
+`pnpm test` runs axe on every screen and fails on a serious or critical issue. jsdom cannot compute colour contrast,
+so `src/styles/contrast.test.ts` checks the token pairs the shell uses against WCAG AA (4.5:1 text, 3:1 focus ring and
+control borders) in the light and dark themes.
+
+Two development dependencies exist for this and nothing else:
+
+- `axe-core` 4.14.1: the accessibility engine.
+- `jsdom` 29.1.1: a DOM for the axe test. Version 29 is the newest that runs on Node 22.13 and later as well as
+  Node 24; versions 30 and above need Node 22.22 or later.
 
 Code imports its own sources through `#src/...` (a Node subpath import declared in `package.json`), never `../`.
