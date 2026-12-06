@@ -12,6 +12,7 @@ import {
 } from "#src/l402-gate.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
+import { createUsageLedger, type LedgerLimits } from "#src/usage-ledger.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
 // Fake InvoiceNode: statuses as fnn 0.10.1 reports them (Open on creation, Paid once paid), payment
@@ -93,6 +94,7 @@ function setup() {
   };
   return {
     gate,
+    quotes,
     rate,
     created,
     statuses,
@@ -423,5 +425,123 @@ describe("createL402Gate authorize", () => {
       { refuse: "TOKEN_EXPIRED" },
     ]);
     expect(grants).toHaveLength(0);
+  });
+});
+
+describe("daily caps", () => {
+  const capLimits = (cap: number): LedgerLimits => ({
+    freeTriesPerDevicePerDay: 5,
+    freeTryDailyCap: 100,
+    freeTryModel: MODEL,
+    modelDailyCaps: new Map(),
+    defaultModelDailyCap: cap,
+    globalDailyCap: 100,
+    maxDevicesPerDay: 100,
+  });
+
+  function capped(cap: number, ledger = createUsageLedger({ limits: capLimits(cap) })) {
+    const base = setup();
+    const gate = createL402Gate({
+      l402RootKey: L402_ROOT_KEY,
+      node: {
+        createInvoice: (input) => {
+          base.created.push(input);
+          const error = base.createErrors.shift();
+          if (error !== undefined) return Promise.reject(error);
+          return Promise.resolve({
+            invoiceAddress: "fibd1x",
+            paymentHashHex: sha256Hex(input.preimage),
+            amountShannons: input.priceShannons,
+          });
+        },
+        readInvoiceStatus: () => Promise.resolve("Paid" as const),
+      },
+      usedTokens: createMemoryUsedTokenStore(),
+      quotes: base.quotes,
+      now: () => base.clock.nowMs,
+      randomBytes: (() => {
+        let counter = 100;
+        return (size: number) => new Uint8Array(size).fill(++counter);
+      })(),
+      budget: ledger,
+    });
+    return { ...base, gate, ledger };
+  }
+  const request = { model: MODEL, bodyHash: "h" };
+
+  it("refuses a reached cap before any invoice is created", async () => {
+    const { gate, created } = capped(1);
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+    const second = await gate.challenge(request);
+    expect(second).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+    expect(second).toHaveProperty("resumesAtMs");
+    expect(created).toHaveLength(1);
+  });
+
+  it("lets two concurrent challenges at the last unit through once", async () => {
+    const { gate, created } = capped(1);
+    const results = await Promise.all([gate.challenge(request), gate.challenge(request)]);
+    expect(results.filter((result) => "ok" in result)).toHaveLength(1);
+    expect(created).toHaveLength(1);
+  });
+
+  it("serves a paid token even when the cap was reached after the invoice", async () => {
+    const { gate, ledger, clock, preimageOf } = capped(1);
+    const issued = await gate.challenge(request);
+    if (!("ok" in issued)) throw new Error("expected a challenge");
+    // A fresh ledger already at the cap models a restart that forgot the reservation.
+    for (let i = 0; i < 3; i += 1) ledger.commit(`other${String(i)}`, MODEL, clock.nowMs);
+    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    const result = await gate.authorize({ authorization, model: MODEL }, () =>
+      Promise.resolve("ok"),
+    );
+    expect(result).toMatchObject({ ok: "ok" });
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(4);
+  });
+
+  it("does not commit when serving fails, keeps the unit, and commits once on the retry", async () => {
+    const { gate, ledger, clock, preimageOf } = capped(2);
+    const issued = await gate.challenge(request);
+    if (!("ok" in issued)) throw new Error("expected a challenge");
+    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    const before = ledger.snapshot(clock.nowMs, 1);
+    await expect(
+      gate.authorize({ authorization, model: MODEL }, () =>
+        Promise.reject(new Error("provider down")),
+      ),
+    ).rejects.toThrow("provider down");
+    const afterFailure = ledger.snapshot(clock.nowMs, 1);
+    expect(afterFailure.days[0]?.paidUses).toBe(0);
+    expect(afterFailure.caps).toEqual(before.caps);
+    // The unit is still reserved: only one more challenge fits under the cap of two.
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+    expect(await gate.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+    const served = await gate.authorize({ authorization, model: MODEL }, () =>
+      Promise.resolve("ok"),
+    );
+    expect(served).toMatchObject({ ok: "ok" });
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(1);
+    expect(
+      await gate.authorize({ authorization, model: MODEL }, () => Promise.resolve("again")),
+    ).toMatchObject({ refuse: "TOKEN_REUSED" });
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(1);
+  });
+
+  it("takes no second unit for an idempotent retry", async () => {
+    const { gate, ledger, created, clock } = capped(1);
+    const first = await gate.challenge({ ...request, idempotencyKey: "k1" });
+    const retry = await gate.challenge({ ...request, idempotencyKey: "k1" });
+    expect(first).toHaveProperty("ok");
+    expect(retry).toEqual(first);
+    expect(created).toHaveLength(1);
+    expect(ledger.snapshot(clock.nowMs, 1).caps.models[MODEL]?.remaining).toBe(1);
+    expect(await gate.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+  });
+
+  it("frees the unit when the invoice cannot be confirmed", async () => {
+    const { gate, createErrors } = capped(1);
+    createErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));
+    expect(await gate.challenge(request)).toEqual({ wait: "INVOICE_UNCONFIRMED" });
+    expect(await gate.challenge(request)).toHaveProperty("ok");
   });
 });

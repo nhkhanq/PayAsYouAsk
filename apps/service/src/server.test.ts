@@ -11,7 +11,9 @@ import { createLogger, type Logger } from "#src/logger.ts";
 import { createNodeInfoProbe, type NodeProbe } from "#src/node-probe.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_IMAGE_QUOTE_TABLE, PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
+import { buildOperatorView } from "#src/operator-view.ts";
 import { createServiceServer, type ServeUse } from "#src/server.ts";
+import { createUsageLedger, type LedgerLimits, type UsageLedger } from "#src/usage-ledger.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
 const TEST_ROOT_KEY_HEX = "cd".repeat(32);
@@ -428,7 +430,7 @@ const IMAGE_PROMPT = "a private image prompt";
 const IMAGE_BODY = JSON.stringify({ model: "test-image-model", prompt: IMAGE_PROMPT });
 const SIMULATED_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-async function startImages() {
+async function startImages(budget?: UsageLedger) {
   const fake = fakeHoldNode();
   const { lines, logger } = captureLogger();
   const preimages: string[] = [];
@@ -449,6 +451,7 @@ async function startImages() {
     }),
     holdLimitMs: 600_000,
     pollIntervalMs: 5,
+    ...(budget === undefined ? {} : { budget }),
     now: () => Date.now(),
     // Records each 32-byte draw: the first of each challenge is its preimage.
     randomBytes: (size) => {
@@ -728,5 +731,238 @@ describe("GET /v1/quotes", () => {
     expect(response.headers.get("retry-after")).toBe("2");
     expect(response.headers.get("www-authenticate")).toBeNull();
     expect(await response.json()).toEqual({ error: "RATE_STALE" });
+  });
+});
+
+describe("free tries and daily caps", () => {
+  const DEVICE = "device-id-0123456789abcd";
+  const OPERATOR_TOKEN = "operator-token-0123456789-abcdefghij";
+  const NOW_MS = Date.UTC(2026, 11, 7, 12);
+  const limits = (override: Partial<LedgerLimits> = {}): LedgerLimits => ({
+    freeTriesPerDevicePerDay: 5,
+    freeTryDailyCap: 100,
+    freeTryModel: "test-model",
+    modelDailyCaps: new Map(),
+    defaultModelDailyCap: 100,
+    globalDailyCap: 100,
+    maxDevicesPerDay: 100,
+    ...override,
+  });
+
+  async function start(override: Partial<LedgerLimits> = {}, hasOperator = true) {
+    const ledger = createUsageLedger({ limits: limits(override) });
+    const clock = { nowMs: NOW_MS };
+    const provider = { isDown: false };
+    const fake = fakeInvoiceNode();
+    const { lines, logger } = captureLogger([OPERATOR_TOKEN]);
+    const url = await listen(
+      createServiceServer({
+        logger,
+        probeNode: () => Promise.resolve("reachable"),
+        gate: createL402Gate({
+          l402RootKey: new Uint8Array(32).fill(0xcd),
+          node: fake.node,
+          usedTokens: createMemoryUsedTokenStore(),
+          quotes: createQuoteBook({
+            prices: PLACEHOLDER_QUOTE_TABLE,
+            rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: clock.nowMs }),
+            feeRatePpm: 100_000n,
+            now: () => clock.nowMs,
+            maxRateAgeMs: 120_000,
+            validitySec: 60,
+            isSimulated: true,
+          }),
+          now: () => clock.nowMs,
+          randomBytes: (size) => crypto.getRandomValues(new Uint8Array(size)),
+          budget: ledger,
+        }),
+        serveUse: echoUse,
+        now: () => clock.nowMs,
+        freeTries: {
+          ledger,
+          deviceKey: new Uint8Array(32).fill(9),
+          serve: (request) =>
+            provider.isDown
+              ? Promise.reject(new Error("provider down"))
+              : Promise.resolve({ reply: `echo ${request.prompt}`, simulated: true }),
+        },
+        ...(hasOperator
+          ? {
+              operator: {
+                token: OPERATOR_TOKEN,
+                view: (nowMs: number, days: number) =>
+                  buildOperatorView(ledger.snapshot(nowMs, days), { simulated: true }),
+              },
+            }
+          : {}),
+      }),
+    );
+    return { url, lines, ledger, clock, fake, provider };
+  }
+
+  const chat = (url: string, headers: Record<string, string>, model = "test-model") =>
+    fetch(`${url}/v1/chat`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ model, prompt: "hi" }),
+    });
+
+  it("serves five free tries and refuses the sixth with a clear message and no invoice", async () => {
+    const { url } = await start();
+    for (const remaining of ["4", "3", "2", "1", "0"]) {
+      const served = await chat(url, { "free-try-device": DEVICE });
+      expect(served.status).toBe(200);
+      expect(served.headers.get("x-free-tries-remaining")).toBe(remaining);
+      expect(await served.json()).toMatchObject({ simulated: true });
+    }
+    const refused = await chat(url, { "free-try-device": DEVICE });
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("x-free-tries-remaining")).toBeNull();
+    expect(refused.headers.get("www-authenticate")).toBeNull();
+    const body = (await refused.json()) as { error: string; message: string; resumesAt: string };
+    expect(body.error).toBe("FREE_TRIES_EXHAUSTED");
+    expect(body.message).toContain("5 free tries");
+    expect(body.message).toContain("Nothing was charged");
+    expect(body.message).toContain("2026-12-08T00:00:00.000Z");
+    expect(body.resumesAt).toBe("2026-12-08T00:00:00.000Z");
+  });
+
+  it("gives a free try back when serving fails, so the device keeps all five", async () => {
+    const { url, ledger, clock, provider } = await start();
+    provider.isDown = true;
+    const failed = await chat(url, { "free-try-device": DEVICE });
+    expect(failed.status).toBe(500);
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.freeUses).toBe(0);
+    provider.isDown = false;
+    for (let i = 0; i < 5; i += 1) {
+      expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(200);
+    }
+    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(429);
+  });
+
+  it("refuses a malformed device id and a model that is not free", async () => {
+    const { url } = await start();
+    const malformed = await chat(url, { "free-try-device": "short" });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({ error: "FREE_TRY_DEVICE_INVALID" });
+    const premium = await chat(url, { "free-try-device": DEVICE }, "premium");
+    expect(premium.status).toBe(400);
+    expect(await premium.json()).toMatchObject({ error: "FREE_TRY_MODEL_ONLY" });
+  });
+
+  it("answers a reached cap with 503, retry-after and no invoice", async () => {
+    const { url } = await start({ defaultModelDailyCap: 0 });
+    const refused = await chat(url, {});
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("www-authenticate")).toBeNull();
+    expect(refused.headers.get("retry-after")).toBe("43200");
+    expect(await refused.json()).toMatchObject({
+      error: "MODEL_CAP_REACHED",
+      resumesAt: "2026-12-08T00:00:00.000Z",
+    });
+    const global = await start({ globalDailyCap: 0 });
+    expect(await (await chat(global.url, {})).json()).toMatchObject({ error: "DAILY_CAP_REACHED" });
+  });
+
+  it("allows free tries again after UTC midnight, with the sixth refused before it", async () => {
+    const { url, clock } = await start();
+    for (let i = 0; i < 5; i += 1) await chat(url, { "free-try-device": DEVICE });
+    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(429);
+    clock.nowMs = Date.UTC(2026, 11, 8, 0, 0, 0, 0);
+    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(200);
+  });
+
+  it("refuses a chat request over the cap before any invoice, with the full 503 reply", async () => {
+    const { url, fake } = await start({ defaultModelDailyCap: 0 });
+    const refused = await chat(url, {});
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("retry-after")).toBe("43200");
+    expect(refused.headers.get("www-authenticate")).toBeNull();
+    const body = (await refused.json()) as { error: string; message: string; resumesAt: string };
+    expect(body.error).toBe("MODEL_CAP_REACHED");
+    expect(body.resumesAt).toBe("2026-12-08T00:00:00.000Z");
+    expect(body.message).toContain("Nothing was charged");
+    expect(body.message).toContain(body.resumesAt);
+    expect(fake.preimages.size).toBe(0);
+  });
+
+  it("refuses an image request over the cap before any hold invoice, with the full 503 reply", async () => {
+    const ledger = createUsageLedger({ limits: limits({ defaultModelDailyCap: 0 }) });
+    const images = await startImages(ledger);
+    const { response, body } = await images.create();
+    expect(response.status).toBe(503);
+    expect(response.headers.get("www-authenticate")).toBeNull();
+    expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(body.error).toBe("MODEL_CAP_REACHED");
+    expect(body.resumesAt).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/);
+    expect(body.message).toContain("Nothing was charged");
+    expect(images.statuses.size).toBe(0);
+  });
+
+  it("serves a paid token after the cap filled, and counts the use", async () => {
+    const { url, fake, ledger, clock } = await start({ defaultModelDailyCap: 1 });
+    const challenged = await chat(url, {});
+    expect(challenged.status).toBe(402);
+    const token = /^L402 token="([0-9a-f]+)"/.exec(
+      challenged.headers.get("www-authenticate") ?? "",
+    )?.[1];
+    // The cap is full now: a new request is refused, the paid one is not.
+    expect((await chat(url, {})).status).toBe(503);
+    const [hash, preimage] = [...fake.preimages][0] ?? ["", new Uint8Array()];
+    fake.statuses.set(hash, "Paid");
+    const served = await fetch(`${url}/v1/chat`, {
+      method: "POST",
+      headers: { authorization: `L402 ${token ?? ""}:${Buffer.from(preimage).toString("hex")}` },
+      body: JSON.stringify({ model: "test-model", prompt: "hi" }),
+    });
+    expect(served.status).toBe(200);
+    expect(await served.json()).toEqual({ model: "test-model", reply: "echo hi" });
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(1);
+  });
+
+  it("still answers 402 to a request without the free-try header", async () => {
+    const { url } = await start();
+    expect((await chat(url, {})).status).toBe(402);
+  });
+
+  it("has no operator route when no token is set", async () => {
+    const { url } = await start({}, false);
+    expect((await fetch(`${url}/operator/spending`)).status).toBe(404);
+  });
+
+  it("refuses a wrong or missing operator token, and never logs the token", async () => {
+    const { url, lines } = await start();
+    for (const headers of [{}, { authorization: "Bearer wrong" }]) {
+      const refused = await fetch(`${url}/operator/spending`, { headers });
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({ error: "OPERATOR_TOKEN_INVALID" });
+    }
+    await fetch(`${url}/operator/spending`, {
+      headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+    });
+    expect(lines.join("\n")).not.toContain(OPERATOR_TOKEN);
+  });
+
+  it("shows uses per model per day to the operator, without device data", async () => {
+    const { url, ledger } = await start();
+    await chat(url, { "free-try-device": DEVICE });
+    ledger.commit("t1", "test-model", NOW_MS);
+    const view = await fetch(`${url}/operator/spending?days=2`, {
+      headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+    });
+    expect(view.status).toBe(200);
+    const text = await view.text();
+    const body = JSON.parse(text) as {
+      simulated: boolean;
+      days: { day: string; models: unknown }[];
+    };
+    expect(body.simulated).toBe(true);
+    expect(body.days).toHaveLength(2);
+    expect(body.days[0]?.models).toEqual({ "test-model": { paidUses: 1, freeUses: 1 } });
+    expect(text).not.toContain(DEVICE);
+    const bad = await fetch(`${url}/operator/spending?days=40`, {
+      headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+    });
+    expect(bad.status).toBe(400);
   });
 });
