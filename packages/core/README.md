@@ -22,6 +22,7 @@ three outcomes of a polled operation. Used by the user app, the service and the 
 | `src/poll-outcome.ts`        | The three outcomes of a polled operation                                     |
 | `src/price-conversion.ts`    | Converts US cents to shannons and adds the reseller's routing fee            |
 | `src/key-backup.ts`          | Encrypts and restores a password-protected backup of the in-page node's keys |
+| `src/voucher-code.ts`        | Formats, generates and checks single-use voucher codes                       |
 
 ## L402 tokens
 
@@ -167,6 +168,42 @@ What this does not guarantee:
   less than the least amount a node can pay is not checked here.
 - A quote only describes amounts. It moves no funds and does not raise the payment's `max_fee_rate` cap, which the
   caller sets when it pays.
+
+## Voucher codes
+
+`generateVoucherCode(randomBytes)` makes a single-use code, `formatVoucherCode(bytes)` writes 16 bytes as a code, and
+`parseVoucherCode(input)` reads a typed code back to the same 16 bytes. Parsing is pure, so the app can refuse a typing
+mistake before any request is sent.
+
+- **Format.** `PAYA-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`: the prefix, then seven groups of four characters. The first 26
+  characters carry the 128-bit payload (130 bits, the two spare bits always zero) and the last 2 are the checksum. The
+  characters are Crockford base 32, `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, which has no `I`, `L`, `O` or `U`.
+- **Typing.** ASCII lower case, spaces, tabs, line breaks and missing dashes are accepted. `O` reads as `0`,
+  and `I` and `L` read as `1`. Any other character, including `U`, is refused.
+- **Checksum.** Give the 28 characters after the prefix the values 0 to 31 and the weights 1 to 28. A code is valid
+  when the sum of value times weight is divisible by 37. Because 37 is prime and larger than any difference between two
+  values, a change to one character always changes the sum, and so does a swap of two different adjacent characters
+  (the sum changes by their difference). Both are refused wherever they occur.
+- **Randomness.** The caller supplies the random source, `crypto.getRandomValues` in a browser or a service, and the
+  package draws no random numbers. A source that returns other than 16 bytes, or a `formatVoucherCode` input of another
+  length, throws a `VoucherInputError` with a code.
+- **Refusals.** The result is `{ ok: bytes }` or `{ refuse: code }`. The shape is checked first, then the
+  checksum, then the spare bits, so a code with set spare bits and a wrong checksum reports the checksum. A refusal
+  carries only the code, never the input.
+
+  | Code                       | Refused when                                                                              |
+  | -------------------------- | ----------------------------------------------------------------------------------------- |
+  | `VOUCHER_FORMAT_INVALID`   | not a string, wrong prefix or length, a character outside the alphabet, or spare bits set |
+  | `VOUCHER_CHECKSUM_INVALID` | the characters are valid but the checksum does not hold                                   |
+
+What this does not guarantee:
+
+- The checksum catches typing mistakes, not guesses: a random wrong code of the right shape passes it about 1 time
+  in 37. Only the 128 random bits make a code hard to guess, and only if the caller's random source is
+  cryptographically secure.
+- Two or more typos, or a swap of characters that are not adjacent, are caught only most of the time.
+- A valid code proves nothing about the reseller's records. Single use, and whether the code was ever sold, is the
+  reseller's record and not this package's. Until it is redeemed, anyone who reads the code can redeem it.
 
 ## Run
 
