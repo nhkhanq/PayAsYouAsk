@@ -611,6 +611,19 @@ describe("daily caps", () => {
     expect(await gate.challenge(mine)).toHaveProperty("ok");
   });
 
+  it("never hands out a late invoice whose lapsed unit the cap no longer allows", async () => {
+    const { gate, createErrors, clock, created } = capped(1);
+    const keyed = { ...request, idempotencyKey: "too-late" };
+    createErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));
+    expect(await gate.challenge(keyed)).toEqual({ wait: "INVOICE_UNCONFIRMED" });
+    // The first unit lapses and another request takes the cap.
+    clock.nowMs += Number(INVOICE_EXPIRY_SEC) * 1000;
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+    const late = await gate.challenge(keyed);
+    expect(late).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+    expect(created).toHaveLength(3);
+  });
+
   it("frees the unit when the invoice cannot be confirmed", async () => {
     const { gate, createErrors } = capped(1);
     createErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));

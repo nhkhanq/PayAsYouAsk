@@ -277,12 +277,28 @@ describe("createImageJobs", () => {
       const next = { model: "test-image-model", prompt: "b", bodyHash: "b", client: "c" };
       const refused = await jobs.challenge(next);
       expect(refused).toMatchObject({ refuse: "TOO_MANY_UNPAID" });
-      // Told to wait until the unpaid hold's deadline (plus a short margin), not for its token's hour.
+      // Told to wait until the unpaid invoice expires (plus a short margin), not for the hold limit.
       const resumesAtMs = "refuse" in refused ? (refused.resumesAtMs ?? 0) : 0;
-      expect(resumesAtMs - Date.now()).toBeLessThanOrEqual(HOLD_LIMIT_MS + 60_000);
+      expect(resumesAtMs - Date.now()).toBeLessThanOrEqual(120_000 + 60_000);
       fake.statuses.set(first.ok.paymentHashHex.slice(2), "Received");
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
       expect(await jobs.challenge(next)).toHaveProperty("ok");
+    });
+
+    it("on a stop, cancels an undecided hold, releases its unit and resolves once all are final", async () => {
+      const ledger = ledgerOf(1);
+      const { fake, jobs, open } = setup(() => new Promise(() => undefined), ledger);
+      const hash = await open();
+      const drained = jobs.drain();
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
+      await drained;
+      expect(fake.cancels).toContain(hash);
+      expect(statusOf(jobs, hash)).toMatchObject({
+        status: "not_charged",
+        reason: "SERVICE_STOPPING",
+      });
+      const nowMs = Date.now();
+      expect(ledger.reserve("test-image-model", "next", nowMs + 1000, nowMs)).toEqual({ ok: true });
     });
 
     it("commits one unit when the image is delivered", async () => {

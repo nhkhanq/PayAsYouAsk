@@ -224,7 +224,9 @@ const payInsteadHeaders = ({ code, resumesAtMs }: PayInstead): Record<string, st
   ...(code === "FREE_TRY_MODEL_ONLY" ? {} : { "x-free-tries-reset-at": isoOf(resumesAtMs) }),
 });
 
-type FreeTryOutcome = Reply | { readonly payInstead: PayInstead };
+// `busy`: no try was taken because the replay table is full; a client that will pay can still pay.
+type FreeTryOutcome =
+  Reply | { readonly payInstead: PayInstead } | { readonly busy: "REPLAY_TABLE_FULL" };
 type FreeTryReplay = { readonly bodyHash: string; readonly outcome: Promise<FreeTryOutcome> };
 
 function challengeReply(
@@ -389,7 +391,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       nowMs,
     );
     // Full table: without a replay entry a retry could take a second try, so take none now.
-    if (!isStored) return Promise.resolve(waitReply("SERVICE_BUSY"));
+    if (!isStored) return Promise.resolve({ busy: "REPLAY_TABLE_FULL" });
     const forget = (): void => {
       freeTryReplays.delete(replayKey);
     };
@@ -462,12 +464,17 @@ export function createServiceServer(options: ServiceServerOptions): Server {
         { bodyHash, idempotencyKey },
         logger,
       );
-      if (!("payInstead" in outcome)) return outcome;
-      // Not free. Only a client that said it will pay gets a paid challenge, which holds a cap unit.
-      if (request.headers["pay-if-not-free"] !== "1") {
-        return notFreeReply(outcome.payInstead, now());
+      const isWillingToPay = request.headers["pay-if-not-free"] === "1";
+      if ("busy" in outcome) {
+        // No try could be taken safely. A client that will pay gets its paid challenge anyway.
+        if (!isWillingToPay) return waitReply("SERVICE_BUSY");
+      } else if ("payInstead" in outcome) {
+        // Not free. Only a client that said it will pay gets a paid challenge, which holds a cap unit.
+        if (!isWillingToPay) return notFreeReply(outcome.payInstead, now());
+        notFree = payInsteadHeaders(outcome.payInstead);
+      } else {
+        return outcome;
       }
-      notFree = payInsteadHeaders(outcome.payInstead);
     }
 
     const client = clientOf(request, logger);

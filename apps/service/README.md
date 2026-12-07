@@ -198,10 +198,12 @@ Simulated: the caps are placeholders until real model prices are set, and the re
 - **Caps.** A new request over the cap of its model (`503 MODEL_CAP_REACHED`) or over the global cap
   (`503 DAILY_CAP_REACHED`) is refused before any invoice, with `Retry-After` and `resumesAt` (the next UTC midnight).
   A unit is reserved when the invoice is issued and counted when the use is served (an image: when it is delivered; it
-  is given back when not charged). A chat unit is held while its invoice can be paid (600 s from when the invoice is
-  issued, even when a retry issues it late), an image unit until its job's hold limit plus one minute; a refused invoice gives its unit back at
-  once. A request whose invoice was issued is never refused after payment, even when its unit has lapsed. A unit counts
-  against the UTC day it was reserved on, and so does its use when paid, so each day's caps hold and reset at midnight.
+  is given back when not charged). A unit is held while its invoice can be paid, counted from when the invoice is
+  issued (600 s for chat; 120 s plus a minute for an image, then, once the hold is paid, until the hold limit plus a
+  minute). An invoice issued late by a retry, after its first unit lapsed, is handed out only if the cap and the
+  client's limit still allow. A refused invoice gives its unit back at once. A request whose invoice was handed out is
+  never refused after payment, even when its unit has lapsed. A unit counts against the UTC day it was reserved on, and
+  so does its use when paid, so each day's caps hold and reset at midnight.
 - **Unpaid challenges per client.** One client may hold at most `UNPAID_CHALLENGES_PER_CLIENT` unpaid challenges (chat
   and images together). Past that, `429 TOO_MANY_UNPAID` with `Retry-After` and `resumesAt` (when its oldest unpaid
   challenge lapses); other clients are not affected and nothing was charged. A challenge counts until it is paid: a
@@ -216,9 +218,12 @@ Simulated: the caps are placeholders until real model prices are set, and the re
   `401 OPERATOR_TOKEN_INVALID` for a wrong or missing token. It shows no device data.
 - **Restart.** Counts are saved to `USAGE_FILE` in the background (a temp file, then a rename) and survive a restart:
   changes within one second go into one write, one write runs at a time, and a request never waits for the disk. On
-  `SIGTERM` or `SIGINT` the service stops taking requests, gives running ones up to 5 s to finish, stops the image jobs,
-  writes what is not saved yet (for at most 5 s), then exits. A failing write is logged once, retried every second, and its recovery is logged. A missing file starts empty. An unreadable or malformed file stops the start with `USAGE_FILE_CORRUPT`: move it away on
-  purpose rather than silently lifting every cap.
+  `SIGTERM` or `SIGINT` the service stops taking requests and gives running ones up to 5 s to finish. It then cancels
+  every image hold not yet decided (`not_charged`, `SERVICE_STOPPING`: the payer's funds return now) and waits up to
+  10 s for holds already being settled or cancelled to reach a final status. Last, it writes what is not saved yet (for
+  at most 5 s) and exits: with code 1, and an error logged, if that write did not succeed. A failing write is logged
+  once, retried every second, and its recovery is logged. A missing file starts empty. An unreadable or malformed file
+  stops the start with `USAGE_FILE_CORRUPT`: move it away on purpose rather than silently lifting every cap.
 
 What is not guaranteed:
 
@@ -236,9 +241,10 @@ What is not guaranteed:
   second; a free try that would be given answers `503 SERVICE_BUSY` until a write succeeds again (a device with none
   left is still told so).
 - A free try is answered before it reaches the disk: a crash within that second gives it back.
-- A request still running 5 s after a stop is cut off; if it was paid, its use may be missing from the counts. An image
-  hold still open at a stop is not cancelled: it is never settled, so nothing is charged, but the payer's funds stay
-  held until the payment times out.
+- A request still running 5 s after a stop is cut off; if it was paid, its use may be missing from the counts.
+- Images live in memory. A delivered image not yet downloaded is lost at a stop or a crash, though it was charged. A
+  hold whose settle or cancel does not reach a final status within 10 s of a stop is left to the node: if the settle
+  went through, the payer is charged for an image the service no longer has.
 
 ## Images: `POST /v1/images`
 
@@ -257,8 +263,8 @@ a **hold invoice**: the payment reaches the service's node but is not completed 
 
 The service cancels the hold, so the payment becomes `Failed` and the amount stays in your channel, when generation
 fails (`GENERATION_FAILED`, also for an empty image or a type other than PNG, JPEG or WebP), the provider refuses the
-prompt (`CONTENT_REFUSED`), or `IMAGE_HOLD_LIMIT_SEC` passes first (`HOLD_LIMIT_REACHED`; the generation is aborted
-and a late image is discarded). An invoice never paid ends `not_charged` with `INVOICE_EXPIRED`. At most 100 image
+prompt (`CONTENT_REFUSED`), `IMAGE_HOLD_LIMIT_SEC` passes first (`HOLD_LIMIT_REACHED`; the generation is aborted
+and a late image is discarded), or the service stops first (`SERVICE_STOPPING`). An invoice never paid ends `not_charged` with `INVOICE_EXPIRED`. At most 100 image
 payments are in progress at once; beyond that `503 SERVICE_BUSY`.
 
 `POST /v1/images` also answers `503 MODEL_CAP_REACHED` or `503 DAILY_CAP_REACHED` before any hold invoice, as for chat.

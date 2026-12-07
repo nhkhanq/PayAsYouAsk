@@ -79,9 +79,10 @@ export type UsageBudget = {
     client?: string,
   ) => Reserve;
   /**
-   * Keeps the unit held until at least `expiresAtMs`, once the invoice or the image job exists and
-   * can outlive the first reservation (a retry may issue it minutes later). Never refuses: the
-   * invoice is already out. Takes the unit again if it had lapsed in between.
+   * Called once the invoice exists, before it is handed out: it can outlive the first reservation
+   * (a retry may issue it minutes later). Keeps a held unit until at least `expiresAtMs`. If the
+   * unit had lapsed, it is taken again only if the caps and the client's limit allow, as in
+   * `reserve`; on a refusal the invoice must not be handed out.
    */
   readonly extend: (
     model: string,
@@ -89,10 +90,13 @@ export type UsageBudget = {
     expiresAtMs: number,
     nowMs: number,
     client?: string,
-  ) => void;
-  /** The invoice is paid (an image hold is Received): the unit still counts against the cap, but no
-   * longer against the client's limit of unpaid challenges. */
-  readonly markPaid: (tokenIdHex: string) => void;
+  ) => Reserve;
+  /**
+   * The invoice is paid (an image hold is Received): the unit still counts against the cap, but no
+   * longer against the client's limit of unpaid challenges. `holdUntilMs` keeps it held at least
+   * that long, for a paid image until its job ends.
+   */
+  readonly markPaid: (tokenIdHex: string, holdUntilMs?: number) => void;
   readonly release: (tokenIdHex: string) => void;
   /**
    * Never refuses: the use was paid, so it is counted even past a cap. It counts on the UTC day its
@@ -254,6 +258,29 @@ export function createUsageLedger(options: {
     else devices.delete(deviceHash);
   }
 
+  // Takes a unit if the client's limit and the caps allow; idempotent per token id.
+  function take(
+    model: string,
+    tokenIdHex: string,
+    expiresAtMs: number,
+    nowMs: number,
+    client: string | undefined,
+  ): Reserve {
+    dropLapsed(nowMs);
+    if (reservations.has(tokenIdHex)) return { ok: true };
+    // Checked before the caps: a client over its own limit is told to pay or wait, not that
+    // service is paused for everyone.
+    const clientResumesAtMs = client === undefined ? undefined : clientFullUntil(client);
+    if (clientResumesAtMs !== undefined) {
+      return { refuse: "TOO_MANY_UNPAID", resumesAtMs: clientResumesAtMs };
+    }
+    const day = dayOf(nowMs);
+    const refuse = capRefusal(model, day);
+    if (refuse !== undefined) return { refuse, resumesAtMs: nextUtcMidnightMs(nowMs) };
+    reservations.set(tokenIdHex, { model, day, expiresAtMs, client });
+    return { ok: true };
+  }
+
   function standing(cap: number, used: number, reserved: number): CapStanding {
     return { cap, used, reserved, remaining: Math.max(0, cap - used - reserved) };
   }
@@ -262,33 +289,22 @@ export function createUsageLedger(options: {
     limits,
 
     reserve(model, tokenIdHex, expiresAtMs, nowMs, client) {
-      dropLapsed(nowMs);
-      if (reservations.has(tokenIdHex)) return { ok: true };
-      // Checked before the caps: a client over its own limit is told to pay or wait, not that
-      // service is paused for everyone.
-      const clientResumesAtMs = client === undefined ? undefined : clientFullUntil(client);
-      if (clientResumesAtMs !== undefined) {
-        return { refuse: "TOO_MANY_UNPAID", resumesAtMs: clientResumesAtMs };
-      }
-      const day = dayOf(nowMs);
-      const refuse = capRefusal(model, day);
-      if (refuse !== undefined) return { refuse, resumesAtMs: nextUtcMidnightMs(nowMs) };
-      reservations.set(tokenIdHex, { model, day, expiresAtMs, client });
-      return { ok: true };
+      return take(model, tokenIdHex, expiresAtMs, nowMs, client);
     },
 
     extend(model, tokenIdHex, expiresAtMs, nowMs, client) {
+      dropLapsed(nowMs);
       const held = reservations.get(tokenIdHex);
-      if (held !== undefined) {
-        held.expiresAtMs = Math.max(held.expiresAtMs, expiresAtMs);
-        return;
-      }
-      reservations.set(tokenIdHex, { model, day: dayOf(nowMs), expiresAtMs, client });
+      if (held === undefined) return take(model, tokenIdHex, expiresAtMs, nowMs, client);
+      held.expiresAtMs = Math.max(held.expiresAtMs, expiresAtMs);
+      return { ok: true };
     },
 
-    markPaid(tokenIdHex) {
+    markPaid(tokenIdHex, holdUntilMs) {
       const held = reservations.get(tokenIdHex);
-      if (held !== undefined) held.client = undefined;
+      if (held === undefined) return;
+      held.client = undefined;
+      if (holdUntilMs !== undefined) held.expiresAtMs = Math.max(held.expiresAtMs, holdUntilMs);
     },
 
     release(tokenIdHex) {

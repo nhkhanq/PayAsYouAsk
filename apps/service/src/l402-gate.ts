@@ -128,15 +128,17 @@ export function createL402Gate(options: {
       return { refuse: "INVOICE_ABOVE_QUOTE" };
     }
     // The invoice exists only now, perhaps minutes after the first reservation when a retry issued
-    // it: hold the unit for as long as this invoice can be paid.
+    // it: hold the unit for as long as this invoice can be paid. If the unit had lapsed and the cap
+    // or the client's limit is reached by now, the invoice is never handed out.
     const issuedAtMs = now();
-    budget?.extend(
+    const held = budget?.extend(
       quote.model,
       tokenIdHex(draft),
       issuedAtMs + Number(INVOICE_EXPIRY_SEC) * 1000,
       issuedAtMs,
       draft.client,
     );
+    if (held !== undefined && "refuse" in held) return held;
     const token = mintL402Token({
       tokenId,
       l402RootKey,

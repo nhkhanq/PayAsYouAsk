@@ -7,8 +7,8 @@ export type UsageWriter = {
   readonly request: () => void;
   /** True after a write failed, until a later write succeeds. */
   readonly isFailing: () => boolean;
-  /** Writes any change not yet saved and waits for it; for shutdown. */
-  readonly flush: () => Promise<void>;
+  /** Writes any change not yet saved and waits for it; for shutdown. True when everything is saved. */
+  readonly flush: () => Promise<boolean>;
 };
 
 export function createUsageWriter<T>(options: {
@@ -79,6 +79,7 @@ export function createUsageWriter<T>(options: {
       // The running write may have scheduled a follow-up; this write replaces it.
       cancelTimer();
       if (isDirty) await start();
+      return !isDirty;
     },
   };
 }

@@ -29,7 +29,8 @@ import type { Quote } from "#src/quote.ts";
 import type { UsageBudget } from "#src/usage-ledger.ts";
 
 export const IMAGE_INVOICE_EXPIRY_SEC = 120n;
-// How long past the hold limit an image's cap unit stays held while its final status is read.
+// How long past an invoice's expiry, or the hold limit, an image's cap unit stays held while the
+// final status is read.
 const IMAGE_UNIT_MARGIN_MS = 60_000;
 // 160 min, the smallest fnn 0.10.1 accepts, so a forgotten hold is released as soon as possible.
 export const IMAGE_FINAL_EXPIRY_DELTA_MS = 9_600_000n;
@@ -44,7 +45,11 @@ const MAX_PENDING_CHALLENGES = 10_000;
 export type ImageJobStatus =
   "awaiting_payment" | "generating" | "delivered" | "not_charged" | "unconfirmed";
 export type NotChargedReason =
-  "GENERATION_FAILED" | "CONTENT_REFUSED" | "HOLD_LIMIT_REACHED" | "INVOICE_EXPIRED";
+  | "GENERATION_FAILED"
+  | "CONTENT_REFUSED"
+  | "HOLD_LIMIT_REACHED"
+  | "INVOICE_EXPIRED"
+  | "SERVICE_STOPPING";
 export type ImageJobStatusView = {
   readonly status: ImageJobStatus;
   readonly reason?: NotChargedReason;
@@ -67,6 +72,12 @@ export type ImageJobs = {
   }) => Promise<ChallengeResult>;
   readonly status: (paymentHashHex: string) => ImageJobStatusView | undefined;
   readonly content: (authorization: string, paymentHashHex: string) => ImageContentResult;
+  /**
+   * For a stop: cancels every hold not yet decided, so its payer's funds return now, and waits until
+   * every job is final, including a settle already under way. Never resolves while the node cannot
+   * be reached: race it against a time limit.
+   */
+  readonly drain: () => Promise<void>;
   readonly stop: () => void;
 };
 
@@ -251,8 +262,9 @@ export function createImageJobs(options: {
     }
     const { request } = job;
     if (request === undefined) return;
-    // Paid and held: the unit still counts against the cap, but no longer as the client's unpaid one.
-    budget?.markPaid(job.tokenIdHex);
+    // Paid and held: the unit still counts against the cap, but no longer as the client's unpaid one,
+    // and it is held until the job ends: delivered (commit) or cancelled (release) by the deadline.
+    budget?.markPaid(job.tokenIdHex, job.deadlineAtMs + IMAGE_UNIT_MARGIN_MS);
     job.status = "generating";
     const generated = await generate(job, request);
     // A late image is discarded: once the deadline passed or a cancel began, never settle.
@@ -314,7 +326,19 @@ export function createImageJobs(options: {
     }
     const raced = challenges.get(key);
     if (raced !== undefined) return raced;
-    const deadlineAtMs = now() + holdLimitMs;
+    // The invoice exists only now, perhaps after a retry: hold the unit while it can be paid (plus a
+    // margin for the status read); once paid, the watch extends it to the job's deadline. If the unit
+    // had lapsed and the cap or the client's limit is reached by now, the invoice is never handed out.
+    const issuedAtMs = now();
+    const held = budget?.extend(
+      quote.model,
+      tokenIdOf(draft),
+      issuedAtMs + Number(IMAGE_INVOICE_EXPIRY_SEC) * 1000 + IMAGE_UNIT_MARGIN_MS,
+      issuedAtMs,
+      draft.client,
+    );
+    if (held !== undefined && "refuse" in held) return held;
+    const deadlineAtMs = issuedAtMs + holdLimitMs;
     const tokenExpiresAtMs = deadlineAtMs + TOKEN_LIFETIME_MS;
     const token = mintL402Token({
       tokenId: draft.tokenId,
@@ -348,16 +372,6 @@ export function createImageJobs(options: {
       Math.max(0, deadlineAtMs - now()),
     );
     jobs.set(key, job);
-    // The job's deadline is set only now, perhaps after a retry, so hold the unit until then. By the
-    // deadline the job is delivered (commit) or cancelled (release); the margin covers the final
-    // status reads, and keeps the time a refused client is told to wait close to the truth.
-    budget?.extend(
-      quote.model,
-      job.tokenIdHex,
-      deadlineAtMs + IMAGE_UNIT_MARGIN_MS,
-      now(),
-      draft.client,
-    );
     const result: ChallengeResult = {
       ok: {
         token,
@@ -431,9 +445,9 @@ export function createImageJobs(options: {
       const reserved = budget?.reserve(
         quoted.ok.model,
         tokenIdOf(draft),
-        // Until the hold limit for now; once the job exists its deadline (plus a margin) replaces this.
-        // By then the job is delivered (commit) or not charged (release).
-        nowMs + holdLimitMs,
+        // While a first invoice could be paid; issuing it extends this, and a paid hold extends it to
+        // the job's deadline.
+        nowMs + Number(IMAGE_INVOICE_EXPIRY_SEC) * 1000 + IMAGE_UNIT_MARGIN_MS,
         nowMs,
         client,
       );
@@ -479,6 +493,18 @@ export function createImageJobs(options: {
       return job.status === "delivered" && job.image !== undefined
         ? { ok: job.image, ...(job.isSimulated ? { simulated: true } : {}) }
         : { refuse: "IMAGE_NOT_DELIVERED" };
+    },
+
+    async drain() {
+      for (const job of jobs.values()) {
+        if (isFinal(job) || hasDecided(job)) continue;
+        clearTimeout(job.deadlineTimer);
+        job.abort.abort();
+        job.decision = "cancel";
+        job.reason = "SERVICE_STOPPING";
+        background(job, finish(job, "cancel"));
+      }
+      while (liveJobs() > 0 && !hasStopped()) await delay(pollIntervalMs);
     },
 
     stop() {

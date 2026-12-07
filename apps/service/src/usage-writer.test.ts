@@ -87,12 +87,20 @@ describe("createUsageWriter", () => {
   it("flushes a pending change at once, and does nothing when everything is saved", async () => {
     const { writer, writes, change } = setup();
     change(7);
-    await writer.flush();
+    expect(await writer.flush()).toBe(true);
     expect(writes).toEqual([7]);
-    await writer.flush();
+    expect(await writer.flush()).toBe(true);
     expect(writes).toEqual([7]);
     await vi.advanceTimersByTimeAsync(DELAY_MS * 2);
     expect(writes).toEqual([7]);
+  });
+
+  it("says a flush did not save everything when its write fails", async () => {
+    const { writer, disk, change } = setup();
+    disk.failures = 1;
+    change(1);
+    expect(await writer.flush()).toBe(false);
+    expect(await writer.flush()).toBe(true);
   });
 
   it("waits for a running write before flushing the change made during it", async () => {

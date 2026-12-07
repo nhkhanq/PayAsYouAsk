@@ -29,14 +29,22 @@ export function clientKeyOf(address: string): string {
 }
 
 /**
- * Loopback or private (RFC 1918, IPv6 unique local or link-local): the caller is most likely a proxy
+ * Loopback, private (RFC 1918), carrier-grade NAT (100.64.0.0/10, where some platform proxies
+ * connect from), link-local, or IPv6 unique local: the caller is most likely a proxy
  * on the same host or network, not a person, so it is worth a warning when no client header is set.
  */
 export function isLocalAddress(address: string): boolean {
   const key = clientKeyOf(address);
   if (isIPv4(key)) {
     const [a = 0, b = 0] = key.split(".").map(Number);
-    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    return (
+      a === 127 ||
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254)
+    );
   }
   const first = Number.parseInt(key.split(":")[0] ?? "", 16);
   // ::1 keys as 0:0:0:0::/64; fc00::/7 unique local; fe80::/10 link-local.

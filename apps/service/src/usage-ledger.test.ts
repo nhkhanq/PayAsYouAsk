@@ -238,7 +238,7 @@ describe("reservations", () => {
     });
   });
 
-  it("extends a held unit, and takes it again without a cap check when it had lapsed", () => {
+  it("extends a held unit, and takes a lapsed one again only if the cap allows", () => {
     const ledger = ledgerOf({ defaultModelDailyCap: 1 });
     reserve(ledger, "a");
     ledger.extend(MODEL, "a", NOON_MS + 9000, NOON_MS);
@@ -250,10 +250,24 @@ describe("reservations", () => {
     expect(ledger.reserve(MODEL, "b", NOON_MS + 9000, NOON_MS + 5000)).toMatchObject({
       refuse: "MODEL_CAP_REACHED",
     });
-    // Lapsed and gone: the invoice is out, so the unit is held again even at the cap.
+    // Lapsed and the cap taken by another: refused, so the late invoice is never handed out.
     expect(ledger.reserve(MODEL, "c", NOON_MS + 20_000, NOON_MS + 9000)).toEqual({ ok: true });
-    ledger.extend(MODEL, "a", NOON_MS + 30_000, NOON_MS + 9500);
-    expect(ledger.snapshot(NOON_MS + 9500, 1).caps.models[MODEL]?.reserved).toBe(2);
+    expect(ledger.extend(MODEL, "a", NOON_MS + 30_000, NOON_MS + 9500)).toMatchObject({
+      refuse: "MODEL_CAP_REACHED",
+    });
+    // Lapsed with room left: taken again.
+    ledger.release("c");
+    expect(ledger.extend(MODEL, "a", NOON_MS + 30_000, NOON_MS + 9500)).toEqual({ ok: true });
+    expect(ledger.snapshot(NOON_MS + 9500, 1).caps.models[MODEL]?.reserved).toBe(1);
+  });
+
+  it("holds a paid unit at least until the time given", () => {
+    const ledger = ledgerOf({ defaultModelDailyCap: 1 });
+    reserve(ledger, "a");
+    ledger.markPaid("a", NOON_MS + 60_000);
+    expect(ledger.reserve(MODEL, "b", NOON_MS + 90_000, NOON_MS + 30_000)).toMatchObject({
+      refuse: "MODEL_CAP_REACHED",
+    });
   });
 
   it("stops counting a paid unit against its client, but still against the cap", () => {

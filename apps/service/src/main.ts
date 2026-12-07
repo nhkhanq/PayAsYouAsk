@@ -31,6 +31,8 @@ const USAGE_SAVE_DELAY_MS = 1000;
 const SHUTDOWN_GRACE_MS = 5000;
 // The last write gets this long; a stuck disk must not keep the process from exiting.
 const SHUTDOWN_FLUSH_MS = 5000;
+// Image holds being settled or cancelled at a stop get this long to reach a final status.
+const SHUTDOWN_IMAGES_MS = 10_000;
 // Simulated: 0.1 US cent per CKB, used only when no rate source is configured.
 const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
@@ -225,14 +227,20 @@ function main(): void {
       new Promise<void>((resolve) => {
         setTimeout(resolve, ms).unref();
       });
+    const saved = async (): Promise<boolean> =>
+      Promise.race([usageWriter.flush(), within(SHUTDOWN_FLUSH_MS).then(() => false)]);
     void Promise.race([closed, within(SHUTDOWN_GRACE_MS)])
-      .then(() => {
-        // Stops generating and polling. An open hold is not cancelled here: it is never settled, so
-        // nothing is charged, but the payer's funds stay held until the payment times out.
+      // Undecided holds are cancelled, so their payers' funds return now; a settle already under way
+      // is waited for, so a payer is not charged for an image the stop would then lose.
+      .then(() => Promise.race([images.drain(), within(SHUTDOWN_IMAGES_MS)]))
+      .then(async () => {
         images.stop();
-        return Promise.race([usageWriter.flush(), within(SHUTDOWN_FLUSH_MS)]);
+        if (!(await saved())) {
+          logger.error("usage counts not saved at stop; the last changes are lost");
+          process.exitCode = 1;
+        }
       })
-      .finally(() => process.exit(0));
+      .finally(() => process.exit());
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
