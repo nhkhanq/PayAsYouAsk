@@ -6,7 +6,7 @@ import type { ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
-import { clientKeyOf } from "#src/client-address.ts";
+import { clientKeyOf, isLocalAddress } from "#src/client-address.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
 import { hashDevice, type FreeTryRefusalCode, type UsageLedger } from "#src/usage-ledger.ts";
@@ -291,6 +291,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
   // The caller's address, the key for the unpaid-challenge limit. Behind a trusted proxy, the last
   // value of its header: earlier values come from the client and could be anything.
   let hasWarnedHeaderMissing = false;
+  let hasWarnedLocalPeer = false;
   const clientOf = (request: IncomingMessage, logger: Logger): string | undefined => {
     const name = options.clientAddressHeader;
     const raw = name === undefined ? undefined : request.headers[name];
@@ -305,7 +306,15 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       });
     }
     const address = request.socket.remoteAddress;
-    return address === undefined ? undefined : clientKeyOf(address);
+    if (address === undefined) return undefined;
+    // No header set and the peer is local: most likely a proxy, so every caller would share one limit.
+    if (name === undefined && !hasWarnedLocalPeer && isLocalAddress(address)) {
+      hasWarnedLocalPeer = true;
+      logger.warn(
+        "requests come from a local address and CLIENT_ADDRESS_HEADER is not set; behind a proxy every caller shares one unpaid-challenge limit",
+      );
+    }
+    return clientKeyOf(address);
   };
 
   // Takes one free try and serves it. A refusal that paying solves comes back as `payInstead`.

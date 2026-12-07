@@ -29,6 +29,8 @@ import type { Quote } from "#src/quote.ts";
 import type { UsageBudget } from "#src/usage-ledger.ts";
 
 export const IMAGE_INVOICE_EXPIRY_SEC = 120n;
+// How long past the hold limit an image's cap unit stays held while its final status is read.
+const IMAGE_UNIT_MARGIN_MS = 60_000;
 // 160 min, the smallest fnn 0.10.1 accepts, so a forgotten hold is released as soon as possible.
 export const IMAGE_FINAL_EXPIRY_DELTA_MS = 9_600_000n;
 export const DEFAULT_IMAGE_HOLD_LIMIT_MS = 600_000;
@@ -346,9 +348,16 @@ export function createImageJobs(options: {
       Math.max(0, deadlineAtMs - now()),
     );
     jobs.set(key, job);
-    // The job's deadline is set only now, perhaps after a retry. It ends delivered (commit) or not
-    // charged (release) well before its token expires, so the unit is held at least that long.
-    budget?.extend(quote.model, job.tokenIdHex, tokenExpiresAtMs, now(), draft.client);
+    // The job's deadline is set only now, perhaps after a retry, so hold the unit until then. By the
+    // deadline the job is delivered (commit) or cancelled (release); the margin covers the final
+    // status reads, and keeps the time a refused client is told to wait close to the truth.
+    budget?.extend(
+      quote.model,
+      job.tokenIdHex,
+      deadlineAtMs + IMAGE_UNIT_MARGIN_MS,
+      now(),
+      draft.client,
+    );
     const result: ChallengeResult = {
       ok: {
         token,
@@ -422,8 +431,8 @@ export function createImageJobs(options: {
       const reserved = budget?.reserve(
         quoted.ok.model,
         tokenIdOf(draft),
-        // Held until the hold limit at most: by then the job is delivered (commit) or not charged
-        // (release), so an unpaid image never holds its unit longer.
+        // Until the hold limit for now; once the job exists its deadline (plus a margin) replaces this.
+        // By then the job is delivered (commit) or not charged (release).
         nowMs + holdLimitMs,
         nowMs,
         client,

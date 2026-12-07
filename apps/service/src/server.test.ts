@@ -909,6 +909,15 @@ describe("free tries and daily caps", () => {
     expect((await from("203.0.113.2")).status).toBe(402);
   });
 
+  it("warns once when requests come from a local address and no client header is set", async () => {
+    const { url, lines } = await start();
+    await chat(url, {});
+    await chat(url, {});
+    const warnings = lines.filter((line) => line.includes("CLIENT_ADDRESS_HEADER is not set"));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('"level":"warn"');
+  });
+
   it("counts every address in one IPv6 /64 as one client", async () => {
     const { url } = await start({ unpaidChallengesPerClient: 1 }, true, "x-forwarded-for");
     const from = (address: string) => chat(url, { "x-forwarded-for": address });

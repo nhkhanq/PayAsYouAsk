@@ -268,6 +268,8 @@ export function createL402Gate(options: {
       if (!usedTokens.claim(grant.tokenId, grant.expiresAtMs, nowMs)) {
         return { refuse: "TOKEN_REUSED" };
       }
+      // Paid: even if serving fails and the token stays retryable, it is no longer an open challenge.
+      budget?.markPaid(grant.tokenId);
       try {
         const served = await serve(grant);
         usedTokens.markServed(grant.tokenId);

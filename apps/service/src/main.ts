@@ -29,6 +29,8 @@ const RATE_FETCH_TIMEOUT_MS = 5000;
 const USAGE_SAVE_DELAY_MS = 1000;
 // On a stop, requests already running get this long to finish before the counts are saved.
 const SHUTDOWN_GRACE_MS = 5000;
+// The last write gets this long; a stuck disk must not keep the process from exiting.
+const SHUTDOWN_FLUSH_MS = 5000;
 // Simulated: 0.1 US cent per CKB, used only when no rate source is configured.
 const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
@@ -219,11 +221,17 @@ function main(): void {
       });
       server.closeIdleConnections();
     });
-    const grace = new Promise<void>((resolve) => {
-      setTimeout(resolve, SHUTDOWN_GRACE_MS).unref();
-    });
-    void Promise.race([closed, grace])
-      .then(() => usageWriter.flush())
+    const within = (ms: number): Promise<void> =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms).unref();
+      });
+    void Promise.race([closed, within(SHUTDOWN_GRACE_MS)])
+      .then(() => {
+        // Stops generating and polling. An open hold is not cancelled here: it is never settled, so
+        // nothing is charged, but the payer's funds stay held until the payment times out.
+        images.stop();
+        return Promise.race([usageWriter.flush(), within(SHUTDOWN_FLUSH_MS)]);
+      })
       .finally(() => process.exit(0));
   };
   process.once("SIGTERM", stop);

@@ -593,6 +593,24 @@ describe("daily caps", () => {
     expect(await gate.challenge(request)).toHaveProperty("ok");
   });
 
+  it("stops counting a paid chat challenge against its client even when serving fails", async () => {
+    const { gate, preimageOf } = capped(
+      5,
+      createUsageLedger({ limits: { ...capLimits(5), unpaidChallengesPerClient: 1 } }),
+    );
+    const mine = { ...request, client: "c" };
+    const issued = await gate.challenge(mine);
+    if (!("ok" in issued)) throw new Error("expected a challenge");
+    expect(await gate.challenge(mine)).toMatchObject({ refuse: "TOO_MANY_UNPAID" });
+    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    await expect(
+      gate.authorize({ authorization, model: MODEL }, () =>
+        Promise.reject(new Error("provider down")),
+      ),
+    ).rejects.toThrow("provider down");
+    expect(await gate.challenge(mine)).toHaveProperty("ok");
+  });
+
   it("frees the unit when the invoice cannot be confirmed", async () => {
     const { gate, createErrors } = capped(1);
     createErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));

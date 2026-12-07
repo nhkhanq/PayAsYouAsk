@@ -275,7 +275,11 @@ describe("createImageJobs", () => {
       });
       if (!("ok" in first)) throw new Error("expected a challenge");
       const next = { model: "test-image-model", prompt: "b", bodyHash: "b", client: "c" };
-      expect(await jobs.challenge(next)).toMatchObject({ refuse: "TOO_MANY_UNPAID" });
+      const refused = await jobs.challenge(next);
+      expect(refused).toMatchObject({ refuse: "TOO_MANY_UNPAID" });
+      // Told to wait until the unpaid hold's deadline (plus a short margin), not for its token's hour.
+      const resumesAtMs = "refuse" in refused ? (refused.resumesAtMs ?? 0) : 0;
+      expect(resumesAtMs - Date.now()).toBeLessThanOrEqual(HOLD_LIMIT_MS + 60_000);
       fake.statuses.set(first.ok.paymentHashHex.slice(2), "Received");
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
       expect(await jobs.challenge(next)).toHaveProperty("ok");

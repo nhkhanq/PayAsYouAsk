@@ -16,6 +16,9 @@ export function clientKeyOf(address: string): string {
   if (value.startsWith("[") && value.includes("]")) value = value.slice(1, value.indexOf("]"));
   const zone = value.indexOf("%");
   if (zone >= 0) value = value.slice(0, zone);
+  // "203.0.113.5:41234" from proxies that append the port: a new port must not make a new client.
+  const withPort = /^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/.exec(value)?.[1];
+  if (withPort !== undefined) value = withPort;
   const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value)?.[1];
   if (mapped !== undefined && isIPv4(mapped)) return mapped;
   if (isIPv4(value)) return value;
@@ -23,6 +26,21 @@ export function clientKeyOf(address: string): string {
     return `${expandIPv6(value).slice(0, IPV6_PREFIX_GROUPS).join(":")}::/64`;
   }
   return value.slice(0, MAX_KEY_CHARS);
+}
+
+/**
+ * Loopback or private (RFC 1918, IPv6 unique local or link-local): the caller is most likely a proxy
+ * on the same host or network, not a person, so it is worth a warning when no client header is set.
+ */
+export function isLocalAddress(address: string): boolean {
+  const key = clientKeyOf(address);
+  if (isIPv4(key)) {
+    const [a = 0, b = 0] = key.split(".").map(Number);
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  const first = Number.parseInt(key.split(":")[0] ?? "", 16);
+  // ::1 keys as 0:0:0:0::/64; fc00::/7 unique local; fe80::/10 link-local.
+  return key === "0:0:0:0::/64" || (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80;
 }
 
 /** The eight groups of a valid IPv6 address, lowercase and without leading zeros. */
