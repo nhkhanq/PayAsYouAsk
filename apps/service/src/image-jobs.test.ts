@@ -11,6 +11,7 @@ import {
 import type { HoldInvoiceNode } from "#src/invoice-node.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_IMAGE_QUOTE_TABLE } from "#src/quote.ts";
+import { createUsageLedger, type UsageLedger } from "#src/usage-ledger.ts";
 
 const HOLD_LIMIT_MS = 600_000;
 const POLL_INTERVAL_MS = 1000;
@@ -113,7 +114,10 @@ type Setup = {
 
 const running: ImageJobs[] = [];
 
-function setup(generate: ImageGenerator = () => Promise.resolve({ ok: PNG })): Setup {
+function setup(
+  generate: ImageGenerator = () => Promise.resolve({ ok: PNG }),
+  budget?: UsageLedger,
+): Setup {
   const fake = fakeHoldNode();
   const errors: unknown[] = [];
   const rate = { ageMs: 0 };
@@ -143,6 +147,7 @@ function setup(generate: ImageGenerator = () => Promise.resolve({ ok: PNG })): S
     now: () => Date.now(),
     randomBytes: (size) => crypto.getRandomValues(new Uint8Array(size)),
     onError: (error) => errors.push(error),
+    ...(budget === undefined ? {} : { budget }),
   });
   running.push(jobs);
   const tokens = new Map<string, string>();
@@ -185,6 +190,49 @@ describe("createImageJobs", () => {
     expect(fake.statuses.get(hash)).toBe("Paid");
     expect(statusOf(jobs, hash)).toEqual({ status: "delivered" });
     expect(errors).toEqual([]);
+  });
+
+  describe("daily caps", () => {
+    const ledgerOf = (cap: number): UsageLedger =>
+      createUsageLedger({
+        limits: {
+          freeTriesPerDevicePerDay: 5,
+          freeTryDailyCap: 10,
+          freeTryModel: "test-model",
+          modelDailyCaps: new Map(),
+          defaultModelDailyCap: cap,
+          globalDailyCap: 100,
+          maxDevicesPerDay: 10,
+        },
+      });
+    const usedOf = (ledger: UsageLedger): number | undefined =>
+      ledger.snapshot(Date.now(), 1).caps.models["test-image-model"]?.remaining;
+
+    it("refuses a reached cap before the hold invoice, commits on delivery, releases when not charged", async () => {
+      const ledger = ledgerOf(1);
+      const { fake, jobs, open, pay } = setup(() => Promise.reject(new Error("down")), ledger);
+      const request = { model: "test-image-model", prompt: "p", bodyHash: "b" };
+      const hash = await open();
+      const created = fake.statuses.size;
+      expect(await jobs.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+      expect(fake.statuses.size).toBe(created);
+      pay(hash);
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      expect(statusOf(jobs, hash)?.status).toBe("not_charged");
+      const nowMs = Date.now();
+      expect(ledger.reserve("test-image-model", "next", nowMs + 1000, nowMs)).toEqual({ ok: true });
+    });
+
+    it("commits one unit when the image is delivered", async () => {
+      const ledger = ledgerOf(1);
+      const { jobs, open, pay } = setup(undefined, ledger);
+      const hash = await open();
+      pay(hash);
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      expect(statusOf(jobs, hash)?.status).toBe("delivered");
+      expect(usedOf(ledger)).toBe(0);
+      expect(ledger.snapshot(Date.now(), 1).days[0]?.paidUses).toBe(1);
+    });
   });
 
   it("cancels once and never settles when the generator throws", async () => {

@@ -37,6 +37,9 @@ enforces free tries and daily budget caps.
 | `src/quote-book.ts`             | Quotes each model from the cached rate: price, fee estimate, validity                  |
 | `src/rate-source.ts`            | Rate source interface, fallback chain with the last good reading, a fake for tests     |
 | `src/http-rate-source.ts`       | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading |
+| `src/usage-ledger.ts`           | Daily uses per model, free tries per device, reservations, caps (in memory)            |
+| `src/usage-store.ts`            | Saves and loads the usage counts as one JSON file, written atomically                  |
+| `src/operator-view.ts`          | The operator's report of uses per model per day                                        |
 | `src/used-tokens.ts`            | Tokens claimed or served, in memory                                                    |
 | `src/pending-challenges.ts`     | Challenges already issued per `Idempotency-Key`, in memory                             |
 | `src/smoke/l402-smoke.ts`       | Devnet test: one real payment unlocks exactly one request                              |
@@ -65,11 +68,20 @@ the variable, never its value.
 | `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`        |
 | `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                              |
 | `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`         |
+| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                  |
+| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                             |
+| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                  |
+| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                      |
+| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                     |
+| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                            |
 
 `FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
 host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
 
-`L402_ROOT_KEY`, `FIBER_RPC_TOKEN` and every provider key are secrets: they are redacted from every log line.
+Counts and caps are whole numbers from 0 to 1,000,000; `0` refuses everything for that cap. A cap counts uses (one chat
+message or one image), not money.
+
+`L402_ROOT_KEY`, `OPERATOR_TOKEN`, `FIBER_RPC_TOKEN` and every provider key are secrets: they are redacted from every log line.
 
 ## Health
 
@@ -128,6 +140,12 @@ No live price source has been called from this repository's tests.
 | 400    | `MODEL_UNKNOWN`           | No price for this model; no invoice was created                      |
 | 400    | `IDEMPOTENCY_KEY_INVALID` | The `Idempotency-Key` header is malformed                            |
 | 400    | `IDEMPOTENCY_KEY_REUSED`  | The key was used with another body                                   |
+| 400    | `FREE_TRY_DEVICE_INVALID` | `Free-Try-Device` is not 22 to 64 of `A-Z a-z 0-9 _ -`               |
+| 400    | `FREE_TRY_MODEL_ONLY`     | A free try on a model other than `FREE_TRY_MODEL`; nothing charged   |
+| 429    | `FREE_TRIES_EXHAUSTED`    | The device used its free tries today; nothing was charged            |
+| 429    | `FREE_TRY_POOL_EXHAUSTED` | The free tries of all devices are used today; nothing was charged    |
+| 503    | `MODEL_CAP_REACHED`       | The model's daily cap is reached; no invoice, resumes at `resumesAt` |
+| 503    | `DAILY_CAP_REACHED`       | The global daily cap is reached; no invoice, resumes at `resumesAt`  |
 | 401    | `TOKEN_MALFORMED`         | `Authorization` is not `L402 <token>:<preimage>`                     |
 | 401    | `TOKEN_SIGNATURE_INVALID` | The token was not issued by this service, or was changed             |
 | 401    | `TOKEN_EXPIRED`           | The token has expired                                                |
@@ -153,6 +171,38 @@ What is not guaranteed:
   answer and its delivery can therefore serve one payment twice.
 - The token binds the model, output cap, price and payment hash, not the prompt.
 
+## Free tries and caps
+
+Simulated: the caps are placeholders until real model prices are set, and the replies are simulated.
+
+- **Free tries.** A chat request without `Authorization` and with `Free-Try-Device: <id>` (22 to 64 of `A-Z a-z 0-9 _ -`,
+  a random id the app makes once and keeps) is a free try: five per device per UTC day, on `FREE_TRY_MODEL` only. The
+  service keeps only an HMAC of the id, never the id or an address. The sixth try gets `429 FREE_TRIES_EXHAUSTED` with a
+  message and `resumesAt`; nothing was charged and the person can pay for a message instead. A free try that fails to
+  be served is given back. Other refusals: `400 FREE_TRY_DEVICE_INVALID`, `400 FREE_TRY_MODEL_ONLY`,
+  `429 FREE_TRY_POOL_EXHAUSTED` (the free tries of the whole day are used).
+- **Caps.** A new request over the cap of its model (`503 MODEL_CAP_REACHED`) or over the global cap
+  (`503 DAILY_CAP_REACHED`) is refused before any invoice, with `Retry-After` and `resumesAt` (the next UTC midnight).
+  A unit is reserved when the invoice is issued and counted when the use is served (an image: when it is delivered; it
+  is given back when not charged). A request whose invoice was issued is never refused after payment.
+- **Operator view.** `GET /operator/spending?days=1..31` (default 7) with `Authorization: Bearer <OPERATOR_TOKEN>`
+  shows paid and free uses per model per day and today's caps. It answers `404` when `OPERATOR_TOKEN` is not set and
+  `401 OPERATOR_TOKEN_INVALID` for a wrong or missing token. It shows no device data.
+- **Restart.** Counts are saved to `USAGE_FILE` after each change (a temp file, then a rename) and survive a restart. A
+  missing file starts empty. An unreadable or malformed file stops the start with `USAGE_FILE_CORRUPT`: move it away on
+  purpose rather than silently lifting every cap.
+
+What is not guaranteed:
+
+- A client that makes a new device id on every call gets fresh free tries. The free-try cap of the day, the model cap
+  and the global cap bound the damage; they do not stop it.
+- Challenges that are never paid hold their cap unit until the token expires (up to 3,600 s), so a flood of them can
+  pause service early for the day. There is no limit per address yet.
+- Reservations are in memory: after a restart, invoices issued before it are still served and may take a day's count
+  slightly over a cap.
+- If the usage file cannot be written, a paid use is still served and counted in memory only; a free try is refused with
+  `503 SERVICE_BUSY`.
+
 ## Images: `POST /v1/images`
 
 Body: JSON `{"model": string, "prompt": string}`, at most 16 KiB; `Idempotency-Key` as for chat. An image is paid with
@@ -173,6 +223,8 @@ fails (`GENERATION_FAILED`, also for an empty image or a type other than PNG, JP
 prompt (`CONTENT_REFUSED`), or `IMAGE_HOLD_LIMIT_SEC` passes first (`HOLD_LIMIT_REACHED`; the generation is aborted
 and a late image is discarded). An invoice never paid ends `not_charged` with `INVOICE_EXPIRED`. At most 100 image
 payments are in progress at once; beyond that `503 SERVICE_BUSY`.
+
+`POST /v1/images` also answers `503 MODEL_CAP_REACHED` or `503 DAILY_CAP_REACHED` before any hold invoice, as for chat.
 
 Content errors: `401` with the L402 codes above or `TOKEN_JOB_MISMATCH` (token for another image), `404 JOB_UNKNOWN`,
 `409 IMAGE_NOT_DELIVERED`.

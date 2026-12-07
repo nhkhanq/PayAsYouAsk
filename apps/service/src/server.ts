@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { formatL402Challenge, type L402Grant } from "@payasyouask/core";
 import type { ImageContentRefusal, ImageJobs } from "#src/image-jobs.ts";
@@ -7,6 +7,7 @@ import type { Logger } from "#src/logger.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
+import { hashDevice, type UsageLedger } from "#src/usage-ledger.ts";
 
 export type ChatRequest = { readonly model: string; readonly prompt: string };
 export type ServeUse = (grant: L402Grant, request: ChatRequest) => Promise<unknown>;
@@ -19,6 +20,18 @@ export type ServiceServerOptions = {
   readonly images?: ImageJobs;
   /** Every model that can be quoted, for `GET /v1/quotes`. */
   readonly quotes?: QuoteBook;
+  /** Without it, `Free-Try-Device` is ignored and every chat request is paid. */
+  readonly freeTries?: {
+    readonly ledger: Pick<UsageLedger, "takeFreeTry" | "refundFreeTry" | "limits">;
+    readonly deviceKey: Uint8Array;
+    readonly serve: (request: ChatRequest) => Promise<unknown>;
+  };
+  /** Without it, `/operator/spending` does not exist. */
+  readonly operator?: {
+    readonly token: string;
+    readonly view: (nowMs: number, days: number) => unknown;
+  };
+  readonly now?: () => number;
   readonly healthProbeTimeoutMs?: number;
 };
 
@@ -26,6 +39,8 @@ const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 3000;
 const CHAT_BODY_MAX_BYTES = 16 * 1024;
 const RETRY_AFTER_SEC = 2;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
+const OPERATOR_DAYS = { min: 1, max: 31, fallback: 7 };
 const IMAGE_PATH_PATTERN = /^\/v1\/images\/(?:0x)?([0-9a-f]{64})(\/content)?$/;
 
 const IMAGE_CONTENT_STATUS: Readonly<Record<ImageContentRefusal, number>> = {
@@ -39,7 +54,8 @@ const IMAGE_CONTENT_STATUS: Readonly<Record<ImageContentRefusal, number>> = {
   IMAGE_NOT_DELIVERED: 409,
 };
 
-type BodyRefusalCode = "BODY_TOO_LARGE" | "BODY_INVALID" | "IDEMPOTENCY_KEY_INVALID";
+type BodyRefusalCode =
+  "BODY_TOO_LARGE" | "BODY_INVALID" | "IDEMPOTENCY_KEY_INVALID" | "FREE_TRY_DEVICE_INVALID";
 
 async function probeWithin(probeNode: NodeProbe, timeoutMs: number): Promise<NodeReachability> {
   let timer: NodeJS.Timeout | undefined;
@@ -123,11 +139,40 @@ async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
   return Buffer.concat(chunks);
 }
 
-function challengeReply(result: ChallengeResult, logger: Logger, hasHash: boolean): Reply {
+const isoOf = (ms: number): string => new Date(ms).toISOString();
+
+// A cap pauses a model or the whole service until the next UTC day; nothing was charged.
+function capReply(
+  code: "MODEL_CAP_REACHED" | "DAILY_CAP_REACHED",
+  resumesAtMs: number,
+  nowMs: number,
+): Reply {
+  const resumesAt = isoOf(resumesAtMs);
+  const subject = code === "MODEL_CAP_REACHED" ? "This model is paused" : "Service is paused";
+  return {
+    status: 503,
+    body: {
+      error: code,
+      message: `${subject} for today. Service resumes at ${resumesAt}. Nothing was charged.`,
+      resumesAt,
+    },
+    headers: { "retry-after": String(Math.max(1, Math.ceil((resumesAtMs - nowMs) / 1000))) },
+  };
+}
+
+function challengeReply(
+  result: ChallengeResult,
+  logger: Logger,
+  hasHash: boolean,
+  nowMs: number,
+): Reply {
   if ("wait" in result) return waitReply(result.wait);
   if ("refuse" in result) {
     if (result.refuse === "RATE_STALE" || result.refuse === "RATE_MISSING") {
       return rateReply(result.refuse);
+    }
+    if (result.refuse === "MODEL_CAP_REACHED" || result.refuse === "DAILY_CAP_REACHED") {
+      return capReply(result.refuse, result.resumesAtMs ?? nowMs, nowMs);
     }
     if (result.refuse === "INVOICE_ABOVE_QUOTE")
       return { status: 502, body: { error: result.refuse } };
@@ -166,7 +211,82 @@ function parseChatRequest(body: Buffer): ChatRequest | undefined {
 
 export function createServiceServer(options: ServiceServerOptions): Server {
   const healthProbeTimeoutMs = options.healthProbeTimeoutMs ?? DEFAULT_HEALTH_PROBE_TIMEOUT_MS;
-  const { gate, serveUse } = options;
+  const { gate, serveUse, freeTries, operator } = options;
+  const now = options.now ?? ((): number => Date.now());
+
+  const freeTry = async (
+    free: NonNullable<ServiceServerOptions["freeTries"]>,
+    deviceId: string,
+    chatRequest: ChatRequest,
+    logger: Logger,
+  ): Promise<Reply> => {
+    if (!DEVICE_ID_PATTERN.test(deviceId)) return bodyRefusal("FREE_TRY_DEVICE_INVALID");
+    const nowMs = now();
+    const deviceHash = hashDevice(free.deviceKey, deviceId);
+    const taken = free.ledger.takeFreeTry(deviceHash, chatRequest.model, nowMs);
+    if ("wait" in taken) return waitReply(taken.wait);
+    if ("refuse" in taken) {
+      const { refuse, resumesAtMs } = taken;
+      logger.info("free try refused", { code: refuse });
+      if (refuse === "MODEL_CAP_REACHED" || refuse === "DAILY_CAP_REACHED") {
+        return capReply(refuse, resumesAtMs, nowMs);
+      }
+      const resumesAt = isoOf(resumesAtMs);
+      if (refuse === "FREE_TRY_MODEL_ONLY") {
+        return {
+          status: 400,
+          body: {
+            error: refuse,
+            message: "Free tries are for the low-cost model only. Nothing was charged.",
+          },
+        };
+      }
+      const used =
+        refuse === "FREE_TRIES_EXHAUSTED"
+          ? `You have used your ${String(free.ledger.limits.freeTriesPerDevicePerDay)} free tries for today.`
+          : "Free tries are used up for today.";
+      return {
+        status: 429,
+        body: {
+          error: refuse,
+          message: `${used} They reset at ${resumesAt}. Nothing was charged. You can pay for a message instead.`,
+          resumesAt,
+        },
+        headers: { "retry-after": String(Math.max(1, Math.ceil((resumesAtMs - nowMs) / 1000))) },
+      };
+    }
+    try {
+      const served = await free.serve(chatRequest);
+      logger.info("free try served", { remaining: taken.ok.remaining });
+      return {
+        status: 200,
+        body: served,
+        headers: { "x-free-tries-remaining": String(taken.ok.remaining) },
+      };
+    } catch (error) {
+      // Nothing was delivered, so the try is given back before the error surfaces.
+      free.ledger.refundFreeTry(deviceHash, chatRequest.model, nowMs);
+      throw error;
+    }
+  };
+
+  const operatorReply = (request: IncomingMessage, query: string): Reply => {
+    const header = request.headers.authorization ?? "";
+    const given = createHash("sha256").update(header).digest();
+    const expected = createHash("sha256")
+      .update(`Bearer ${operator?.token ?? ""}`)
+      .digest();
+    if (!timingSafeEqual(given, expected)) {
+      return { status: 401, body: { error: "OPERATOR_TOKEN_INVALID" } };
+    }
+    const rawDays = new URLSearchParams(query).get("days");
+    const days =
+      rawDays === null ? OPERATOR_DAYS.fallback : /^\d{1,2}$/.test(rawDays) ? Number(rawDays) : 0;
+    if (days < OPERATOR_DAYS.min || days > OPERATOR_DAYS.max) {
+      return { status: 400, body: { error: "DAYS_INVALID" } };
+    }
+    return { status: 200, body: operator?.view(now(), days) };
+  };
 
   const chat = async (request: IncomingMessage, logger: Logger): Promise<Reply> => {
     const body = await readBody(request);
@@ -174,6 +294,10 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const chatRequest = parseChatRequest(body);
     if (chatRequest === undefined) return bodyRefusal("BODY_INVALID");
     const { authorization } = request.headers;
+    const deviceId = request.headers["free-try-device"];
+    if (authorization === undefined && deviceId !== undefined && freeTries !== undefined) {
+      return freeTry(freeTries, String(deviceId), chatRequest, logger);
+    }
 
     if (authorization !== undefined) {
       const result = await gate.authorize({ authorization, model: chatRequest.model }, (grant) =>
@@ -199,7 +323,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       bodyHash: createHash("sha256").update(body).digest("hex"),
       ...(idempotencyKey === undefined ? {} : { idempotencyKey: String(idempotencyKey) }),
     });
-    return challengeReply(result, logger, false);
+    return challengeReply(result, logger, false, now());
   };
 
   const createImage = async (
@@ -221,7 +345,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       bodyHash: createHash("sha256").update(body).digest("hex"),
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
-    return challengeReply(result, logger, true);
+    return challengeReply(result, logger, true, now());
   };
 
   const sendImage = (
@@ -250,13 +374,18 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     response: ServerResponse,
     logger: Logger,
   ): Promise<void> => {
-    const [path = "/", query] = (request.url ?? "/").split("?");
+    const [path = "/", query = ""] = (request.url ?? "/").split("?");
     const { images, quotes } = options;
     if (quotes !== undefined && request.method === "GET" && path === "/v1/quotes") {
       const reply = quotesReply(quotes, new URLSearchParams(query).get("model"));
       for (const [name, value] of Object.entries(reply.headers ?? {})) {
         response.setHeader(name, value);
       }
+      sendJson(response, reply.status, reply.body);
+      return;
+    }
+    if (operator !== undefined && request.method === "GET" && path === "/operator/spending") {
+      const reply = operatorReply(request, query);
       sendJson(response, reply.status, reply.body);
       return;
     }

@@ -7,6 +7,7 @@ import { createImageJobs } from "#src/image-jobs.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
 import { createLogger } from "#src/logger.ts";
+import { buildOperatorView } from "#src/operator-view.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
 import {
@@ -17,6 +18,8 @@ import {
 import { createRateProvider, createSingleFlight, type RateSource } from "#src/rate-source.ts";
 import { startupLogFields } from "#src/startup-log.ts";
 import { createServiceServer, type ServeUse } from "#src/server.ts";
+import { createUsageLedger, type UsageState } from "#src/usage-ledger.ts";
+import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
 const NODE_PROBE_TIMEOUT_MS = 2000;
@@ -27,6 +30,11 @@ const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 // Simulated: no model is called until the providers are connected.
 const simulatedUse: ServeUse = (grant) =>
   Promise.resolve({ model: grant.model, reply: "Simulated reply.", simulated: true });
+
+const simulatedFreeTry: NonNullable<
+  Parameters<typeof createServiceServer>[0]["freeTries"]
+>["serve"] = (request) =>
+  Promise.resolve({ model: request.model, reply: "Simulated reply.", simulated: true });
 
 function readConfig(): ServiceConfig | undefined {
   try {
@@ -39,12 +47,39 @@ function readConfig(): ServiceConfig | undefined {
   }
 }
 
+// A bad usage file stops the start: carrying on empty would silently lift every cap.
+function readUsageState(config: ServiceConfig): UsageState | undefined {
+  try {
+    return loadUsageState(config.usageFile);
+  } catch (error) {
+    if (!(error instanceof UsageStoreError)) throw error;
+    process.stderr.write(
+      `Usage file error (${error.code}): ${error.message}. Check or move USAGE_FILE ${config.usageFile}
+`,
+    );
+    process.exitCode = 1;
+    return undefined;
+  }
+}
+
 function main(): void {
   const config = readConfig();
   if (config === undefined) return;
+  const usageState = readUsageState(config);
+  if (usageState === undefined) return;
   const logger = createLogger({
     secrets: config.secretValues,
     write: (line) => process.stdout.write(`${line}\n`),
+  });
+  const ledger = createUsageLedger({
+    limits: config.usageLimits,
+    state: usageState,
+    persist: (state) => {
+      saveUsageState(config.usageFile, state);
+    },
+    onPersistError: (error) => {
+      logger.error("usage file write failed", { error });
+    },
   });
   // TODO(#14): probe through the Fiber RPC client's nodeInfo once it is merged.
   const probeNode = createNodeInfoProbe({
@@ -118,6 +153,7 @@ function main(): void {
     quotes: bookFor(PLACEHOLDER_QUOTE_TABLE),
     now: () => Date.now(),
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
+    budget: ledger,
   });
   const images = createImageJobs({
     node: invoiceNode,
@@ -125,6 +161,7 @@ function main(): void {
     l402RootKey: config.l402RootKey,
     quotes: bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
     holdLimitMs: config.imageHoldLimitMs,
+    budget: ledger,
     now: () => Date.now(),
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
     onError: (error, paymentHash) => {
@@ -138,6 +175,16 @@ function main(): void {
     serveUse: simulatedUse,
     images,
     quotes: bookFor(new Map([...PLACEHOLDER_QUOTE_TABLE, ...PLACEHOLDER_IMAGE_QUOTE_TABLE])),
+    freeTries: { ledger, deviceKey: config.l402RootKey, serve: simulatedFreeTry },
+    ...(config.operatorToken === undefined
+      ? {}
+      : {
+          operator: {
+            token: config.operatorToken,
+            view: (nowMs, days) =>
+              buildOperatorView(ledger.snapshot(nowMs, days), { simulated: true }),
+          },
+        }),
   });
   server.once("error", (error: NodeJS.ErrnoException) => {
     const where = `${config.host}:${String(config.port)}`;

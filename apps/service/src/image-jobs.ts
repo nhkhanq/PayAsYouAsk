@@ -26,6 +26,7 @@ import { TOKEN_LIFETIME_MS, type ChallengeResult } from "#src/l402-gate.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
+import type { UsageBudget } from "#src/usage-ledger.ts";
 
 export const IMAGE_INVOICE_EXPIRY_SEC = 120n;
 // 160 min, the smallest fnn 0.10.1 accepts, so a forgotten hold is released as soon as possible.
@@ -72,6 +73,8 @@ type Generated =
 
 type Job = {
   readonly paymentHash: Uint8Array;
+  readonly tokenIdHex: string;
+  readonly model: string;
   readonly deadlineAtMs: number;
   readonly tokenExpiresAtMs: number;
   readonly abort: AbortController;
@@ -117,8 +120,11 @@ export function createImageJobs(options: {
   readonly randomBytes: (size: number) => Uint8Array;
   readonly onError: (error: unknown, paymentHashHex: string) => void;
   readonly pollIntervalMs?: number;
+  /** Caps: a unit is reserved before the hold invoice, committed on delivery, released otherwise. */
+  readonly budget?: UsageBudget;
 }): ImageJobs {
-  const { node, generator, l402RootKey, quotes, holdLimitMs, now, randomBytes, onError } = options;
+  const { node, generator, l402RootKey, quotes, holdLimitMs, now, randomBytes, onError, budget } =
+    options;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const jobs = new Map<string, Job>();
   const challenges = new Map<string, ChallengeResult>();
@@ -152,6 +158,10 @@ export function createImageJobs(options: {
   }
 
   function conclude(job: Job, status: "delivered" | "not_charged", reason?: NotChargedReason) {
+    if (!isFinal(job)) {
+      if (status === "delivered") budget?.commit(job.tokenIdHex, job.model, now());
+      else budget?.release(job.tokenIdHex);
+    }
     job.status = status;
     job.reason =
       status === "not_charged" ? (reason ?? job.reason ?? "GENERATION_FAILED") : undefined;
@@ -268,6 +278,8 @@ export function createImageJobs(options: {
     }
   }
 
+  const tokenIdOf = (draft: Draft): string => Buffer.from(draft.tokenId).toString("hex");
+
   async function issue(draft: Draft): Promise<ChallengeResult> {
     const paymentHash = new Uint8Array(createHash("sha256").update(draft.preimage).digest());
     const key = Buffer.from(paymentHash).toString("hex");
@@ -308,6 +320,8 @@ export function createImageJobs(options: {
     });
     const job: Job = {
       paymentHash,
+      tokenIdHex: tokenIdOf(draft),
+      model: quote.model,
       deadlineAtMs,
       tokenExpiresAtMs,
       abort: new AbortController(),
@@ -343,6 +357,17 @@ export function createImageJobs(options: {
     return result;
   }
 
+  async function issueReserved(draft: Draft): Promise<ChallengeResult> {
+    try {
+      const result = await issue(draft);
+      if (!("ok" in result)) budget?.release(tokenIdOf(draft));
+      return result;
+    } catch (error) {
+      budget?.release(tokenIdOf(draft));
+      throw error;
+    }
+  }
+
   async function retryPending(entry: Pending): Promise<ChallengeResult> {
     const seen = entry.attempt;
     const result = await seen;
@@ -356,6 +381,7 @@ export function createImageJobs(options: {
       return await issue(entry.draft);
     } catch (error) {
       pending.delete(entry.idempotencyKey);
+      budget?.release(tokenIdOf(entry.draft));
       throw error;
     }
   }
@@ -380,7 +406,15 @@ export function createImageJobs(options: {
         preimage: randomBytes(PREIMAGE_BYTES),
         tokenId: randomBytes(L402_TOKEN_ID_BYTES),
       };
-      if (idempotencyKey === undefined) return issue(draft);
+      // Before any hold invoice: a refused request costs nothing and never meets a payment.
+      const reserved = budget?.reserve(
+        quoted.ok.model,
+        tokenIdOf(draft),
+        nowMs + holdLimitMs + TOKEN_LIFETIME_MS,
+        nowMs,
+      );
+      if (reserved !== undefined && "refuse" in reserved) return reserved;
+      if (idempotencyKey === undefined) return issueReserved(draft);
       const entry: Pending = {
         idempotencyKey,
         bodyHash,
@@ -389,6 +423,7 @@ export function createImageJobs(options: {
       };
       const expiresAtMs = nowMs + holdLimitMs + TOKEN_LIFETIME_MS;
       const isStored = pending.set(idempotencyKey, { expiresAtMs, value: entry }, nowMs);
+      if (!isStored) budget?.release(tokenIdOf(draft));
       return isStored ? retryPending(entry) : SERVICE_BUSY;
     },
 

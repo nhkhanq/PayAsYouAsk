@@ -1,4 +1,5 @@
 import { L402_ROOT_KEY_MIN_BYTES, type FiberCurrency } from "@payasyouask/core";
+import type { LedgerLimits } from "#src/usage-ledger.ts";
 
 export type ServiceConfig = {
   readonly host: string;
@@ -17,6 +18,9 @@ export type ServiceConfig = {
   /** In order: the primary source, then the fallback. Empty means a simulated rate. */
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
+  readonly usageFile: string;
+  readonly usageLimits: LedgerLimits;
+  readonly operatorToken?: string;
   readonly secretValues: readonly string[];
 };
 
@@ -59,6 +63,19 @@ const RATE_SOURCE_VARIABLES = [
   { url: "RATE_FALLBACK_SOURCE_URL", field: "RATE_FALLBACK_SOURCE_FIELD" },
 ] as const;
 const FIBER_CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
+const DEFAULT_USAGE_FILE = "data/usage.json";
+const OPERATOR_TOKEN_MIN_LENGTH = 32;
+const MAX_CAP = 1_000_000;
+// The default of five free tries is the product promise but can be set by environment; the caps
+// below are placeholders until real prices exist.
+const DEFAULT_FREE_TRIES_PER_DEVICE_PER_DAY = 5;
+const DEFAULT_FREE_TRY_DAILY_CAP = 200;
+const DEFAULT_MODEL_DAILY_CAP = 500;
+const DEFAULT_GLOBAL_DAILY_CAP = 1000;
+const DEFAULT_FREE_TRY_MODEL = "test-model";
+// Bounds the table of device hashes kept for the day.
+const MAX_DEVICES_PER_DAY = 100_000;
+const MODEL_NAME_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/;
 const PROVIDER_API_KEY_PATTERN = /^PROVIDER_([A-Z0-9_]+)_API_KEY$/;
 
 function optional(env: Env, variable: string): string | undefined {
@@ -182,6 +199,65 @@ function readRateSources(env: Env): RateSourceConfig[] {
   return sources;
 }
 
+function parseCount(value: string): number | undefined {
+  const count = /^\d{1,7}$/.test(value) ? Number(value) : undefined;
+  return count === undefined || count > MAX_CAP ? undefined : count;
+}
+
+function readCount(env: Env, variable: string, fallback: number): number {
+  const value = optional(env, variable);
+  if (value === undefined) return fallback;
+  const count = parseCount(value);
+  if (count === undefined) throw invalid(variable, `an integer from 0 to ${String(MAX_CAP)}`);
+  return count;
+}
+
+function readModelCaps(env: Env): Map<string, number> {
+  const caps = new Map<string, number>();
+  const value = optional(env, "MODEL_DAILY_CAPS");
+  if (value === undefined) return caps;
+  for (const entry of value.split(",")) {
+    const [model, count, ...rest] = entry.split(":");
+    const cap = count === undefined ? undefined : parseCount(count);
+    if (
+      model === undefined ||
+      !MODEL_NAME_PATTERN.test(model) ||
+      cap === undefined ||
+      rest.length > 0
+    ) {
+      throw invalid("MODEL_DAILY_CAPS", "a list of model:count pairs separated by commas");
+    }
+    caps.set(model, cap);
+  }
+  return caps;
+}
+
+function readUsageLimits(env: Env): LedgerLimits {
+  const freeTryModel = optional(env, "FREE_TRY_MODEL") ?? DEFAULT_FREE_TRY_MODEL;
+  if (!MODEL_NAME_PATTERN.test(freeTryModel)) throw invalid("FREE_TRY_MODEL", "a model name");
+  return {
+    freeTriesPerDevicePerDay: readCount(
+      env,
+      "FREE_TRIES_PER_DEVICE_PER_DAY",
+      DEFAULT_FREE_TRIES_PER_DEVICE_PER_DAY,
+    ),
+    freeTryDailyCap: readCount(env, "FREE_TRY_DAILY_CAP", DEFAULT_FREE_TRY_DAILY_CAP),
+    freeTryModel,
+    modelDailyCaps: readModelCaps(env),
+    defaultModelDailyCap: readCount(env, "MODEL_DAILY_CAP", DEFAULT_MODEL_DAILY_CAP),
+    globalDailyCap: readCount(env, "GLOBAL_DAILY_CAP", DEFAULT_GLOBAL_DAILY_CAP),
+    maxDevicesPerDay: MAX_DEVICES_PER_DAY,
+  };
+}
+
+function readOperatorToken(env: Env): string | undefined {
+  const value = optional(env, "OPERATOR_TOKEN");
+  if (value !== undefined && value.length < OPERATOR_TOKEN_MIN_LENGTH) {
+    throw invalid("OPERATOR_TOKEN", `at least ${String(OPERATOR_TOKEN_MIN_LENGTH)} characters`);
+  }
+  return value;
+}
+
 function readProviderApiKeys(env: Env): Record<string, string> {
   const providerApiKeys: Record<string, string> = {};
   for (const variable of Object.keys(env)) {
@@ -227,6 +303,8 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const resellerFeePpm = readResellerFeePpm(env);
   const rateSources = readRateSources(env);
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
+  const usageLimits = readUsageLimits(env);
+  const operatorToken = readOperatorToken(env);
   // A rate URL may carry an API key, so it is redacted like a secret.
   const secretValues = [
     rootKey.hex,
@@ -234,6 +312,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     ...rateSources.map((source) => source.url),
   ];
   if (fiberRpcToken !== undefined) secretValues.push(fiberRpcToken);
+  if (operatorToken !== undefined) secretValues.push(operatorToken);
   return {
     host,
     port,
@@ -248,6 +327,9 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     resellerFeePpm,
     rateSources,
     providerApiKeys,
+    usageFile: optional(env, "USAGE_FILE") ?? DEFAULT_USAGE_FILE,
+    usageLimits,
+    ...(operatorToken === undefined ? {} : { operatorToken }),
     secretValues,
   };
 }

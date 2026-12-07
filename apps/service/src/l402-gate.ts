@@ -11,6 +11,7 @@ import type { InvoiceNode } from "#src/invoice-node.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
+import type { CapRefusalCode, UsageBudget } from "#src/usage-ledger.ts";
 import type { UsedTokenStore } from "#src/used-tokens.ts";
 
 export const INVOICE_EXPIRY_SEC = 600n;
@@ -34,14 +35,15 @@ export type ChallengeRefusalCode =
   | "IDEMPOTENCY_KEY_REUSED"
   | "RATE_STALE"
   | "RATE_MISSING"
-  | "INVOICE_ABOVE_QUOTE";
+  | "INVOICE_ABOVE_QUOTE"
+  | CapRefusalCode;
 export type AuthorizeRefusalCode = L402RefusalCode | "TOKEN_MODEL_MISMATCH" | "INVOICE_NOT_PAID";
 /** We can't confirm yet: the client retries the same request or token, never asks for another. */
 export type WaitCode = "INVOICE_UNCONFIRMED" | "PAYMENT_UNCONFIRMED" | "SERVICE_BUSY";
 
 export type ChallengeResult =
   | { readonly ok: Challenge }
-  | { readonly refuse: ChallengeRefusalCode }
+  | { readonly refuse: ChallengeRefusalCode; readonly resumesAtMs?: number }
   | { readonly wait: WaitCode };
 
 export type AuthorizeResult<T> =
@@ -96,8 +98,10 @@ export function createL402Gate(options: {
   readonly quotes: QuoteBook;
   readonly now: () => number;
   readonly randomBytes: (size: number) => Uint8Array;
+  /** Caps: a unit is reserved before the invoice, so a paid request is never refused later. */
+  readonly budget?: UsageBudget;
 }): L402Gate {
-  const { l402RootKey, node, usedTokens, quotes, now, randomBytes } = options;
+  const { l402RootKey, node, usedTokens, quotes, now, randomBytes, budget } = options;
   const pending = createPendingChallenges<Pending>({ maxEntries: MAX_PENDING_CHALLENGES });
 
   async function issue(draft: Draft): Promise<ChallengeResult> {
@@ -142,6 +146,8 @@ export function createL402Gate(options: {
     };
   }
 
+  const tokenIdHex = (draft: Draft): string => Buffer.from(draft.tokenId).toString("hex");
+
   async function issuePending(key: string, entry: Pending, draft: Draft): Promise<ChallengeResult> {
     try {
       const result = await issue(draft);
@@ -149,6 +155,19 @@ export function createL402Gate(options: {
       return result;
     } catch (error) {
       pending.delete(key);
+      budget?.release(tokenIdHex(draft));
+      throw error;
+    }
+  }
+
+  // The unit stays reserved while a retry of the same key may still issue the invoice.
+  async function issueReserved(draft: Draft): Promise<ChallengeResult> {
+    try {
+      const result = await issue(draft);
+      if (!("ok" in result)) budget?.release(tokenIdHex(draft));
+      return result;
+    } catch (error) {
+      budget?.release(tokenIdHex(draft));
       throw error;
     }
   }
@@ -180,13 +199,22 @@ export function createL402Gate(options: {
         tokenId: randomBytes(L402_TOKEN_ID_BYTES),
         expiresAtMs: nowMs + TOKEN_LIFETIME_MS,
       };
-      if (idempotencyKey === undefined) return issue(draft);
+      // Before any invoice: a refused request costs nothing and never meets a payment.
+      const reserved = budget?.reserve(
+        quoted.ok.model,
+        tokenIdHex(draft),
+        draft.expiresAtMs,
+        nowMs,
+      );
+      if (reserved !== undefined && "refuse" in reserved) return reserved;
+      if (idempotencyKey === undefined) return issueReserved(draft);
       const entry: Pending = { bodyHash, draft, attempt: Promise.resolve(INVOICE_UNCONFIRMED) };
       const isStored = pending.set(
         idempotencyKey,
         { expiresAtMs: draft.expiresAtMs, value: entry },
         nowMs,
       );
+      if (!isStored) budget?.release(tokenIdHex(draft));
       return isStored ? settle(idempotencyKey, entry) : { wait: "SERVICE_BUSY" };
     },
 
@@ -223,6 +251,7 @@ export function createL402Gate(options: {
       try {
         const served = await serve(grant);
         usedTokens.markServed(grant.tokenId);
+        budget?.commit(grant.tokenId, grant.model, now());
         return { ok: served, grant };
       } catch (error) {
         usedTokens.release(grant.tokenId);

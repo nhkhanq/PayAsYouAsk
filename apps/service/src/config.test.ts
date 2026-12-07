@@ -241,4 +241,68 @@ describe("loadServiceConfig", () => {
       }),
     ).toMatchObject({ code: "CONFIG_INVALID", variable: "RATE_FALLBACK_SOURCE_URL" });
   });
+
+  it("defaults to five free tries and placeholder caps", () => {
+    const { usageLimits, usageFile, operatorToken } = loadServiceConfig(fullEnv);
+    expect(usageLimits).toMatchObject({
+      freeTriesPerDevicePerDay: 5,
+      freeTryDailyCap: 200,
+      defaultModelDailyCap: 500,
+      globalDailyCap: 1000,
+      freeTryModel: "test-model",
+    });
+    expect(usageFile).toBe("data/usage.json");
+    expect(operatorToken).toBeUndefined();
+  });
+
+  it("reads caps, per-model caps and the usage file from the environment", () => {
+    const config = loadServiceConfig({
+      ...fullEnv,
+      GLOBAL_DAILY_CAP: "0",
+      MODEL_DAILY_CAPS: "a:1,b/c:2",
+      USAGE_FILE: "/var/usage.json",
+    });
+    expect(config.usageLimits.globalDailyCap).toBe(0);
+    expect([...config.usageLimits.modelDailyCaps]).toEqual([
+      ["a", 1],
+      ["b/c", 2],
+    ]);
+    expect(config.usageFile).toBe("/var/usage.json");
+  });
+
+  it("names the variable of an invalid cap", () => {
+    for (const variable of [
+      "FREE_TRIES_PER_DEVICE_PER_DAY",
+      "FREE_TRY_DAILY_CAP",
+      "MODEL_DAILY_CAP",
+      "GLOBAL_DAILY_CAP",
+    ]) {
+      for (const value of ["-1", "1.5", "many", "1000001"]) {
+        expect(configErrorOf({ ...fullEnv, [variable]: value })).toMatchObject({
+          code: "CONFIG_INVALID",
+          variable,
+        });
+      }
+    }
+  });
+
+  it("refuses a bad MODEL_DAILY_CAPS entry", () => {
+    for (const value of ["a", "a:x", ":3", "a:1:2", "a:1,"]) {
+      expect(configErrorOf({ ...fullEnv, MODEL_DAILY_CAPS: value })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "MODEL_DAILY_CAPS",
+      });
+    }
+  });
+
+  it("refuses an OPERATOR_TOKEN under 32 characters and redacts a valid one", () => {
+    expect(configErrorOf({ ...fullEnv, OPERATOR_TOKEN: "short" })).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "OPERATOR_TOKEN",
+    });
+    const token = "t".repeat(32);
+    const config = loadServiceConfig({ ...fullEnv, OPERATOR_TOKEN: token });
+    expect(config.operatorToken).toBe(token);
+    expect(config.secretValues).toContain(token);
+  });
 });
