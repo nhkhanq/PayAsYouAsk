@@ -78,8 +78,26 @@ export type UsageBudget = {
     nowMs: number,
     client?: string,
   ) => Reserve;
+  /**
+   * Keeps the unit held until at least `expiresAtMs`, once the invoice or the image job exists and
+   * can outlive the first reservation (a retry may issue it minutes later). Never refuses: the
+   * invoice is already out. Takes the unit again if it had lapsed in between.
+   */
+  readonly extend: (
+    model: string,
+    tokenIdHex: string,
+    expiresAtMs: number,
+    nowMs: number,
+    client?: string,
+  ) => void;
+  /** The invoice is paid (an image hold is Received): the unit still counts against the cap, but no
+   * longer against the client's limit of unpaid challenges. */
+  readonly markPaid: (tokenIdHex: string) => void;
   readonly release: (tokenIdHex: string) => void;
-  /** Never refuses: the use was paid, so it is counted even past a cap. */
+  /**
+   * Never refuses: the use was paid, so it is counted even past a cap. It counts on the UTC day its
+   * unit was reserved, the day whose cap held it, or today when there was none.
+   */
   readonly commit: (tokenIdHex: string, model: string, nowMs: number) => void;
 };
 
@@ -113,10 +131,11 @@ export function hashDevice(l402RootKey: Uint8Array, deviceId: string): string {
 type Counts = { paid: number; free: number };
 type Reservation = {
   readonly model: string;
-  /** The UTC day it was made: it counts against that day's caps only. */
+  /** The UTC day it was made: it counts against that day's caps only, and its use counts on it. */
   readonly day: string;
-  readonly expiresAtMs: number;
-  readonly client: string | undefined;
+  expiresAtMs: number;
+  /** Who holds it unpaid; cleared once paid, so a paid unit never counts as an open challenge. */
+  client: string | undefined;
 };
 
 export function createUsageLedger(options: {
@@ -258,13 +277,28 @@ export function createUsageLedger(options: {
       return { ok: true };
     },
 
+    extend(model, tokenIdHex, expiresAtMs, nowMs, client) {
+      const held = reservations.get(tokenIdHex);
+      if (held !== undefined) {
+        held.expiresAtMs = Math.max(held.expiresAtMs, expiresAtMs);
+        return;
+      }
+      reservations.set(tokenIdHex, { model, day: dayOf(nowMs), expiresAtMs, client });
+    },
+
+    markPaid(tokenIdHex) {
+      const held = reservations.get(tokenIdHex);
+      if (held !== undefined) held.client = undefined;
+    },
+
     release(tokenIdHex) {
       reservations.delete(tokenIdHex);
     },
 
     commit(tokenIdHex, model, nowMs) {
+      const day = reservations.get(tokenIdHex)?.day ?? dayOf(nowMs);
       reservations.delete(tokenIdHex);
-      counts(dayOf(nowMs), model).paid += 1;
+      counts(day, model).paid += 1;
       // A paid use is counted even when the last write failed: it was already served.
       save();
     },
@@ -275,8 +309,6 @@ export function createUsageLedger(options: {
       dropLapsed(nowMs);
       rollDevices(day);
       if (model !== limits.freeTryModel) return { refuse: "FREE_TRY_MODEL_ONLY", resumesAtMs };
-      // Fail closed: while the counts cannot be saved, a restart would forget the tries given.
-      if (persistence?.isFailing() === true) return { wait: "SERVICE_BUSY" };
       const used = devices.get(deviceHash) ?? 0;
       if (used >= limits.freeTriesPerDevicePerDay) {
         return { refuse: "FREE_TRIES_EXHAUSTED", resumesAtMs };
@@ -291,6 +323,9 @@ export function createUsageLedger(options: {
       }
       const refuse = capRefusal(model, day);
       if (refuse !== undefined) return { refuse, resumesAtMs };
+      // Fail closed, but only when a try would be given: while the counts cannot be saved, a restart
+      // would forget it. Checked last, so a device with no tries left still learns it can pay.
+      if (persistence?.isFailing() === true) return { wait: "SERVICE_BUSY" };
       devices.set(deviceHash, used + 1);
       counts(day, model).free += 1;
       save();

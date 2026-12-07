@@ -16,9 +16,12 @@ export function createUsageWriter<T>(options: {
   readonly read: () => T;
   readonly write: (state: T) => Promise<void>;
   readonly delayMs: number;
+  /** Called when writes start failing, not on every retry, so a lasting fault logs once. */
   readonly onError: (error: unknown) => void;
+  /** Called when a write succeeds again after failing. */
+  readonly onRecover?: () => void;
 }): UsageWriter {
-  const { read, write, delayMs, onError } = options;
+  const { read, write, delayMs, onError, onRecover } = options;
   let isDirty = false;
   let isFailing = false;
   let timer: NodeJS.Timeout | undefined;
@@ -40,17 +43,18 @@ export function createUsageWriter<T>(options: {
     timer.unref();
   }
 
-  // Never rejects: a failure is reported and retried.
+  // Never rejects: a failure is reported once and retried until a write succeeds.
   async function writeNow(): Promise<void> {
     isDirty = false;
     try {
       await write(read());
+      if (isFailing) onRecover?.();
       isFailing = false;
     } catch (error) {
+      if (!isFailing) onError(error);
       isFailing = true;
       // Still not saved: try again after the next delay, even if nothing else changes.
       isDirty = true;
-      onError(error);
     }
   }
 

@@ -125,6 +125,19 @@ describe("free tries", () => {
     expect(persistence.requests).toBe(2);
   });
 
+  it("still tells a device with no tries left that they are used up while writes fail", () => {
+    const persistence = { isBroken: false };
+    const ledger = createUsageLedger({
+      limits: limits({ freeTriesPerDevicePerDay: 1 }),
+      persistence: { request: () => undefined, isFailing: () => persistence.isBroken },
+    });
+    expect(ledger.takeFreeTry("device-a", MODEL, NOON_MS)).toHaveProperty("ok");
+    persistence.isBroken = true;
+    expect(ledger.takeFreeTry("device-a", MODEL, NOON_MS)).toMatchObject({
+      refuse: "FREE_TRIES_EXHAUSTED",
+    });
+  });
+
   it("separates the label from the id and the key in the hash", () => {
     const key = new Uint8Array(32).fill(7);
     const direct = createHmac("sha256", key).update("free-try-device-v1\0abc").digest("hex");
@@ -223,6 +236,47 @@ describe("reservations", () => {
     expect(ledger.reserve(MODEL, "next", afterMidnight + 600_000, afterMidnight)).toEqual({
       ok: true,
     });
+  });
+
+  it("extends a held unit, and takes it again without a cap check when it had lapsed", () => {
+    const ledger = ledgerOf({ defaultModelDailyCap: 1 });
+    reserve(ledger, "a");
+    ledger.extend(MODEL, "a", NOON_MS + 9000, NOON_MS);
+    expect(ledger.reserve(MODEL, "b", NOON_MS + 9000, NOON_MS + 5000)).toMatchObject({
+      refuse: "MODEL_CAP_REACHED",
+    });
+    // Never shortens.
+    ledger.extend(MODEL, "a", NOON_MS + 10, NOON_MS);
+    expect(ledger.reserve(MODEL, "b", NOON_MS + 9000, NOON_MS + 5000)).toMatchObject({
+      refuse: "MODEL_CAP_REACHED",
+    });
+    // Lapsed and gone: the invoice is out, so the unit is held again even at the cap.
+    expect(ledger.reserve(MODEL, "c", NOON_MS + 20_000, NOON_MS + 9000)).toEqual({ ok: true });
+    ledger.extend(MODEL, "a", NOON_MS + 30_000, NOON_MS + 9500);
+    expect(ledger.snapshot(NOON_MS + 9500, 1).caps.models[MODEL]?.reserved).toBe(2);
+  });
+
+  it("stops counting a paid unit against its client, but still against the cap", () => {
+    const ledger = ledgerOf({ unpaidChallengesPerClient: 1, defaultModelDailyCap: 5 });
+    expect(ledger.reserve(MODEL, "a", NOON_MS + 9000, NOON_MS, "c")).toEqual({ ok: true });
+    expect(ledger.reserve(MODEL, "b", NOON_MS + 9000, NOON_MS, "c")).toMatchObject({
+      refuse: "TOO_MANY_UNPAID",
+    });
+    ledger.markPaid("a");
+    expect(ledger.reserve(MODEL, "b", NOON_MS + 9000, NOON_MS, "c")).toEqual({ ok: true });
+    expect(ledger.snapshot(NOON_MS, 1).caps.models[MODEL]?.reserved).toBe(2);
+  });
+
+  it("counts a paid use on the day its unit was reserved", () => {
+    const ledger = ledgerOf();
+    const beforeMidnight = DAY_START_MS + 86_400_000 - 60_000;
+    const afterMidnight = DAY_START_MS + 86_400_000;
+    ledger.reserve(MODEL, "late", afterMidnight + 600_000, beforeMidnight);
+    ledger.commit("late", MODEL, afterMidnight + 5000);
+    ledger.commit("unreserved", MODEL, afterMidnight + 5000);
+    const [today, yesterday] = ledger.snapshot(afterMidnight + 5000, 2).days;
+    expect(yesterday?.paidUses).toBe(1);
+    expect(today?.paidUses).toBe(1);
   });
 
   it("counts a commit even past the cap, and for an unknown reservation", () => {

@@ -1,0 +1,44 @@
+import { isIPv4, isIPv6 } from "node:net";
+
+const MAX_KEY_CHARS = 64;
+const IPV6_GROUPS = 8;
+// One IPv6 host is usually given a whole /64, so a limit per address would be one per request.
+const IPV6_PREFIX_GROUPS = 4;
+
+/**
+ * The key one client's limits are counted under. IPv4 as is (an IPv4-mapped IPv6 address too);
+ * IPv6 by its /64, the block one subscriber usually holds; anything else as given, cut to 64
+ * characters. It is a counting key only, never shown or stored.
+ */
+export function clientKeyOf(address: string): string {
+  let value = address.trim();
+  // "[2001:db8::1]:443" from some proxies, and a zone id as in "fe80::1%eth0".
+  if (value.startsWith("[") && value.includes("]")) value = value.slice(1, value.indexOf("]"));
+  const zone = value.indexOf("%");
+  if (zone >= 0) value = value.slice(0, zone);
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value)?.[1];
+  if (mapped !== undefined && isIPv4(mapped)) return mapped;
+  if (isIPv4(value)) return value;
+  if (isIPv6(value)) {
+    return `${expandIPv6(value).slice(0, IPV6_PREFIX_GROUPS).join(":")}::/64`;
+  }
+  return value.slice(0, MAX_KEY_CHARS);
+}
+
+/** The eight groups of a valid IPv6 address, lowercase and without leading zeros. */
+function expandIPv6(address: string): string[] {
+  let text = address.toLowerCase();
+  // A dotted IPv4 tail ("::ffff:1.2.3.4", "64:ff9b::1.2.3.4") is two groups.
+  const tail = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
+  if (tail !== null) {
+    const [a, b, c, d] = tail.slice(1).map(Number) as [number, number, number, number];
+    const groups = `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+    text = text.slice(0, tail.index) + groups;
+  }
+  const [head = "", rest] = text.split("::");
+  const left = head === "" ? [] : head.split(":");
+  const right = rest === undefined || rest === "" ? [] : rest.split(":");
+  const zeros =
+    rest === undefined ? [] : Array<string>(IPV6_GROUPS - left.length - right.length).fill("0");
+  return [...left, ...zeros, ...right].map((group) => Number.parseInt(group, 16).toString(16));
+}

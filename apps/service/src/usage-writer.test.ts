@@ -8,6 +8,7 @@ function setup() {
   const state = { value: 0 };
   const writes: number[] = [];
   const errors: unknown[] = [];
+  const recoveries: number[] = [];
   const disk = { failures: 0, hold: undefined as Promise<void> | undefined };
   const writer = createUsageWriter({
     read: () => state.value,
@@ -21,12 +22,13 @@ function setup() {
     },
     delayMs: DELAY_MS,
     onError: (error) => errors.push(error),
+    onRecover: () => recoveries.push(writes.length),
   });
   const change = (value: number): void => {
     state.value = value;
     writer.request();
   };
-  return { writer, writes, errors, disk, change };
+  return { writer, writes, errors, recoveries, disk, change };
 }
 
 beforeEach(() => {
@@ -66,8 +68,8 @@ describe("createUsageWriter", () => {
     expect(writes).toEqual([1, 2]);
   });
 
-  it("reports a failed write, says it is failing, and retries until a write succeeds", async () => {
-    const { writer, writes, errors, disk, change } = setup();
+  it("reports the first failed write once, retries until one succeeds, then reports recovery", async () => {
+    const { writer, writes, errors, recoveries, disk, change } = setup();
     disk.failures = 2;
     change(1);
     await vi.advanceTimersByTimeAsync(DELAY_MS);
@@ -78,7 +80,8 @@ describe("createUsageWriter", () => {
     await vi.advanceTimersByTimeAsync(DELAY_MS);
     expect(writer.isFailing()).toBe(false);
     expect(writes).toEqual([1, 1, 1]);
-    expect(errors).toHaveLength(2);
+    expect(errors).toHaveLength(1);
+    expect(recoveries).toEqual([3]);
   });
 
   it("flushes a pending change at once, and does nothing when everything is saved", async () => {

@@ -578,6 +578,21 @@ describe("daily caps", () => {
     expect(await gate.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
   });
 
+  it("holds the unit as long as an invoice issued late by a retry can be paid", async () => {
+    const { gate, createErrors, clock } = capped(1);
+    const keyed = { ...request, idempotencyKey: "late" };
+    createErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));
+    expect(await gate.challenge(keyed)).toEqual({ wait: "INVOICE_UNCONFIRMED" });
+    // The retry issues the invoice 500 s after the unit was first reserved.
+    clock.nowMs += 500_000;
+    expect(await gate.challenge(keyed)).toHaveProperty("ok");
+    // 700 s after the first reservation the invoice can still be paid, so the unit is still held.
+    clock.nowMs += 200_000;
+    expect(await gate.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+    clock.nowMs += Number(INVOICE_EXPIRY_SEC) * 1000;
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+  });
+
   it("frees the unit when the invoice cannot be confirmed", async () => {
     const { gate, createErrors } = capped(1);
     createErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));

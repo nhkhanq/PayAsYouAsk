@@ -27,6 +27,8 @@ const NODE_PROBE_TIMEOUT_MS = 2000;
 const RATE_FETCH_TIMEOUT_MS = 5000;
 // Changes within this window are saved in one write; a crash can lose at most this much.
 const USAGE_SAVE_DELAY_MS = 1000;
+// On a stop, requests already running get this long to finish before the counts are saved.
+const SHUTDOWN_GRACE_MS = 5000;
 // Simulated: 0.1 US cent per CKB, used only when no rate source is configured.
 const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
@@ -79,7 +81,10 @@ function main(): void {
     write: (state) => saveUsageState(config.usageFile, state),
     delayMs: USAGE_SAVE_DELAY_MS,
     onError: (error) => {
-      logger.error("usage file write failed", { error });
+      logger.error("usage file write failed; retrying every second", { error });
+    },
+    onRecover: () => {
+      logger.info("usage file write recovered");
     },
   });
   const ledger = createUsageLedger({
@@ -87,12 +92,6 @@ function main(): void {
     state: usageState,
     persistence: usageWriter,
   });
-  // On a normal stop, save the counts not yet written before exiting.
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.once(signal, () => {
-      void usageWriter.flush().finally(() => process.exit(0));
-    });
-  }
   // TODO(#14): probe through the Fiber RPC client's nodeInfo once it is merged.
   const probeNode = createNodeInfoProbe({
     url: config.fiberRpcUrl,
@@ -211,6 +210,24 @@ function main(): void {
   server.listen(config.port, config.host, () => {
     logger.info("service started", startupLogFields({ ...config, isRateSimulated }));
   });
+  // On a normal stop: take no new requests, let running ones finish (and count their uses), then
+  // save the counts not yet written, then exit.
+  const stop = (): void => {
+    const closed = new Promise<void>((resolve) => {
+      server.close(() => {
+        resolve();
+      });
+      server.closeIdleConnections();
+    });
+    const grace = new Promise<void>((resolve) => {
+      setTimeout(resolve, SHUTDOWN_GRACE_MS).unref();
+    });
+    void Promise.race([closed, grace])
+      .then(() => usageWriter.flush())
+      .finally(() => process.exit(0));
+  };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
 }
 
 main();

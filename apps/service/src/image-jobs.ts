@@ -95,6 +95,7 @@ type Draft = {
   readonly request: ImageRequest;
   readonly preimage: Uint8Array;
   readonly tokenId: Uint8Array;
+  readonly client: string | undefined;
 };
 
 type Pending = {
@@ -248,6 +249,8 @@ export function createImageJobs(options: {
     }
     const { request } = job;
     if (request === undefined) return;
+    // Paid and held: the unit still counts against the cap, but no longer as the client's unpaid one.
+    budget?.markPaid(job.tokenIdHex);
     job.status = "generating";
     const generated = await generate(job, request);
     // A late image is discarded: once the deadline passed or a cancel began, never settle.
@@ -343,6 +346,9 @@ export function createImageJobs(options: {
       Math.max(0, deadlineAtMs - now()),
     );
     jobs.set(key, job);
+    // The job's deadline is set only now, perhaps after a retry. It ends delivered (commit) or not
+    // charged (release) well before its token expires, so the unit is held at least that long.
+    budget?.extend(quote.model, job.tokenIdHex, tokenExpiresAtMs, now(), draft.client);
     const result: ChallengeResult = {
       ok: {
         token,
@@ -410,6 +416,7 @@ export function createImageJobs(options: {
         request: { model, prompt },
         preimage: randomBytes(PREIMAGE_BYTES),
         tokenId: randomBytes(L402_TOKEN_ID_BYTES),
+        client,
       };
       // Before any hold invoice: a refused request costs nothing and never meets a payment.
       const reserved = budget?.reserve(

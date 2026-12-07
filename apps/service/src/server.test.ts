@@ -813,26 +813,43 @@ describe("free tries and daily caps", () => {
       body: JSON.stringify({ model, prompt: "hi" }),
     });
 
-  it("serves five free tries, then answers the sixth with a paid challenge that says why", async () => {
-    const { url } = await start();
+  it("serves five free tries, then refuses the sixth with a clear message, holding nothing", async () => {
+    const { url, fake, ledger, clock } = await start();
     for (const remaining of ["4", "3", "2", "1", "0"]) {
       const served = await chat(url, { "free-try-device": DEVICE });
       expect(served.status).toBe(200);
       expect(served.headers.get("x-free-tries-remaining")).toBe(remaining);
       expect(await served.json()).toMatchObject({ simulated: true });
     }
-    const sixth = await chat(url, { "free-try-device": DEVICE });
-    expect(sixth.status).toBe(402);
-    expect(sixth.headers.get("www-authenticate")).toMatch(/^L402 token="/);
-    expect(sixth.headers.get("x-free-try-refused")).toBe("FREE_TRIES_EXHAUSTED");
-    expect(sixth.headers.get("x-free-tries-reset-at")).toBe("2026-12-08T00:00:00.000Z");
-    expect(sixth.headers.get("x-free-tries-remaining")).toBeNull();
-    expect(await sixth.json()).toMatchObject({ error: "PAYMENT_REQUIRED" });
+    const refused = await chat(url, { "free-try-device": DEVICE });
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("www-authenticate")).toBeNull();
+    expect(refused.headers.get("retry-after")).toBe("43200");
+    const body = (await refused.json()) as { error: string; message: string; resumesAt: string };
+    expect(body.error).toBe("FREE_TRIES_EXHAUSTED");
+    expect(body.resumesAt).toBe("2026-12-08T00:00:00.000Z");
+    expect(body.message).toContain("Nothing was charged");
+    expect(body.message).toContain("Pay-If-Not-Free: 1");
+    expect(fake.preimages.size).toBe(0);
+    expect(ledger.snapshot(clock.nowMs, 1).caps.global.reserved).toBe(0);
   });
 
-  it("answers a model that is not free with a paid challenge, and says why", async () => {
+  it("answers the sixth try with a paid challenge when the client says it will pay", async () => {
+    const { url } = await start({ freeTriesPerDevicePerDay: 0 });
+    const paid = await chat(url, { "free-try-device": DEVICE, "pay-if-not-free": "1" });
+    expect(paid.status).toBe(402);
+    expect(paid.headers.get("www-authenticate")).toMatch(/^L402 token="/);
+    expect(paid.headers.get("x-free-try-refused")).toBe("FREE_TRIES_EXHAUSTED");
+    expect(paid.headers.get("x-free-tries-reset-at")).toBe("2026-12-08T00:00:00.000Z");
+    expect(await paid.json()).toMatchObject({ error: "PAYMENT_REQUIRED" });
+  });
+
+  it("refuses a model that is not free with 400, or answers a paid challenge when asked to", async () => {
     const { url } = await start({ freeTryModel: "another-model" });
-    const paid = await chat(url, { "free-try-device": DEVICE });
+    const refused = await chat(url, { "free-try-device": DEVICE });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: "FREE_TRY_MODEL_ONLY" });
+    const paid = await chat(url, { "free-try-device": DEVICE, "pay-if-not-free": "1" });
     expect(paid.status).toBe(402);
     expect(paid.headers.get("x-free-try-refused")).toBe("FREE_TRY_MODEL_ONLY");
     expect(paid.headers.get("x-free-tries-reset-at")).toBeNull();
@@ -892,6 +909,14 @@ describe("free tries and daily caps", () => {
     expect((await from("203.0.113.2")).status).toBe(402);
   });
 
+  it("counts every address in one IPv6 /64 as one client", async () => {
+    const { url } = await start({ unpaidChallengesPerClient: 1 }, true, "x-forwarded-for");
+    const from = (address: string) => chat(url, { "x-forwarded-for": address });
+    expect((await from("2001:db8:aa:1::1")).status).toBe(402);
+    expect((await from("2001:db8:aa:1::2")).status).toBe(429);
+    expect((await from("2001:db8:aa:2::1")).status).toBe(402);
+  });
+
   it("gives a free try back when serving fails, so the device keeps all five", async () => {
     const { url, ledger, clock, provider } = await start();
     provider.isDown = true;
@@ -902,7 +927,7 @@ describe("free tries and daily caps", () => {
     for (let i = 0; i < 5; i += 1) {
       expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(200);
     }
-    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(402);
+    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(429);
   });
 
   it("refuses a malformed device id", async () => {
@@ -929,7 +954,7 @@ describe("free tries and daily caps", () => {
   it("allows free tries again after UTC midnight, with the sixth refused before it", async () => {
     const { url, clock } = await start();
     for (let i = 0; i < 5; i += 1) await chat(url, { "free-try-device": DEVICE });
-    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(402);
+    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(429);
     clock.nowMs = Date.UTC(2026, 11, 8, 0, 0, 0, 0);
     expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(200);
   });

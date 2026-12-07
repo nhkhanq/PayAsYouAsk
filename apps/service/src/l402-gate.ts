@@ -72,6 +72,7 @@ type Draft = {
   readonly preimage: Uint8Array;
   readonly tokenId: Uint8Array;
   readonly expiresAtMs: number;
+  readonly client: string | undefined;
 };
 
 type Pending = {
@@ -126,6 +127,16 @@ export function createL402Gate(options: {
     ) {
       return { refuse: "INVOICE_ABOVE_QUOTE" };
     }
+    // The invoice exists only now, perhaps minutes after the first reservation when a retry issued
+    // it: hold the unit for as long as this invoice can be paid.
+    const issuedAtMs = now();
+    budget?.extend(
+      quote.model,
+      tokenIdHex(draft),
+      issuedAtMs + Number(INVOICE_EXPIRY_SEC) * 1000,
+      issuedAtMs,
+      draft.client,
+    );
     const token = mintL402Token({
       tokenId,
       l402RootKey,
@@ -203,6 +214,7 @@ export function createL402Gate(options: {
         preimage: randomBytes(PREIMAGE_BYTES),
         tokenId: randomBytes(L402_TOKEN_ID_BYTES),
         expiresAtMs: nowMs + TOKEN_LIFETIME_MS,
+        client,
       };
       // Before any invoice: a refused request costs nothing and never meets a payment.
       const reserved = budget?.reserve(

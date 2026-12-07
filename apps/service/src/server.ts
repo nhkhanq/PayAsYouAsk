@@ -6,6 +6,7 @@ import type { ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
+import { clientKeyOf } from "#src/client-address.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
 import { hashDevice, type FreeTryRefusalCode, type UsageLedger } from "#src/usage-ledger.ts";
@@ -47,8 +48,6 @@ const OPERATOR_DAYS = { min: 1, max: 31, fallback: 7 };
 // A served free try is replayed for a retry with the same Idempotency-Key for this long.
 const FREE_TRY_REPLAY_MS = 600_000;
 const MAX_FREE_TRY_REPLAYS = 10_000;
-// A client address is a key, never shown; an over-long header value is cut to stay bounded.
-const CLIENT_ADDRESS_MAX_CHARS = 64;
 const IMAGE_PATH_PATTERN = /^\/v1\/images\/(?:0x)?([0-9a-f]{64})(\/content)?$/;
 
 const IMAGE_CONTENT_STATUS: Readonly<Record<ImageContentRefusal, number>> = {
@@ -186,10 +185,39 @@ function unpaidReply(resumesAtMs: number, nowMs: number): Reply {
 }
 
 /**
- * A free try refused for a reason that paying solves (tries used up, or a model that is not free):
- * the request goes on as a paid one, and these headers tell the app why it was not free.
+ * A free try refused for a reason that paying solves (tries used up, or a model that is not free).
+ * With `Pay-If-Not-Free: 1` the request goes on as a paid one; without it, it is refused and holds
+ * nothing, so a client that only wanted a free try never takes a cap unit.
  */
 type PayInstead = { readonly code: FreeTryRefusalCode; readonly resumesAtMs: number };
+
+const PAY_HINT = "To pay for it instead, send it again with Pay-If-Not-Free: 1.";
+
+function notFreeReply({ code, resumesAtMs }: PayInstead, nowMs: number): Reply {
+  if (code === "FREE_TRY_MODEL_ONLY") {
+    return {
+      status: 400,
+      body: {
+        error: code,
+        message: `Free tries are for the low-cost model only. Nothing was charged. ${PAY_HINT}`,
+      },
+    };
+  }
+  const resumesAt = isoOf(resumesAtMs);
+  const used =
+    code === "FREE_TRIES_EXHAUSTED"
+      ? "This device has used its free tries for today."
+      : "Free tries are used up for today.";
+  return {
+    status: 429,
+    body: {
+      error: code,
+      message: `${used} They reset at ${resumesAt}. Nothing was charged. ${PAY_HINT}`,
+      resumesAt,
+    },
+    headers: { "retry-after": retryAfter(resumesAtMs, nowMs) },
+  };
+}
 
 const payInsteadHeaders = ({ code, resumesAtMs }: PayInstead): Record<string, string> => ({
   "x-free-try-refused": code,
@@ -262,14 +290,22 @@ export function createServiceServer(options: ServiceServerOptions): Server {
 
   // The caller's address, the key for the unpaid-challenge limit. Behind a trusted proxy, the last
   // value of its header: earlier values come from the client and could be anything.
-  const clientOf = (request: IncomingMessage): string | undefined => {
+  let hasWarnedHeaderMissing = false;
+  const clientOf = (request: IncomingMessage, logger: Logger): string | undefined => {
     const name = options.clientAddressHeader;
     const raw = name === undefined ? undefined : request.headers[name];
     const header = Array.isArray(raw) ? raw.at(-1) : raw;
     const forwarded = header?.split(",").at(-1)?.trim();
-    const address =
-      forwarded === undefined || forwarded === "" ? request.socket.remoteAddress : forwarded;
-    return address?.slice(0, CLIENT_ADDRESS_MAX_CHARS);
+    if (forwarded !== undefined && forwarded !== "") return clientKeyOf(forwarded);
+    // Configured but absent: the proxy did not set it, so every such caller shares its address.
+    if (name !== undefined && !hasWarnedHeaderMissing) {
+      hasWarnedHeaderMissing = true;
+      logger.warn("client address header missing; using the connection's address", {
+        header: name,
+      });
+    }
+    const address = request.socket.remoteAddress;
+    return address === undefined ? undefined : clientKeyOf(address);
   };
 
   // Takes one free try and serves it. A refusal that paying solves comes back as `payInstead`.
@@ -330,19 +366,34 @@ export function createServiceServer(options: ServiceServerOptions): Server {
         ? known.outcome
         : Promise.resolve({ status: 400, body: { error: "IDEMPOTENCY_KEY_REUSED" } });
     }
-    const outcome = freeTry(free, deviceHash, chatRequest, logger);
-    // When the table is full the try is still served, only without a replay.
-    freeTryReplays.set(
+    // The entry is stored before the try is taken, so a parallel retry finds it and waits for it.
+    let settle: { resolve: (value: FreeTryOutcome) => void; reject: (error: unknown) => void } = {
+      resolve: () => undefined,
+      reject: () => undefined,
+    };
+    const outcome = new Promise<FreeTryOutcome>((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+    const isStored = freeTryReplays.set(
       replayKey,
       { expiresAtMs: nowMs + FREE_TRY_REPLAY_MS, value: { bodyHash, outcome } },
       nowMs,
     );
+    // Full table: without a replay entry a retry could take a second try, so take none now.
+    if (!isStored) return Promise.resolve(waitReply("SERVICE_BUSY"));
     const forget = (): void => {
       freeTryReplays.delete(replayKey);
     };
-    outcome.then((result) => {
-      if (!("status" in result) || result.status !== 200) forget();
-    }, forget);
+    freeTry(free, deviceHash, chatRequest, logger).then(
+      (result) => {
+        if (!("status" in result) || result.status !== 200) forget();
+        settle.resolve(result);
+      },
+      (error: unknown) => {
+        forget();
+        settle.reject(error);
+      },
+    );
     return outcome;
   };
 
@@ -403,11 +454,14 @@ export function createServiceServer(options: ServiceServerOptions): Server {
         logger,
       );
       if (!("payInstead" in outcome)) return outcome;
-      // Not free, but paying works: answer with the paid challenge and say why it was not free.
+      // Not free. Only a client that said it will pay gets a paid challenge, which holds a cap unit.
+      if (request.headers["pay-if-not-free"] !== "1") {
+        return notFreeReply(outcome.payInstead, now());
+      }
       notFree = payInsteadHeaders(outcome.payInstead);
     }
 
-    const client = clientOf(request);
+    const client = clientOf(request, logger);
     const result = await gate.challenge({
       model: chatRequest.model,
       bodyHash,
@@ -432,7 +486,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
       return bodyRefusal("IDEMPOTENCY_KEY_INVALID");
     }
-    const client = clientOf(request);
+    const client = clientOf(request, logger);
     const result = await images.challenge({
       ...imageRequest,
       bodyHash: createHash("sha256").update(body).digest("hex"),

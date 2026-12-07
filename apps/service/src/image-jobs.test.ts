@@ -252,6 +252,35 @@ describe("createImageJobs", () => {
       expect(await jobs.challenge(next)).toHaveProperty("ok");
     });
 
+    it("stops counting a paid image against its client while it is generated", async () => {
+      const ledger = createUsageLedger({
+        limits: {
+          freeTriesPerDevicePerDay: 5,
+          freeTryDailyCap: 10,
+          freeTryModel: "test-model",
+          modelDailyCaps: new Map(),
+          defaultModelDailyCap: 10,
+          globalDailyCap: 100,
+          maxDevicesPerDay: 10,
+          unpaidChallengesPerClient: 1,
+        },
+      });
+      // The generation never finishes, so the paid job stays live.
+      const { fake, jobs } = setup(() => new Promise(() => undefined), ledger);
+      const first = await jobs.challenge({
+        model: "test-image-model",
+        prompt: "a",
+        bodyHash: "a",
+        client: "c",
+      });
+      if (!("ok" in first)) throw new Error("expected a challenge");
+      const next = { model: "test-image-model", prompt: "b", bodyHash: "b", client: "c" };
+      expect(await jobs.challenge(next)).toMatchObject({ refuse: "TOO_MANY_UNPAID" });
+      fake.statuses.set(first.ok.paymentHashHex.slice(2), "Received");
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      expect(await jobs.challenge(next)).toHaveProperty("ok");
+    });
+
     it("commits one unit when the image is delivered", async () => {
       const ledger = ledgerOf(1);
       const { jobs, open, pay } = setup(undefined, ledger);

@@ -183,32 +183,39 @@ Simulated: the caps are placeholders until real model prices are set, and the re
   must be a priced chat model (checked at start). The service keeps only an HMAC of the id, never the id. A served try
   answers `200` with `X-Free-Tries-Remaining`. A free try that fails to be served is given back. A malformed id gets
   `400 FREE_TRY_DEVICE_INVALID`.
-- **When a try is not free, the request is paid.** The sixth try of the day, a try once the free tries of all devices
-  are used, or a model other than `FREE_TRY_MODEL` gets the usual `402` paid challenge, so the person can pay right
-  away. It carries `X-Free-Try-Refused` (`FREE_TRIES_EXHAUSTED`, `FREE_TRY_POOL_EXHAUSTED` or `FREE_TRY_MODEL_ONLY`)
-  and, unless the model was the reason, `X-Free-Tries-Reset-At` (the next UTC midnight). Nothing is charged until the
-  person pays that invoice.
+- **When a try is not free.** The sixth try of the day (`429 FREE_TRIES_EXHAUSTED`), a try once the free tries of all
+  devices are used (`429 FREE_TRY_POOL_EXHAUSTED`), each with `Retry-After` and `resumesAt` (the next UTC midnight),
+  or a model other than `FREE_TRY_MODEL` (`400 FREE_TRY_MODEL_ONLY`) is refused with a message; nothing was charged and
+  no invoice or cap unit is taken.
+- **Paying when a try is not free.** A request that also sends `Pay-If-Not-Free: 1` gets the usual `402` paid challenge
+  in those cases instead, so the person can pay right away. It carries `X-Free-Try-Refused` (the code above) and, unless
+  the model was the reason, `X-Free-Tries-Reset-At`. Nothing is charged until the person pays that invoice. The app
+  sends the header only once the person has chosen to pay: a paid challenge holds a cap unit.
 - **Retrying a free try.** With an `Idempotency-Key`, a retry of a served free try within 600 s gets the same answer and
   takes no second try; the same key with another body gets `400 IDEMPOTENCY_KEY_REUSED`. A try that failed or was not
   free is decided again on the retry.
 - **Caps.** A new request over the cap of its model (`503 MODEL_CAP_REACHED`) or over the global cap
   (`503 DAILY_CAP_REACHED`) is refused before any invoice, with `Retry-After` and `resumesAt` (the next UTC midnight).
   A unit is reserved when the invoice is issued and counted when the use is served (an image: when it is delivered; it
-  is given back when not charged). A chat unit is held while its invoice can be paid (600 s), an image unit until the
-  hold limit; a refused invoice gives its unit back at once. A request whose invoice was issued is never refused after
-  payment, even when its unit has lapsed. A unit counts against the UTC day it was reserved on, so caps reset at midnight.
-- **Unpaid challenges per client.** One client address may hold at most `UNPAID_CHALLENGES_PER_CLIENT` unpaid challenges
-  (chat and images together). Past that, `429 TOO_MANY_UNPAID` with `Retry-After` and `resumesAt` (when its oldest
-  unpaid challenge lapses); other clients are not affected and nothing was charged. The address is the TCP peer, or the
-  last value of `CLIENT_ADDRESS_HEADER` when a trusted proxy sets it. It is held in memory only while a challenge is
-  unpaid, and never saved, logged or shown.
+  is given back when not charged). A chat unit is held while its invoice can be paid (600 s from when the invoice is
+  issued, even when a retry issues it late), an image unit until its job ends; a refused invoice gives its unit back at
+  once. A request whose invoice was issued is never refused after payment, even when its unit has lapsed. A unit counts
+  against the UTC day it was reserved on, and so does its use when paid, so each day's caps hold and reset at midnight.
+- **Unpaid challenges per client.** One client may hold at most `UNPAID_CHALLENGES_PER_CLIENT` unpaid challenges (chat
+  and images together). Past that, `429 TOO_MANY_UNPAID` with `Retry-After` and `resumesAt` (when its oldest unpaid
+  challenge lapses); other clients are not affected and nothing was charged. An image counts until its hold is paid,
+  not while it is generated. A client is the TCP peer, or the last value of `CLIENT_ADDRESS_HEADER` when a trusted proxy
+  sets it (if that header is missing, the peer, and one warning is logged); an IPv6 address counts by its /64, the
+  block one subscriber usually holds. It is held in memory only while a challenge is unpaid, never saved, logged or
+  shown.
 - **Operator view.** `GET /operator/spending?days=1..31` (default 7) with `Authorization: Bearer <OPERATOR_TOKEN>`
   shows paid and free uses per model per day and today's caps: for each, `used`, `reserved` (held by unpaid
   challenges) and `remaining` (`cap - used - reserved`). It answers `404` when `OPERATOR_TOKEN` is not set and
   `401 OPERATOR_TOKEN_INVALID` for a wrong or missing token. It shows no device data.
 - **Restart.** Counts are saved to `USAGE_FILE` in the background (a temp file, then a rename) and survive a restart:
   changes within one second go into one write, one write runs at a time, and a request never waits for the disk. On
-  `SIGTERM` or `SIGINT` the service writes what is not saved yet, then exits. A missing file starts empty. An unreadable or malformed file stops the start with `USAGE_FILE_CORRUPT`: move it away on
+  `SIGTERM` or `SIGINT` the service stops taking requests, gives running ones up to 5 s to finish, writes what is not
+  saved yet, then exits. A failing write is logged once, retried every second, and its recovery is logged. A missing file starts empty. An unreadable or malformed file stops the start with `USAGE_FILE_CORRUPT`: move it away on
   purpose rather than silently lifting every cap.
 
 What is not guaranteed:
@@ -221,10 +228,12 @@ What is not guaranteed:
 - Behind a proxy, `CLIENT_ADDRESS_HEADER` must name a header that proxy sets: without it every caller shares the
   proxy's address and one limit, and with a header no proxy sets a client can pick any address it likes.
 - Reservations are in memory: after a restart, invoices issued before it are still served and may take a day's count
-  slightly over a cap.
+  slightly over a cap. So may a use paid after its unit lapsed.
 - A crash (not a normal stop) can lose up to about one second of counts, the changes not yet written.
 - If the usage file cannot be written, a paid use is still served and counted in memory, and the write is retried every
-  second; free tries are refused with `503 SERVICE_BUSY` until a write succeeds again.
+  second; a free try that would be given answers `503 SERVICE_BUSY` until a write succeeds again (a device with none
+  left is still told so).
+- A free try is answered before it reaches the disk: a crash within that second gives it back.
 
 ## Images: `POST /v1/images`
 
