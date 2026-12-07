@@ -22,29 +22,30 @@ enforces free tries and daily budget caps.
 
 ## Contents
 
-| Module                          | What                                                                                   |
-| ------------------------------- | -------------------------------------------------------------------------------------- |
-| `src/main.ts`                   | Entry point: reads the configuration, starts the HTTP server                           |
-| `src/config.ts`                 | Reads and validates the environment; a bad value stops the start                       |
-| `src/logger.ts`                 | JSON log lines with every secret value redacted                                        |
-| `src/node-probe.ts`             | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                 |
-| `src/server.ts`                 | HTTP server: health, chat and image routes, a request id per response                  |
-| `src/l402-gate.ts`              | Issues the `402` challenge and serves a paid token once                                |
-| `src/invoice-node.ts`           | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel |
-| `src/image-jobs.ts`             | Image holds: watch, generate, settle on delivery, cancel otherwise                     |
-| `src/image-generator.ts`        | Image generator interface and the simulated generator                                  |
-| `src/quote.ts`                  | Price in US cents and output cap per model (placeholder table, simulated prices)       |
-| `src/quote-book.ts`             | Quotes each model from the cached rate: price, fee estimate, validity                  |
-| `src/rate-source.ts`            | Rate source interface, fallback chain with the last good reading, a fake for tests     |
-| `src/http-rate-source.ts`       | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading |
-| `src/usage-ledger.ts`           | Daily uses per model, free tries per device, reservations, caps (in memory)            |
-| `src/usage-store.ts`            | Saves and loads the usage counts as one JSON file, written atomically                  |
-| `src/operator-view.ts`          | The operator's report of uses per model per day                                        |
-| `src/used-tokens.ts`            | Tokens claimed or served, in memory                                                    |
-| `src/pending-challenges.ts`     | Challenges already issued per `Idempotency-Key`, in memory                             |
-| `src/smoke/l402-smoke.ts`       | Devnet test: one real payment unlocks exactly one request                              |
-| `src/smoke/image-hold-smoke.ts` | Devnet test: a delivered image is charged, a failed one is not                         |
-| `src/package-manifest.test.ts`  | Checks that dependencies are exact and stay server-side                                |
+| Module                          | What                                                                                    |
+| ------------------------------- | --------------------------------------------------------------------------------------- |
+| `src/main.ts`                   | Entry point: reads the configuration, starts the HTTP server                            |
+| `src/config.ts`                 | Reads and validates the environment; a bad value stops the start                        |
+| `src/logger.ts`                 | JSON log lines with every secret value redacted                                         |
+| `src/node-probe.ts`             | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                  |
+| `src/server.ts`                 | HTTP server: health, chat and image routes, a request id per response                   |
+| `src/l402-gate.ts`              | Issues the `402` challenge and serves a paid token once                                 |
+| `src/invoice-node.ts`           | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel  |
+| `src/image-jobs.ts`             | Image holds: watch, generate, settle on delivery, cancel otherwise                      |
+| `src/image-generator.ts`        | Image generator interface and the simulated generator                                   |
+| `src/quote.ts`                  | Price in US cents and output cap per model (placeholder table, simulated prices)        |
+| `src/quote-book.ts`             | Quotes each model from the cached rate: price, fee estimate, validity                   |
+| `src/rate-source.ts`            | Rate source interface, fallback chain with the last good reading, a fake for tests      |
+| `src/http-rate-source.ts`       | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading  |
+| `src/usage-ledger.ts`           | Daily uses per model, free tries per device, reservations, caps (in memory)             |
+| `src/usage-store.ts`            | Saves and loads the usage counts as one JSON file, written atomically                   |
+| `src/usage-writer.ts`           | Saves the counts in the background: changes within a second in one write, one at a time |
+| `src/operator-view.ts`          | The operator's report of uses per model per day                                         |
+| `src/used-tokens.ts`            | Tokens claimed or served, in memory                                                     |
+| `src/pending-challenges.ts`     | Challenges already issued per `Idempotency-Key`, in memory                              |
+| `src/smoke/l402-smoke.ts`       | Devnet test: one real payment unlocks exactly one request                               |
+| `src/smoke/image-hold-smoke.ts` | Devnet test: a delivered image is charged, a failed one is not                          |
+| `src/package-manifest.test.ts`  | Checks that dependencies are exact and stay server-side                                 |
 
 ## Configuration
 
@@ -205,8 +206,9 @@ Simulated: the caps are placeholders until real model prices are set, and the re
   shows paid and free uses per model per day and today's caps: for each, `used`, `reserved` (held by unpaid
   challenges) and `remaining` (`cap - used - reserved`). It answers `404` when `OPERATOR_TOKEN` is not set and
   `401 OPERATOR_TOKEN_INVALID` for a wrong or missing token. It shows no device data.
-- **Restart.** Counts are saved to `USAGE_FILE` after each change (a temp file, then a rename) and survive a restart. A
-  missing file starts empty. An unreadable or malformed file stops the start with `USAGE_FILE_CORRUPT`: move it away on
+- **Restart.** Counts are saved to `USAGE_FILE` in the background (a temp file, then a rename) and survive a restart:
+  changes within one second go into one write, one write runs at a time, and a request never waits for the disk. On
+  `SIGTERM` or `SIGINT` the service writes what is not saved yet, then exits. A missing file starts empty. An unreadable or malformed file stops the start with `USAGE_FILE_CORRUPT`: move it away on
   purpose rather than silently lifting every cap.
 
 What is not guaranteed:
@@ -220,8 +222,9 @@ What is not guaranteed:
   proxy's address and one limit, and with a header no proxy sets a client can pick any address it likes.
 - Reservations are in memory: after a restart, invoices issued before it are still served and may take a day's count
   slightly over a cap.
-- If the usage file cannot be written, a paid use is still served and counted in memory only; a free try is refused with
-  `503 SERVICE_BUSY`.
+- A crash (not a normal stop) can lose up to about one second of counts, the changes not yet written.
+- If the usage file cannot be written, a paid use is still served and counted in memory, and the write is retried every
+  second; free tries are refused with `503 SERVICE_BUSY` until a write succeeds again.
 
 ## Images: `POST /v1/images`
 

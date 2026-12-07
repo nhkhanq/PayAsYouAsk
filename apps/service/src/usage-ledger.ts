@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import type { UsageWriter } from "#src/usage-writer.ts";
 
 export type CapRefusalCode = "MODEL_CAP_REACHED" | "DAILY_CAP_REACHED";
 /** One client holds too many unpaid challenges; it is not a cap, so other clients are not affected. */
@@ -121,11 +122,10 @@ type Reservation = {
 export function createUsageLedger(options: {
   readonly limits: LedgerLimits;
   readonly state?: UsageState;
-  /** Throws when the state cannot be saved. */
-  readonly persist?: (state: UsageState) => void;
-  readonly onPersistError?: (error: unknown) => void;
+  /** Saves the counts in the background after each change; without it they live in memory only. */
+  readonly persistence?: Pick<UsageWriter, "request" | "isFailing">;
 }): UsageLedger {
-  const { limits, persist, onPersistError } = options;
+  const { limits, persistence } = options;
   const days = new Map<string, Map<string, Counts>>();
   for (const [day, models] of Object.entries(options.state?.days ?? {})) {
     days.set(day, new Map(Object.entries(models).map(([model, uses]) => [model, { ...uses }])));
@@ -220,17 +220,9 @@ export function createUsageLedger(options: {
     };
   }
 
+  // Never waits for the disk: the writer saves in the background and reports its own failures.
   function save(): void {
-    if (persist !== undefined) persist(exportState());
-  }
-
-  // A paid use is already served: a lost write is reported, never turned into a failure.
-  function saveAfterPaid(): void {
-    try {
-      save();
-    } catch (error) {
-      onPersistError?.(error);
-    }
+    persistence?.request();
   }
 
   function undoFreeTry(deviceHash: string, model: string, nowMs: number): void {
@@ -273,7 +265,8 @@ export function createUsageLedger(options: {
     commit(tokenIdHex, model, nowMs) {
       reservations.delete(tokenIdHex);
       counts(dayOf(nowMs), model).paid += 1;
-      saveAfterPaid();
+      // A paid use is counted even when the last write failed: it was already served.
+      save();
     },
 
     takeFreeTry(deviceHash, model, nowMs) {
@@ -282,6 +275,8 @@ export function createUsageLedger(options: {
       dropLapsed(nowMs);
       rollDevices(day);
       if (model !== limits.freeTryModel) return { refuse: "FREE_TRY_MODEL_ONLY", resumesAtMs };
+      // Fail closed: while the counts cannot be saved, a restart would forget the tries given.
+      if (persistence?.isFailing() === true) return { wait: "SERVICE_BUSY" };
       const used = devices.get(deviceHash) ?? 0;
       if (used >= limits.freeTriesPerDevicePerDay) {
         return { refuse: "FREE_TRIES_EXHAUSTED", resumesAtMs };
@@ -298,19 +293,13 @@ export function createUsageLedger(options: {
       if (refuse !== undefined) return { refuse, resumesAtMs };
       devices.set(deviceHash, used + 1);
       counts(day, model).free += 1;
-      try {
-        save();
-      } catch (error) {
-        onPersistError?.(error);
-        undoFreeTry(deviceHash, model, nowMs);
-        return { wait: "SERVICE_BUSY" };
-      }
+      save();
       return { ok: { remaining: limits.freeTriesPerDevicePerDay - used - 1 } };
     },
 
     refundFreeTry(deviceHash, model, nowMs) {
       undoFreeTry(deviceHash, model, nowMs);
-      saveAfterPaid();
+      save();
     },
 
     snapshot(nowMs, dayCount) {

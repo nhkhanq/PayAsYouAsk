@@ -103,18 +103,26 @@ describe("free tries", () => {
     expect(ledger.takeFreeTry("device-a", MODEL, NOON_MS)).toHaveProperty("ok");
   });
 
-  it("answers SERVICE_BUSY and counts nothing when the state cannot be saved", () => {
-    const failures: unknown[] = [];
+  it("answers SERVICE_BUSY and counts nothing while the counts cannot be saved", () => {
+    const persistence = { isBroken: true, requests: 0 };
     const ledger = createUsageLedger({
       limits: limits(),
-      persist: () => {
-        throw new Error("disk full");
+      persistence: {
+        request: () => {
+          persistence.requests += 1;
+        },
+        isFailing: () => persistence.isBroken,
       },
-      onPersistError: (error) => failures.push(error),
     });
     expect(ledger.takeFreeTry("device-a", MODEL, NOON_MS)).toEqual({ wait: "SERVICE_BUSY" });
     expect(ledger.snapshot(NOON_MS, 1).days[0]?.freeUses).toBe(0);
-    expect(failures).toHaveLength(1);
+    // A paid use was already served: it is counted and saved even while writes fail.
+    ledger.commit("paid", MODEL, NOON_MS);
+    expect(ledger.snapshot(NOON_MS, 1).days[0]?.paidUses).toBe(1);
+    expect(persistence.requests).toBe(1);
+    persistence.isBroken = false;
+    expect(ledger.takeFreeTry("device-a", MODEL, NOON_MS)).toHaveProperty("ok");
+    expect(persistence.requests).toBe(2);
   });
 
   it("separates the label from the id and the key in the hash", () => {

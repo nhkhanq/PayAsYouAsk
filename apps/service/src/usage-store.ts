@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ModelUses, UsageState } from "#src/usage-ledger.ts";
 
@@ -81,8 +82,11 @@ export function loadUsageState(path: string): UsageState {
   return state;
 }
 
-/** Writes a temp file then renames it, so a crash leaves the old file or the new one. */
-export function saveUsageState(path: string, state: UsageState): void {
+/**
+ * Writes a temp file then renames it, so a crash leaves the old file or the new one. Asynchronous,
+ * so a large file never blocks requests; the caller runs one write at a time (see usage-writer.ts).
+ */
+export async function saveUsageState(path: string, state: UsageState): Promise<void> {
   const newest = Object.keys(state.days).sort().at(-1);
   const kept = Object.entries(state.days).filter(([day]) => {
     if (newest === undefined) return true;
@@ -92,9 +96,9 @@ export function saveUsageState(path: string, state: UsageState): void {
   const body = JSON.stringify({ ...state, days: Object.fromEntries(kept) });
   const temp = `${path}.tmp`;
   try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(temp, body, "utf8");
-    renameSync(temp, path);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(temp, body, "utf8");
+    await rename(temp, path);
   } catch (error) {
     throw new UsageStoreError("USAGE_FILE_UNWRITABLE", "The usage file cannot be written", {
       cause: error,

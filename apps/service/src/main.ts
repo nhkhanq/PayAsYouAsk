@@ -21,9 +21,12 @@ import { createServiceServer, type ServeUse } from "#src/server.ts";
 import { createUsageLedger, type UsageState } from "#src/usage-ledger.ts";
 import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
+import { createUsageWriter } from "#src/usage-writer.ts";
 
 const NODE_PROBE_TIMEOUT_MS = 2000;
 const RATE_FETCH_TIMEOUT_MS = 5000;
+// Changes within this window are saved in one write; a crash can lose at most this much.
+const USAGE_SAVE_DELAY_MS = 1000;
 // Simulated: 0.1 US cent per CKB, used only when no rate source is configured.
 const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
@@ -71,16 +74,25 @@ function main(): void {
     secrets: config.secretValues,
     write: (line) => process.stdout.write(`${line}\n`),
   });
-  const ledger = createUsageLedger({
-    limits: config.usageLimits,
-    state: usageState,
-    persist: (state) => {
-      saveUsageState(config.usageFile, state);
-    },
-    onPersistError: (error) => {
+  const usageWriter = createUsageWriter({
+    read: () => ledger.exportState(),
+    write: (state) => saveUsageState(config.usageFile, state),
+    delayMs: USAGE_SAVE_DELAY_MS,
+    onError: (error) => {
       logger.error("usage file write failed", { error });
     },
   });
+  const ledger = createUsageLedger({
+    limits: config.usageLimits,
+    state: usageState,
+    persistence: usageWriter,
+  });
+  // On a normal stop, save the counts not yet written before exiting.
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.once(signal, () => {
+      void usageWriter.flush().finally(() => process.exit(0));
+    });
+  }
   // TODO(#14): probe through the Fiber RPC client's nodeInfo once it is merged.
   const probeNode = createNodeInfoProbe({
     url: config.fiberRpcUrl,
