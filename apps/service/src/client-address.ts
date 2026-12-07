@@ -12,7 +12,8 @@ const IPV6_PREFIX_GROUPS = 4;
  */
 export function clientKeyOf(address: string): string {
   let value = address.trim();
-  // "[2001:db8::1]:443" from some proxies, and a zone id as in "fe80::1%eth0".
+  // "[2001:db8::1]:443" from some proxies (port and all keyed by the /64), and a zone id as in
+  // "fe80::1%eth0".
   if (value.startsWith("[") && value.includes("]")) value = value.slice(1, value.indexOf("]"));
   const zone = value.indexOf("%");
   if (zone >= 0) value = value.slice(0, zone);
@@ -26,6 +27,29 @@ export function clientKeyOf(address: string): string {
     return `${expandIPv6(value).slice(0, IPV6_PREFIX_GROUPS).join(":")}::/64`;
   }
   return value.slice(0, MAX_KEY_CHARS);
+}
+
+export type HeaderClient = {
+  readonly key: string;
+  /** False when the value named no IP address (`for=unknown`, an obfuscated name, a host name). */
+  readonly isAddress: boolean;
+};
+
+/**
+ * The client key from the last element of a proxy's header. Takes the `for=` parameter of an
+ * RFC 7239 `Forwarded` element (quoted or not, `for=192.0.2.60:51000`, `for="[2001:db8::1]:4711"`),
+ * or the whole element for headers such as `X-Forwarded-For`; then keys it as `clientKeyOf` does.
+ */
+export function clientKeyFromHeader(element: string): HeaderClient {
+  let value = element.trim();
+  const forParam = value
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => /^for=/i.test(part));
+  if (forParam !== undefined) value = forParam.slice("for=".length).trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+  const key = clientKeyOf(value);
+  return { key, isAddress: isIPv4(key) || key.endsWith("::/64") };
 }
 
 /**
