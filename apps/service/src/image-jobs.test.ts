@@ -39,6 +39,8 @@ function fakeHoldNode() {
   const createFailures: FiberRpcError[] = [];
   const readFailures: FiberRpcError[] = [];
   let creations = 0;
+  // Shannons the node adds above the quote, to model an invoice the service must not hand out.
+  const overcharge = { shannons: 0n };
   const refuse = (message: string) => Promise.reject(new FiberRpcError("RPC_ERROR", message));
 
   const node: HoldInvoiceNode = {
@@ -51,7 +53,7 @@ function fakeHoldNode() {
       return Promise.resolve({
         invoiceAddress: `fibd1${hashHex.slice(0, 40)}`,
         paymentHashHex: `0x${hashHex}`,
-        amountShannons: 400_000_000n,
+        amountShannons: 400_000_000n + overcharge.shannons,
       });
     },
     readInvoiceStatus(paymentHash) {
@@ -97,6 +99,7 @@ function fakeHoldNode() {
     cancelFailures,
     createFailures,
     readFailures,
+    overcharge,
     creations: () => creations,
   };
 }
@@ -221,6 +224,31 @@ describe("createImageJobs", () => {
       expect(statusOf(jobs, hash)?.status).toBe("not_charged");
       const nowMs = Date.now();
       expect(ledger.reserve("test-image-model", "next", nowMs + 1000, nowMs)).toEqual({ ok: true });
+    });
+
+    it("gives the unit back when an invoice above the quote is refused for an idempotent request", async () => {
+      const ledger = ledgerOf(1);
+      const { fake, jobs } = setup(undefined, ledger);
+      const request = {
+        model: "test-image-model",
+        prompt: "p",
+        bodyHash: "b",
+        idempotencyKey: "k",
+      };
+      fake.overcharge.shannons = 1n;
+      expect(await jobs.challenge(request)).toEqual({ refuse: "INVOICE_ABOVE_QUOTE" });
+      fake.overcharge.shannons = 0n;
+      expect(await jobs.challenge({ ...request, idempotencyKey: "k2" })).toHaveProperty("ok");
+    });
+
+    it("holds an unpaid unit only until the hold limit", async () => {
+      const ledger = ledgerOf(1);
+      const { jobs, open } = setup(undefined, ledger);
+      await open();
+      const next = { model: "test-image-model", prompt: "q", bodyHash: "q" };
+      expect(await jobs.challenge(next)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+      await vi.advanceTimersByTimeAsync(HOLD_LIMIT_MS);
+      expect(await jobs.challenge(next)).toHaveProperty("ok");
     });
 
     it("commits one unit when the image is delivered", async () => {

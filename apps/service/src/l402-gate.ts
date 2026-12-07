@@ -152,6 +152,8 @@ export function createL402Gate(options: {
     try {
       const result = await issue(draft);
       if ("ok" in result) entry.draft = undefined;
+      // A refused invoice was never handed out: its unit must not hold the cap.
+      if ("refuse" in result) budget?.release(tokenIdHex(draft));
       return result;
     } catch (error) {
       pending.delete(key);
@@ -203,7 +205,9 @@ export function createL402Gate(options: {
       const reserved = budget?.reserve(
         quoted.ok.model,
         tokenIdHex(draft),
-        draft.expiresAtMs,
+        // Only while the invoice can be paid: an unpaid challenge cannot hold the cap for the token's lifetime.
+        // A use paid after the unit lapsed is still served and counted.
+        nowMs + Number(INVOICE_EXPIRY_SEC) * 1000,
         nowMs,
       );
       if (reserved !== undefined && "refuse" in reserved) return reserved;

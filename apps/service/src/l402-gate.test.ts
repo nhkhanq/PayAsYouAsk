@@ -451,7 +451,7 @@ describe("daily caps", () => {
           return Promise.resolve({
             invoiceAddress: "fibd1x",
             paymentHashHex: sha256Hex(input.preimage),
-            amountShannons: input.priceShannons,
+            amountShannons: base.rate.isInflated ? input.priceShannons + 1n : input.priceShannons,
           });
         },
         readInvoiceStatus: () => Promise.resolve("Paid" as const),
@@ -524,6 +524,39 @@ describe("daily caps", () => {
     expect(
       await gate.authorize({ authorization, model: MODEL }, () => Promise.resolve("again")),
     ).toMatchObject({ refuse: "TOKEN_REUSED" });
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(1);
+  });
+
+  it("gives the unit back when an invoice above the quote is refused for an idempotent request", async () => {
+    const { gate, ledger, clock, rate } = capped(1);
+    rate.isInflated = true;
+    expect(await gate.challenge({ ...request, idempotencyKey: "k1" })).toEqual({
+      refuse: "INVOICE_ABOVE_QUOTE",
+    });
+    expect(ledger.snapshot(clock.nowMs, 1).caps.models[MODEL]?.remaining).toBe(1);
+    rate.isInflated = false;
+    expect(await gate.challenge({ ...request, idempotencyKey: "k2" })).toHaveProperty("ok");
+  });
+
+  it("holds an unpaid unit only while its invoice can be paid", async () => {
+    const { gate, clock } = capped(1);
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+    clock.nowMs += Number(INVOICE_EXPIRY_SEC) * 1000 - 1;
+    expect(await gate.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+    clock.nowMs += 1;
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+  });
+
+  it("serves and counts a use paid after its unit lapsed", async () => {
+    const { gate, ledger, clock, preimageOf } = capped(1);
+    const issued = await gate.challenge(request);
+    if (!("ok" in issued)) throw new Error("expected a challenge");
+    clock.nowMs += Number(INVOICE_EXPIRY_SEC) * 1000;
+    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    const served = await gate.authorize({ authorization, model: MODEL }, () =>
+      Promise.resolve("ok"),
+    );
+    expect(served).toMatchObject({ ok: "ok" });
     expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(1);
   });
 

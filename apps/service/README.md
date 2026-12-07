@@ -69,6 +69,8 @@ the variable, never its value.
 | `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                              |
 | `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`         |
 | `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                  |
+| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                              |
+| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default `test-model`                                         |
 | `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                             |
 | `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                  |
 | `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                      |
@@ -184,7 +186,9 @@ Simulated: the caps are placeholders until real model prices are set, and the re
 - **Caps.** A new request over the cap of its model (`503 MODEL_CAP_REACHED`) or over the global cap
   (`503 DAILY_CAP_REACHED`) is refused before any invoice, with `Retry-After` and `resumesAt` (the next UTC midnight).
   A unit is reserved when the invoice is issued and counted when the use is served (an image: when it is delivered; it
-  is given back when not charged). A request whose invoice was issued is never refused after payment.
+  is given back when not charged). A chat unit is held while its invoice can be paid (600 s), an image unit until the
+  hold limit; a refused invoice gives its unit back at once. A request whose invoice was issued is never refused after
+  payment, even when its unit has lapsed.
 - **Operator view.** `GET /operator/spending?days=1..31` (default 7) with `Authorization: Bearer <OPERATOR_TOKEN>`
   shows paid and free uses per model per day and today's caps. It answers `404` when `OPERATOR_TOKEN` is not set and
   `401 OPERATOR_TOKEN_INVALID` for a wrong or missing token. It shows no device data.
@@ -196,8 +200,8 @@ What is not guaranteed:
 
 - A client that makes a new device id on every call gets fresh free tries. The free-try cap of the day, the model cap
   and the global cap bound the damage; they do not stop it.
-- Challenges that are never paid hold their cap unit until the token expires (up to 3,600 s), so a flood of them can
-  pause service early for the day. There is no limit per address yet.
+- Challenges that are never paid hold their cap unit until their invoice expires (600 s for chat, the hold limit for an
+  image), so a flood of them can still pause service for that long. There is no limit per address yet.
 - Reservations are in memory: after a restart, invoices issued before it are still served and may take a day's count
   slightly over a cap.
 - If the usage file cannot be written, a paid use is still served and counted in memory only; a free try is refused with

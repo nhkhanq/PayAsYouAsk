@@ -378,7 +378,10 @@ export function createImageJobs(options: {
 
   async function issuePending(entry: Pending): Promise<ChallengeResult> {
     try {
-      return await issue(entry.draft);
+      const result = await issue(entry.draft);
+      // A refused invoice was never handed out: its unit must not hold the cap.
+      if ("refuse" in result) budget?.release(tokenIdOf(entry.draft));
+      return result;
     } catch (error) {
       pending.delete(entry.idempotencyKey);
       budget?.release(tokenIdOf(entry.draft));
@@ -410,7 +413,8 @@ export function createImageJobs(options: {
       const reserved = budget?.reserve(
         quoted.ok.model,
         tokenIdOf(draft),
-        nowMs + holdLimitMs + TOKEN_LIFETIME_MS,
+        // A job is delivered or not charged by the hold limit, which commits or releases the unit.
+        nowMs + holdLimitMs,
         nowMs,
       );
       if (reserved !== undefined && "refuse" in reserved) return reserved;
