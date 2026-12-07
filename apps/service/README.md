@@ -33,7 +33,10 @@ enforces free tries and daily budget caps.
 | `src/invoice-node.ts`           | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel |
 | `src/image-jobs.ts`             | Image holds: watch, generate, settle on delivery, cancel otherwise                     |
 | `src/image-generator.ts`        | Image generator interface and the simulated generator                                  |
-| `src/quote.ts`                  | Price and output cap per model (placeholder table, simulated prices)                   |
+| `src/quote.ts`                  | Price in US cents and output cap per model (placeholder table, simulated prices)       |
+| `src/quote-book.ts`             | Quotes each model from the cached rate: price, fee estimate, validity                  |
+| `src/rate-source.ts`            | Rate source interface, fallback chain with the last good reading, a fake for tests     |
+| `src/http-rate-source.ts`       | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading |
 | `src/used-tokens.ts`            | Tokens claimed or served, in memory                                                    |
 | `src/pending-challenges.ts`     | Challenges already issued per `Idempotency-Key`, in memory                             |
 | `src/smoke/l402-smoke.ts`       | Devnet test: one real payment unlocks exactly one request                              |
@@ -45,16 +48,23 @@ enforces free tries and daily budget caps.
 Read from the environment only, once at start. A missing or malformed value stops the process with a message that names
 the variable, never its value.
 
-| Variable                  | Required | What                                                                         |
-| ------------------------- | -------- | ---------------------------------------------------------------------------- |
-| `FIBER_RPC_URL`           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                    |
-| `FIBER_CURRENCY`          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`             |
-| `L402_ROOT_KEY`           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                 |
-| `FIBER_RPC_TOKEN`         | No       | Bearer token for the node RPC, needed only when it is not on localhost       |
-| `PROVIDER_<NAME>_API_KEY` | No       | API key of one model provider; any number of them                            |
-| `SERVICE_HOST`            | No       | Address to listen on, default `127.0.0.1`                                    |
-| `SERVICE_PORT`            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                |
-| `IMAGE_HOLD_LIMIT_SEC`    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600` |
+| Variable                                                  | Required | What                                                                                            |
+| --------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                       |
+| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                |
+| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                    |
+| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                          |
+| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them                                               |
+| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                       |
+| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                   |
+| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                    |
+| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD` |
+| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                      |
+| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                           |
+| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                 |
+| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`        |
+| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                              |
+| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`         |
 
 `FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
 host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
@@ -72,7 +82,7 @@ can't confirm yet).
 Body: JSON `{"model": string, "prompt": string}`, at most 16 KiB.
 
 1. Without `Authorization`, the answer is `402` with `WWW-Authenticate: L402 token="<token>", invoice="<invoice>"` and
-   `{"error":"PAYMENT_REQUIRED","priceShannons":"<amount>"}`. The invoice is for exactly the quoted price, created with
+   `{"error":"PAYMENT_REQUIRED","priceShannons","feeShannons","totalShannons","validUntilMs"}` (amounts as strings). The invoice is for exactly the quoted price, created with
    SHA-256 so that its preimage proves payment; the invoice expires after 600 s, the token after 3,600 s. Send an
    `Idempotency-Key` header (1 to 128 of `A-Z a-z 0-9 _ -`): the same key and body get the same challenge until the
    token expires, never a second invoice.
@@ -81,7 +91,35 @@ Body: JSON `{"model": string, "prompt": string}`, at most 16 KiB.
    the invoice `Paid`, then serves the request once.
 
 The reply is simulated (`{"model", "reply", "simulated": true}`) until the model providers are connected. Prices are a
-placeholder: `test-model` at 1 CKB (100,000,000 shannons), output capped at 1,024 tokens.
+placeholder: `test-model` at 1 US cent, output capped at 1,024 tokens; it is converted to CKB at the current rate.
+
+## Quotes: `GET /v1/quotes`
+
+Returns `{"simulated": true, "quotes": [...]}`, one entry per model, or one entry with `?model=<name>`. Each entry has
+`model`, `priceUsdCents`, `priceShannons` (what the invoice asks), `feeShannons`, `totalShannons`, `rate` (micro US
+cents per CKB), all as strings, and `quotedAtMs` and `validUntilMs`. `feeShannons` is an estimate of the reseller's
+routing fee from `RESELLER_FEE_PPM`, paid on top of the invoice by the payer's node; the service never receives it.
+
+An unknown model is `404 MODEL_UNKNOWN`. A rate older than `RATE_STALE_AFTER_SEC` (or none yet) is `503 RATE_STALE` (or
+`RATE_MISSING`) with `Retry-After`: the service refuses to quote on it. The invoice of a challenge asks exactly the quote
+issued in the same call, and is refused if the node reports a larger amount.
+
+`validUntilMs` is only the window in which a quote can be issued against. The service does not enforce
+`QUOTE_EXPIRED` once an invoice exists: a chat invoice stays payable at the quoted price for 600 s and an image hold invoice for 120 s, so the
+price a user was shown cannot go up after the invoice is issued.
+
+A reading's timestamp is the time it was fetched, not a time the source reports, so a source that serves an old value
+looks fresh. The source must be one whose answer is current. A source answer larger than 64 KiB, or one that redirects,
+gives no reading.
+
+A retry with the same `Idempotency-Key` after "we can't confirm the invoice yet" (`INVOICE_UNCONFIRMED`) gets the same
+invoice, the same amount and the quote it was first issued from, even if the rate has gone stale in between: the
+answer then carries that quote's original `validUntilMs`, which may already be past, and no new quote is made. Only a
+new request on a stale rate is refused with `RATE_STALE`, and it creates no invoice.
+
+The rate is read from `RATE_SOURCE_URL`, then `RATE_FALLBACK_SOURCE_URL`; the last good reading is kept until it is
+stale. With no source configured the service uses a simulated fixed rate of 0.1 US cent per CKB and says so in its log.
+No live price source has been called from this repository's tests.
 
 | Status | `error`                   | Meaning                                                              |
 | ------ | ------------------------- | -------------------------------------------------------------------- |
@@ -100,6 +138,9 @@ placeholder: `test-model` at 1 CKB (100,000,000 shannons), output capped at 1,02
 | 503    | `PAYMENT_UNCONFIRMED`     | We can't confirm the payment yet: retry the same token               |
 | 503    | `INVOICE_UNCONFIRMED`     | We can't confirm the invoice was created yet: retry the same request |
 | 503    | `SERVICE_BUSY`            | Too many pending challenges: retry later                             |
+| 503    | `RATE_STALE`              | The rate is too old to quote: retry shortly; no invoice was created  |
+| 503    | `RATE_MISSING`            | No rate has been read yet: retry shortly; no invoice was created     |
+| 502    | `INVOICE_ABOVE_QUOTE`     | The node's invoice asks more than the quote; it was not handed out   |
 
 A `503` carries `Retry-After` and is never a failure: retry the same token or the same `Idempotency-Key`, never ask for
 a new invoice. A refusal never comes with a new invoice.

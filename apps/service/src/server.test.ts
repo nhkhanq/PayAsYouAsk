@@ -9,6 +9,7 @@ import type { HoldInvoiceNode, InvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate, type L402Gate } from "#src/l402-gate.ts";
 import { createLogger, type Logger } from "#src/logger.ts";
 import { createNodeInfoProbe, type NodeProbe } from "#src/node-probe.ts";
+import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_IMAGE_QUOTE_TABLE, PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
 import { createServiceServer, type ServeUse } from "#src/server.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
@@ -58,14 +59,14 @@ function fakeInvoiceNode() {
   const statuses = new Map<string, CkbInvoiceStatus>();
   const statusErrors: Error[] = [];
   const node: InvoiceNode = {
-    createInvoice({ preimage }) {
+    createInvoice({ preimage, priceShannons }) {
       const paymentHashHex = `0x${createHash("sha256").update(preimage).digest("hex")}`;
       preimages.set(paymentHashHex, preimage);
       statuses.set(paymentHashHex, "Open");
       return Promise.resolve({
         invoiceAddress: `fibd1${paymentHashHex.slice(2, 40)}`,
         paymentHashHex,
-        amountShannons: undefined,
+        amountShannons: priceShannons,
       });
     },
     readInvoiceStatus(paymentHash) {
@@ -85,7 +86,16 @@ function testGate(node: InvoiceNode): L402Gate {
     l402RootKey: new Uint8Array(32).fill(0xcd),
     node,
     usedTokens: createMemoryUsedTokenStore(),
-    quotes: PLACEHOLDER_QUOTE_TABLE,
+    // 1 US cent per CKB, observed now.
+    quotes: createQuoteBook({
+      prices: PLACEHOLDER_QUOTE_TABLE,
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() }),
+      feeRatePpm: 100_000n,
+      now: () => Date.now(),
+      maxRateAgeMs: 120_000,
+      validitySec: 60,
+      isSimulated: true,
+    }),
     now: () => Date.now(),
     randomBytes: (size) => crypto.getRandomValues(new Uint8Array(size)),
   });
@@ -272,6 +282,9 @@ describe("POST /v1/chat", () => {
     expect(await response.json()).toEqual({
       error: "PAYMENT_REQUIRED",
       priceShannons: "100000000",
+      feeShannons: "10000000",
+      totalShannons: "110000000",
+      validUntilMs: expect.any(Number) as number,
     });
     expect(chat.preimages.size).toBe(1);
   });
@@ -385,7 +398,7 @@ function fakeHoldNode() {
       return Promise.resolve({
         invoiceAddress: `fibd1${hashHex.slice(0, 40)}`,
         paymentHashHex: `0x${hashHex}`,
-        amountShannons: 200_000_000n,
+        amountShannons: 400_000_000n,
       });
     },
     readInvoiceStatus(paymentHash) {
@@ -424,7 +437,16 @@ async function startImages() {
     generator: () =>
       Promise.resolve({ ok: { bytes: SIMULATED_PNG, mimeType: "image/png" }, simulated: true }),
     l402RootKey: new Uint8Array(32).fill(0xcd),
-    quotes: PLACEHOLDER_IMAGE_QUOTE_TABLE,
+    // 1 US cent per CKB, observed now.
+    quotes: createQuoteBook({
+      prices: PLACEHOLDER_IMAGE_QUOTE_TABLE,
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() }),
+      feeRatePpm: 100_000n,
+      now: () => Date.now(),
+      maxRateAgeMs: 120_000,
+      validitySec: 60,
+      isSimulated: true,
+    }),
     holdLimitMs: 600_000,
     pollIntervalMs: 5,
     now: () => Date.now(),
@@ -495,7 +517,10 @@ describe("image routes", () => {
     expect(response.status).toBe(402);
     expect(body).toEqual({
       error: "PAYMENT_REQUIRED",
-      priceShannons: "200000000",
+      priceShannons: "400000000",
+      feeShannons: "40000000",
+      totalShannons: "440000000",
+      validUntilMs: expect.any(Number) as number,
       paymentHash: hash,
     });
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
@@ -595,5 +620,113 @@ describe("image routes", () => {
     const refused = await images.chat(`L402 ${token}:${preimage}`);
     expect(refused.status).toBe(401);
     expect(await refused.json()).toEqual({ error: "TOKEN_MODEL_MISMATCH" });
+  });
+});
+
+describe("GET /v1/quotes", () => {
+  const prices = new Map([...PLACEHOLDER_QUOTE_TABLE, ...PLACEHOLDER_IMAGE_QUOTE_TABLE]);
+  const NOW_MS = 1_800_000_000_000;
+
+  // Assumption of the fake: the clock only moves when a test moves it, and the rate is a plain value.
+  async function startQuotes() {
+    const state = { rate: 1_000_000n, ageMs: 0 };
+    const quotes = createQuoteBook({
+      prices,
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: state.rate, observedAtMs: NOW_MS - state.ageMs }),
+      feeRatePpm: 100_000n,
+      now: () => NOW_MS,
+      maxRateAgeMs: 120_000,
+      validitySec: 60,
+      isSimulated: true,
+    });
+    const fake = fakeInvoiceNode();
+    const service = await listen(
+      createServiceServer({
+        logger: captureLogger().logger,
+        probeNode: () => Promise.resolve("reachable"),
+        gate: createL402Gate({
+          l402RootKey: new Uint8Array(32).fill(0xcd),
+          node: fake.node,
+          usedTokens: createMemoryUsedTokenStore(),
+          quotes,
+          now: () => NOW_MS,
+          randomBytes: (size) => crypto.getRandomValues(new Uint8Array(size)),
+        }),
+        serveUse: echoUse,
+        quotes,
+      }),
+    );
+    return { state, service };
+  }
+
+  it("lists each model with its price in US cents and CKB, the fee and the validity, as strings", async () => {
+    const { service } = await startQuotes();
+    const response = await fetch(`${service}/v1/quotes`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      simulated: true,
+      quotes: [
+        {
+          model: "test-model",
+          priceUsdCents: "1",
+          priceShannons: "100000000",
+          feeShannons: "10000000",
+          totalShannons: "110000000",
+          rate: "1000000",
+          quotedAtMs: NOW_MS,
+          validUntilMs: NOW_MS + 60_000,
+        },
+        {
+          model: "test-image-model",
+          priceUsdCents: "4",
+          priceShannons: "400000000",
+          feeShannons: "40000000",
+          totalShannons: "440000000",
+          rate: "1000000",
+          quotedAtMs: NOW_MS,
+          validUntilMs: NOW_MS + 60_000,
+        },
+      ],
+    });
+  });
+
+  it("changes the quote when the rate changes", async () => {
+    const { service, state } = await startQuotes();
+    state.rate = 2_000_000n;
+    const body = (await (await fetch(`${service}/v1/quotes?model=test-model`)).json()) as {
+      quotes: { priceShannons: string; rate: string }[];
+    };
+    expect(body.quotes).toHaveLength(1);
+    expect(body.quotes[0]).toMatchObject({ priceShannons: "50000000", rate: "2000000" });
+  });
+
+  it("answers 404 MODEL_UNKNOWN for a model that is not priced", async () => {
+    const { service } = await startQuotes();
+    for (const model of ["no-such-model", "toString"]) {
+      const response = await fetch(`${service}/v1/quotes?model=${model}`);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "MODEL_UNKNOWN" });
+    }
+  });
+
+  it("answers 503 RATE_STALE with retry-after when the rate is too old", async () => {
+    const { service, state } = await startQuotes();
+    state.ageMs = 120_000;
+    for (const path of ["/v1/quotes", "/v1/quotes?model=test-model"]) {
+      const response = await fetch(`${service}${path}`);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("2");
+      expect(await response.json()).toEqual({ error: "RATE_STALE" });
+    }
+  });
+
+  it("answers a challenge on a stale rate with 503 RATE_STALE and no invoice", async () => {
+    const { service, state } = await startQuotes();
+    state.ageMs = 120_000;
+    const response = await fetch(`${service}/v1/chat`, { method: "POST", body: CHAT_BODY });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("2");
+    expect(response.headers.get("www-authenticate")).toBeNull();
+    expect(await response.json()).toEqual({ error: "RATE_STALE" });
   });
 });

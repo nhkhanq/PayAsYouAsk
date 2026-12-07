@@ -8,8 +8,22 @@ export type ServiceConfig = {
   readonly fiberCurrency: FiberCurrency;
   readonly l402RootKey: Uint8Array;
   readonly imageHoldLimitMs: number;
+  /** A rate this old or older is refused with RATE_STALE. */
+  readonly rateStaleAfterMs: number;
+  readonly rateRefreshMs: number;
+  readonly quoteValiditySec: number;
+  /** The reseller's routing fee in parts per million, shown on a quote as an estimate. */
+  readonly resellerFeePpm: bigint;
+  /** In order: the primary source, then the fallback. Empty means a simulated rate. */
+  readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
   readonly secretValues: readonly string[];
+};
+
+export type RateSourceConfig = {
+  readonly url: string;
+  /** Path to the USD price of one CKB in the JSON answer, as `ckb.usd`. */
+  readonly fieldPath: readonly string[];
 };
 
 export type ServiceConfigErrorCode = "CONFIG_MISSING" | "CONFIG_INVALID";
@@ -33,6 +47,17 @@ const DEFAULT_PORT = 8080;
 const DEFAULT_IMAGE_HOLD_LIMIT_SEC = 600;
 // Above the 120 s image invoice expiry, so a payment arriving late still has time to generate.
 const IMAGE_HOLD_LIMIT_SEC_RANGE = { min: 180, max: 3600 };
+const DEFAULT_RATE_STALE_AFTER_SEC = 120;
+const RATE_STALE_AFTER_SEC_RANGE = { min: 10, max: 86_400 };
+const DEFAULT_RATE_REFRESH_SEC = 30;
+const RATE_REFRESH_SEC_RANGE = { min: 5, max: 3600 };
+const DEFAULT_QUOTE_VALID_SEC = 60;
+const QUOTE_VALID_SEC_RANGE = { min: 5, max: 3600 };
+const DEFAULT_RESELLER_FEE_PPM = 100_000;
+const RATE_SOURCE_VARIABLES = [
+  { url: "RATE_SOURCE_URL", field: "RATE_SOURCE_FIELD" },
+  { url: "RATE_FALLBACK_SOURCE_URL", field: "RATE_FALLBACK_SOURCE_FIELD" },
+] as const;
 const FIBER_CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
 const PROVIDER_API_KEY_PATTERN = /^PROVIDER_([A-Z0-9_]+)_API_KEY$/;
 
@@ -110,6 +135,53 @@ function readImageHoldLimitMs(env: Env): number {
   return seconds * 1000;
 }
 
+function readWholeSeconds(
+  env: Env,
+  variable: string,
+  defaultSec: number,
+  range: { readonly min: number; readonly max: number },
+): number {
+  const value = optional(env, variable);
+  if (value === undefined) return defaultSec;
+  const seconds = /^\d{1,5}$/.test(value) ? Number(value) : 0;
+  if (seconds < range.min || seconds > range.max) {
+    throw invalid(variable, `an integer from ${String(range.min)} to ${String(range.max)}`);
+  }
+  return seconds;
+}
+
+function readResellerFeePpm(env: Env): bigint {
+  const value = optional(env, "RESELLER_FEE_PPM");
+  if (value === undefined) return BigInt(DEFAULT_RESELLER_FEE_PPM);
+  const ppm = /^\d{1,7}$/.test(value) ? Number(value) : -1;
+  if (ppm < 0 || ppm > 1_000_000) throw invalid("RESELLER_FEE_PPM", "an integer from 0 to 1000000");
+  return BigInt(ppm);
+}
+
+function readRateSources(env: Env): RateSourceConfig[] {
+  const sources: RateSourceConfig[] = [];
+  if (
+    optional(env, RATE_SOURCE_VARIABLES[0].url) === undefined &&
+    optional(env, RATE_SOURCE_VARIABLES[1].url) !== undefined
+  ) {
+    throw invalid("RATE_FALLBACK_SOURCE_URL", "set together with RATE_SOURCE_URL");
+  }
+  for (const { url: urlVariable, field: fieldVariable } of RATE_SOURCE_VARIABLES) {
+    const value = optional(env, urlVariable);
+    if (value === undefined) continue;
+    const url = URL.parse(value);
+    if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) {
+      throw invalid(urlVariable, "an http or https URL");
+    }
+    const field = optional(env, fieldVariable);
+    if (field === undefined || !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(field)) {
+      throw invalid(fieldVariable, "a dotted path such as ckb.usd, set with the URL");
+    }
+    sources.push({ url: value, fieldPath: field.split(".") });
+  }
+  return sources;
+}
+
 function readProviderApiKeys(env: Env): Record<string, string> {
   const providerApiKeys: Record<string, string> = {};
   for (const variable of Object.keys(env)) {
@@ -130,8 +202,37 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const providerApiKeys = readProviderApiKeys(env);
   const port = readPort(env);
   const imageHoldLimitMs = readImageHoldLimitMs(env);
+  const rateStaleAfterSec = readWholeSeconds(
+    env,
+    "RATE_STALE_AFTER_SEC",
+    DEFAULT_RATE_STALE_AFTER_SEC,
+    RATE_STALE_AFTER_SEC_RANGE,
+  );
+  const rateRefreshSec = readWholeSeconds(
+    env,
+    "RATE_REFRESH_SEC",
+    DEFAULT_RATE_REFRESH_SEC,
+    RATE_REFRESH_SEC_RANGE,
+  );
+  const quoteValiditySec = readWholeSeconds(
+    env,
+    "QUOTE_VALID_SEC",
+    DEFAULT_QUOTE_VALID_SEC,
+    QUOTE_VALID_SEC_RANGE,
+  );
+  // A refresh no more often than the staleness limit would let every rate go stale before the next read.
+  if (rateRefreshSec >= rateStaleAfterSec) {
+    throw invalid("RATE_REFRESH_SEC", "smaller than RATE_STALE_AFTER_SEC");
+  }
+  const resellerFeePpm = readResellerFeePpm(env);
+  const rateSources = readRateSources(env);
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
-  const secretValues = [rootKey.hex, ...Object.values(providerApiKeys)];
+  // A rate URL may carry an API key, so it is redacted like a secret.
+  const secretValues = [
+    rootKey.hex,
+    ...Object.values(providerApiKeys),
+    ...rateSources.map((source) => source.url),
+  ];
   if (fiberRpcToken !== undefined) secretValues.push(fiberRpcToken);
   return {
     host,
@@ -141,6 +242,11 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     fiberCurrency,
     l402RootKey: rootKey.bytes,
     imageHoldLimitMs,
+    rateStaleAfterMs: rateStaleAfterSec * 1000,
+    rateRefreshMs: rateRefreshSec * 1000,
+    quoteValiditySec,
+    resellerFeePpm,
+    rateSources,
     providerApiKeys,
     secretValues,
   };

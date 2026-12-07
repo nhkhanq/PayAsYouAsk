@@ -9,6 +9,7 @@ import {
   type ImageJobStatusView,
 } from "#src/image-jobs.ts";
 import type { HoldInvoiceNode } from "#src/invoice-node.ts";
+import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_IMAGE_QUOTE_TABLE } from "#src/quote.ts";
 
 const HOLD_LIMIT_MS = 600_000;
@@ -49,7 +50,7 @@ function fakeHoldNode() {
       return Promise.resolve({
         invoiceAddress: `fibd1${hashHex.slice(0, 40)}`,
         paymentHashHex: `0x${hashHex}`,
-        amountShannons: 200_000_000n,
+        amountShannons: 400_000_000n,
       });
     },
     readInvoiceStatus(paymentHash) {
@@ -103,6 +104,7 @@ type Setup = {
   readonly fake: ReturnType<typeof fakeHoldNode>;
   readonly jobs: ImageJobs;
   readonly errors: unknown[];
+  readonly rate: { ageMs: number };
   readonly generations: AbortSignal[];
   readonly open: (prompt?: string) => Promise<string>;
   readonly tokenOf: (hashHex: string) => string;
@@ -114,6 +116,7 @@ const running: ImageJobs[] = [];
 function setup(generate: ImageGenerator = () => Promise.resolve({ ok: PNG })): Setup {
   const fake = fakeHoldNode();
   const errors: unknown[] = [];
+  const rate = { ageMs: 0 };
   const generations: AbortSignal[] = [];
   const jobs = createImageJobs({
     node: fake.node,
@@ -122,7 +125,19 @@ function setup(generate: ImageGenerator = () => Promise.resolve({ ok: PNG })): S
       return generate(request, signal);
     },
     l402RootKey: ROOT_KEY,
-    quotes: PLACEHOLDER_IMAGE_QUOTE_TABLE,
+    // 1 US cent per CKB, observed now.
+    quotes: createQuoteBook({
+      prices: PLACEHOLDER_IMAGE_QUOTE_TABLE,
+      rate: () => ({
+        ckbRateMicroUsdCentsPerCkb: 1_000_000n,
+        observedAtMs: Date.now() - rate.ageMs,
+      }),
+      feeRatePpm: 100_000n,
+      now: () => Date.now(),
+      maxRateAgeMs: 120_000,
+      validitySec: 60,
+      isSimulated: true,
+    }),
     holdLimitMs: HOLD_LIMIT_MS,
     pollIntervalMs: POLL_INTERVAL_MS,
     now: () => Date.now(),
@@ -142,7 +157,7 @@ function setup(generate: ImageGenerator = () => Promise.resolve({ ok: PNG })): S
   const pay = (hashHex: string): void => {
     fake.statuses.set(hashHex, "Received");
   };
-  return { fake, jobs, errors, generations, open, tokenOf, pay };
+  return { fake, jobs, errors, rate, generations, open, tokenOf, pay };
 }
 
 const statusOf = (jobs: ImageJobs, hashHex: string): ImageJobStatusView | undefined =>
@@ -328,6 +343,26 @@ describe("createImageJobs", () => {
     expect(await jobs.challenge({ ...request, bodyHash: "other" })).toEqual({
       refuse: "IDEMPOTENCY_KEY_REUSED",
     });
+  });
+
+  it("retries a lost invoice reply with the same invoice and quote after the rate went stale", async () => {
+    const { fake, jobs, rate } = setup();
+    const request = { model: "test-image-model", prompt: "p", bodyHash: "b", idempotencyKey: "k" };
+    fake.createFailures.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));
+    expect(await jobs.challenge(request)).toEqual({ wait: "INVOICE_UNCONFIRMED" });
+    rate.ageMs = 120_000;
+    const retried = await jobs.challenge(request);
+    expect(retried).toMatchObject({
+      ok: { priceShannons: 400_000_000n, feeShannons: 40_000_000n, totalShannons: 440_000_000n },
+    });
+    expect(fake.creations()).toBe(1);
+    // The same key again is the same challenge, with the validity of the quote it was issued from.
+    expect(await jobs.challenge(request)).toEqual(retried);
+    // A fresh request on the stale rate is still refused.
+    expect(await jobs.challenge({ ...request, idempotencyKey: "other" })).toEqual({
+      refuse: "RATE_STALE",
+    });
+    expect(fake.creations()).toBe(1);
   });
 
   it("refuses an unknown model with MODEL_UNKNOWN and creates no invoice", async () => {

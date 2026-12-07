@@ -2,6 +2,7 @@
 // or the hold limit. Jobs and their preimages live in memory only.
 import { createHash } from "node:crypto";
 import {
+  checkInvoiceWithinQuote,
   mintL402Token,
   verifyL402Authorization,
   L402_TOKEN_ID_BYTES,
@@ -23,7 +24,8 @@ import {
 import type { HoldInvoiceNode } from "#src/invoice-node.ts";
 import { TOKEN_LIFETIME_MS, type ChallengeResult } from "#src/l402-gate.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
-import { quoteRequest, type Quote, type QuoteTable } from "#src/quote.ts";
+import type { QuoteBook } from "#src/quote-book.ts";
+import type { Quote } from "#src/quote.ts";
 
 export const IMAGE_INVOICE_EXPIRY_SEC = 120n;
 // 160 min, the smallest fnn 0.10.1 accepts, so a forgotten hold is released as soon as possible.
@@ -109,7 +111,7 @@ export function createImageJobs(options: {
   readonly node: HoldInvoiceNode;
   readonly generator: ImageGenerator;
   readonly l402RootKey: Uint8Array;
-  readonly quotes: QuoteTable;
+  readonly quotes: QuoteBook;
   readonly holdLimitMs: number;
   readonly now: () => number;
   readonly randomBytes: (size: number) => Uint8Array;
@@ -285,6 +287,12 @@ export function createImageJobs(options: {
       if (isOutcomeUnknown(error)) return INVOICE_UNCONFIRMED;
       throw error;
     }
+    // The node's own report: an invoice above the quote is never handed to the user.
+    if (
+      "refuse" in checkInvoiceWithinQuote({ invoiceAmountShannons: invoice.amountShannons, quote })
+    ) {
+      return { refuse: "INVOICE_ABOVE_QUOTE" };
+    }
     const raced = challenges.get(key);
     if (raced !== undefined) return raced;
     const deadlineAtMs = now() + holdLimitMs;
@@ -325,6 +333,9 @@ export function createImageJobs(options: {
         invoiceAddress: invoice.invoiceAddress,
         paymentHashHex: `0x${key}`,
         priceShannons: quote.priceShannons,
+        feeShannons: quote.feeShannons,
+        totalShannons: quote.totalShannons,
+        validUntilMs: quote.validUntilMs,
       },
     };
     challenges.set(key, result);
@@ -351,10 +362,18 @@ export function createImageJobs(options: {
 
   return {
     async challenge({ model, prompt, bodyHash, idempotencyKey }) {
-      const quoted = quoteRequest(quotes, model);
-      if ("refuse" in quoted) return quoted;
       const nowMs = now();
       prune(nowMs);
+      // A retry keeps the invoice and quote it was first issued with, even if the rate has gone stale.
+      const known =
+        idempotencyKey === undefined ? undefined : pending.get(idempotencyKey, nowMs)?.value;
+      if (known !== undefined) {
+        return known.bodyHash === bodyHash
+          ? retryPending(known)
+          : { refuse: "IDEMPOTENCY_KEY_REUSED" };
+      }
+      const quoted = quotes.quote(model);
+      if ("refuse" in quoted) return quoted;
       const draft: Draft = {
         quote: quoted.ok,
         request: { model, prompt },
@@ -362,12 +381,6 @@ export function createImageJobs(options: {
         tokenId: randomBytes(L402_TOKEN_ID_BYTES),
       };
       if (idempotencyKey === undefined) return issue(draft);
-      const known = pending.get(idempotencyKey, nowMs)?.value;
-      if (known !== undefined) {
-        return known.bodyHash === bodyHash
-          ? retryPending(known)
-          : { refuse: "IDEMPOTENCY_KEY_REUSED" };
-      }
       const entry: Pending = {
         idempotencyKey,
         bodyHash,
