@@ -206,6 +206,7 @@ describe("createImageJobs", () => {
           defaultModelDailyCap: cap,
           globalDailyCap: 100,
           maxDevicesPerDay: 10,
+          unpaidChallengesPerClient: 100,
         },
       });
     const usedOf = (ledger: UsageLedger): number | undefined =>

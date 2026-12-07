@@ -15,6 +15,7 @@ const limits: LedgerLimits = {
   defaultModelDailyCap: 100,
   globalDailyCap: 100,
   maxDevicesPerDay: 100,
+  unpaidChallengesPerClient: 100,
 };
 
 const tempFile = (): string => join(mkdtempSync(join(tmpdir(), "usage-")), "data", "usage.json");

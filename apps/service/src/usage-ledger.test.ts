@@ -20,6 +20,7 @@ const limits = (override: Partial<LedgerLimits> = {}): LedgerLimits => ({
   defaultModelDailyCap: 100,
   globalDailyCap: 100,
   maxDevicesPerDay: 100,
+  unpaidChallengesPerClient: 100,
   ...override,
 });
 
@@ -180,6 +181,42 @@ describe("reservations", () => {
     expect(ledger.reserve(MODEL, "c", NOON_MS + 5000, NOON_MS + 1001)).toEqual({ ok: true });
   });
 
+  it("limits the unpaid units one client holds, before any cap, and resumes at its first lapse", () => {
+    const ledger = ledgerOf({ unpaidChallengesPerClient: 2 });
+    expect(ledger.reserve(MODEL, "a", NOON_MS + 3000, NOON_MS, "198.51.100.1")).toEqual({
+      ok: true,
+    });
+    expect(ledger.reserve(MODEL, "b", NOON_MS + 2000, NOON_MS, "198.51.100.1")).toEqual({
+      ok: true,
+    });
+    expect(ledger.reserve(MODEL, "c", NOON_MS + 4000, NOON_MS, "198.51.100.1")).toEqual({
+      refuse: "TOO_MANY_UNPAID",
+      resumesAtMs: NOON_MS + 2000,
+    });
+    // Another client, and a call without an address, are not affected.
+    expect(ledger.reserve(MODEL, "d", NOON_MS + 4000, NOON_MS, "198.51.100.2")).toEqual({
+      ok: true,
+    });
+    expect(ledger.reserve(MODEL, "e", NOON_MS + 4000, NOON_MS)).toEqual({ ok: true });
+    // A paid unit no longer counts against the client.
+    ledger.commit("a", MODEL, NOON_MS);
+    expect(ledger.reserve(MODEL, "f", NOON_MS + 4000, NOON_MS, "198.51.100.1")).toEqual({
+      ok: true,
+    });
+  });
+
+  it("does not count a reservation made before UTC midnight against the new day", () => {
+    const ledger = ledgerOf({ globalDailyCap: 1 });
+    const beforeMidnight = DAY_START_MS + 86_400_000 - 60_000;
+    const afterMidnight = DAY_START_MS + 86_400_000;
+    expect(ledger.reserve(MODEL, "late", afterMidnight + 600_000, beforeMidnight)).toEqual({
+      ok: true,
+    });
+    expect(ledger.reserve(MODEL, "next", afterMidnight + 600_000, afterMidnight)).toEqual({
+      ok: true,
+    });
+  });
+
   it("counts a commit even past the cap, and for an unknown reservation", () => {
     const ledger = ledgerOf({ defaultModelDailyCap: 1 });
     reserve(ledger, "a");
@@ -197,6 +234,19 @@ describe("snapshot", () => {
     const snapshot = ledger.snapshot(NOON_MS, 2);
     expect(snapshot.days.map((day) => day.day)).toEqual(["2026-12-07", "2026-12-06"]);
     expect(snapshot.days[0]?.models[MODEL]).toEqual({ paidUses: 1, freeUses: 1 });
-    expect(snapshot.caps.models[MODEL]).toEqual({ cap: 10, used: 2, remaining: 8 });
+    expect(snapshot.caps.models[MODEL]).toEqual({ cap: 10, used: 2, reserved: 0, remaining: 8 });
+  });
+
+  it("shows live reservations as reserved and takes them off what remains", () => {
+    const ledger = ledgerOf({ defaultModelDailyCap: 10, globalDailyCap: 20 });
+    ledger.commit("a", MODEL, NOON_MS);
+    ledger.reserve(MODEL, "b", NOON_MS + 1000, NOON_MS);
+    ledger.reserve("other", "c", NOON_MS + 1000, NOON_MS);
+    const { caps } = ledger.snapshot(NOON_MS, 1);
+    expect(caps.models[MODEL]).toEqual({ cap: 10, used: 1, reserved: 1, remaining: 8 });
+    expect(caps.models.other).toEqual({ cap: 10, used: 0, reserved: 1, remaining: 9 });
+    expect(caps.global).toEqual({ cap: 20, used: 1, reserved: 2, remaining: 17 });
+    // A lapsed reservation is no longer reserved.
+    expect(ledger.snapshot(NOON_MS + 1000, 1).caps.global.reserved).toBe(0);
   });
 });

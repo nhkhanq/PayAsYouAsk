@@ -295,6 +295,39 @@ describe("loadServiceConfig", () => {
     }
   });
 
+  it("refuses a FREE_TRY_MODEL that has no price", () => {
+    expect(configErrorOf({ ...fullEnv, FREE_TRY_MODEL: "gpt-5-typo" })).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "FREE_TRY_MODEL",
+    });
+  });
+
+  it("allows ten unpaid challenges per client by default and reads the limit and proxy header", () => {
+    const defaults = loadServiceConfig(fullEnv);
+    expect(defaults.usageLimits.unpaidChallengesPerClient).toBe(10);
+    expect(defaults.clientAddressHeader).toBeUndefined();
+    const config = loadServiceConfig({
+      ...fullEnv,
+      UNPAID_CHALLENGES_PER_CLIENT: "3",
+      CLIENT_ADDRESS_HEADER: "X-Forwarded-For",
+    });
+    expect(config.usageLimits.unpaidChallengesPerClient).toBe(3);
+    expect(config.clientAddressHeader).toBe("x-forwarded-for");
+  });
+
+  it("refuses an UNPAID_CHALLENGES_PER_CLIENT of 0 and a CLIENT_ADDRESS_HEADER that is not a header name", () => {
+    for (const value of ["0", "-1", "many"]) {
+      expect(configErrorOf({ ...fullEnv, UNPAID_CHALLENGES_PER_CLIENT: value })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "UNPAID_CHALLENGES_PER_CLIENT",
+      });
+    }
+    expect(configErrorOf({ ...fullEnv, CLIENT_ADDRESS_HEADER: "bad header" })).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "CLIENT_ADDRESS_HEADER",
+    });
+  });
+
   it("refuses an OPERATOR_TOKEN under 32 characters and redacts a valid one", () => {
     expect(configErrorOf({ ...fullEnv, OPERATOR_TOKEN: "short" })).toMatchObject({
       code: "CONFIG_INVALID",

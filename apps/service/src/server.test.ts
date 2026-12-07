@@ -746,10 +746,15 @@ describe("free tries and daily caps", () => {
     defaultModelDailyCap: 100,
     globalDailyCap: 100,
     maxDevicesPerDay: 100,
+    unpaidChallengesPerClient: 100,
     ...override,
   });
 
-  async function start(override: Partial<LedgerLimits> = {}, hasOperator = true) {
+  async function start(
+    override: Partial<LedgerLimits> = {},
+    hasOperator = true,
+    clientAddressHeader?: string,
+  ) {
     const ledger = createUsageLedger({ limits: limits(override) });
     const clock = { nowMs: NOW_MS };
     const provider = { isDown: false };
@@ -795,6 +800,7 @@ describe("free tries and daily caps", () => {
               },
             }
           : {}),
+        ...(clientAddressHeader === undefined ? {} : { clientAddressHeader }),
       }),
     );
     return { url, lines, ledger, clock, fake, provider };
@@ -807,7 +813,7 @@ describe("free tries and daily caps", () => {
       body: JSON.stringify({ model, prompt: "hi" }),
     });
 
-  it("serves five free tries and refuses the sixth with a clear message and no invoice", async () => {
+  it("serves five free tries, then answers the sixth with a paid challenge that says why", async () => {
     const { url } = await start();
     for (const remaining of ["4", "3", "2", "1", "0"]) {
       const served = await chat(url, { "free-try-device": DEVICE });
@@ -815,16 +821,75 @@ describe("free tries and daily caps", () => {
       expect(served.headers.get("x-free-tries-remaining")).toBe(remaining);
       expect(await served.json()).toMatchObject({ simulated: true });
     }
-    const refused = await chat(url, { "free-try-device": DEVICE });
+    const sixth = await chat(url, { "free-try-device": DEVICE });
+    expect(sixth.status).toBe(402);
+    expect(sixth.headers.get("www-authenticate")).toMatch(/^L402 token="/);
+    expect(sixth.headers.get("x-free-try-refused")).toBe("FREE_TRIES_EXHAUSTED");
+    expect(sixth.headers.get("x-free-tries-reset-at")).toBe("2026-12-08T00:00:00.000Z");
+    expect(sixth.headers.get("x-free-tries-remaining")).toBeNull();
+    expect(await sixth.json()).toMatchObject({ error: "PAYMENT_REQUIRED" });
+  });
+
+  it("answers a model that is not free with a paid challenge, and says why", async () => {
+    const { url } = await start({ freeTryModel: "another-model" });
+    const paid = await chat(url, { "free-try-device": DEVICE });
+    expect(paid.status).toBe(402);
+    expect(paid.headers.get("x-free-try-refused")).toBe("FREE_TRY_MODEL_ONLY");
+    expect(paid.headers.get("x-free-tries-reset-at")).toBeNull();
+  });
+
+  it("replays a served free try for a retry with the same Idempotency-Key, without a second try", async () => {
+    const { url, ledger, clock } = await start();
+    const headers = { "free-try-device": DEVICE, "idempotency-key": "free-k1" };
+    const first = await chat(url, headers);
+    const retry = await chat(url, headers);
+    expect(first.status).toBe(200);
+    expect(retry.status).toBe(200);
+    expect(retry.headers.get("x-free-tries-remaining")).toBe("4");
+    expect(await retry.json()).toEqual(await first.json());
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.freeUses).toBe(1);
+    const other = await fetch(`${url}/v1/chat`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ model: "test-model", prompt: "something else" }),
+    });
+    expect(other.status).toBe(400);
+    expect(await other.json()).toEqual({ error: "IDEMPOTENCY_KEY_REUSED" });
+  });
+
+  it("does not replay a failed free try: the retry is served and counted once", async () => {
+    const { url, ledger, clock, provider } = await start();
+    const headers = { "free-try-device": DEVICE, "idempotency-key": "free-k2" };
+    provider.isDown = true;
+    expect((await chat(url, headers)).status).toBe(500);
+    provider.isDown = false;
+    const retry = await chat(url, headers);
+    expect(retry.status).toBe(200);
+    expect(retry.headers.get("x-free-tries-remaining")).toBe("4");
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.freeUses).toBe(1);
+  });
+
+  it("refuses a client holding too many unpaid challenges with 429, and no invoice", async () => {
+    const { url, fake } = await start({ unpaidChallengesPerClient: 2 });
+    expect((await chat(url, {})).status).toBe(402);
+    expect((await chat(url, {})).status).toBe(402);
+    const refused = await chat(url, {});
     expect(refused.status).toBe(429);
-    expect(refused.headers.get("x-free-tries-remaining")).toBeNull();
     expect(refused.headers.get("www-authenticate")).toBeNull();
+    expect(Number(refused.headers.get("retry-after"))).toBe(600);
     const body = (await refused.json()) as { error: string; message: string; resumesAt: string };
-    expect(body.error).toBe("FREE_TRIES_EXHAUSTED");
-    expect(body.message).toContain("5 free tries");
+    expect(body.error).toBe("TOO_MANY_UNPAID");
     expect(body.message).toContain("Nothing was charged");
-    expect(body.message).toContain("2026-12-08T00:00:00.000Z");
-    expect(body.resumesAt).toBe("2026-12-08T00:00:00.000Z");
+    expect(fake.preimages.size).toBe(2);
+  });
+
+  it("keys the unpaid limit by the last value of the trusted proxy header", async () => {
+    const { url } = await start({ unpaidChallengesPerClient: 1 }, true, "x-forwarded-for");
+    const from = (chain: string) => chat(url, { "x-forwarded-for": chain });
+    expect((await from("203.0.113.1")).status).toBe(402);
+    // The client wrote the first value; the proxy appended the last one, which is the same caller.
+    expect((await from("198.51.100.9, 203.0.113.1")).status).toBe(429);
+    expect((await from("203.0.113.2")).status).toBe(402);
   });
 
   it("gives a free try back when serving fails, so the device keeps all five", async () => {
@@ -837,17 +902,14 @@ describe("free tries and daily caps", () => {
     for (let i = 0; i < 5; i += 1) {
       expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(200);
     }
-    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(429);
+    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(402);
   });
 
-  it("refuses a malformed device id and a model that is not free", async () => {
+  it("refuses a malformed device id", async () => {
     const { url } = await start();
     const malformed = await chat(url, { "free-try-device": "short" });
     expect(malformed.status).toBe(400);
     expect(await malformed.json()).toEqual({ error: "FREE_TRY_DEVICE_INVALID" });
-    const premium = await chat(url, { "free-try-device": DEVICE }, "premium");
-    expect(premium.status).toBe(400);
-    expect(await premium.json()).toMatchObject({ error: "FREE_TRY_MODEL_ONLY" });
   });
 
   it("answers a reached cap with 503, retry-after and no invoice", async () => {
@@ -867,7 +929,7 @@ describe("free tries and daily caps", () => {
   it("allows free tries again after UTC midnight, with the sixth refused before it", async () => {
     const { url, clock } = await start();
     for (let i = 0; i < 5; i += 1) await chat(url, { "free-try-device": DEVICE });
-    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(429);
+    expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(402);
     clock.nowMs = Date.UTC(2026, 11, 8, 0, 0, 0, 0);
     expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(200);
   });

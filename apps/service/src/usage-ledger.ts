@@ -1,6 +1,8 @@
 import { createHmac } from "node:crypto";
 
 export type CapRefusalCode = "MODEL_CAP_REACHED" | "DAILY_CAP_REACHED";
+/** One client holds too many unpaid challenges; it is not a cap, so other clients are not affected. */
+export type UnpaidRefusalCode = "TOO_MANY_UNPAID";
 export type FreeTryRefusalCode =
   "FREE_TRIES_EXHAUSTED" | "FREE_TRY_POOL_EXHAUSTED" | "FREE_TRY_MODEL_ONLY";
 
@@ -13,6 +15,8 @@ export type LedgerLimits = {
   readonly defaultModelDailyCap: number;
   readonly globalDailyCap: number;
   readonly maxDevicesPerDay: number;
+  /** Unpaid challenges one client address may hold at once, so one client cannot fill a cap alone. */
+  readonly unpaidChallengesPerClient: number;
 };
 
 export type ModelUses = { readonly paid: number; readonly free: number };
@@ -24,7 +28,8 @@ export type UsageState = {
 };
 
 export type Reserve =
-  { readonly ok: true } | { readonly refuse: CapRefusalCode; readonly resumesAtMs: number };
+  | { readonly ok: true }
+  | { readonly refuse: CapRefusalCode | UnpaidRefusalCode; readonly resumesAtMs: number };
 
 export type FreeTry =
   | { readonly ok: { readonly remaining: number } }
@@ -33,7 +38,11 @@ export type FreeTry =
 
 export type CapStanding = {
   readonly cap: number;
+  /** Uses counted today: paid and served, or free and served. */
   readonly used: number;
+  /** Units held today by challenges not yet paid; they count against the cap until paid or lapsed. */
+  readonly reserved: number;
+  /** What a new request can still take: `cap - used - reserved`, never below zero. */
   readonly remaining: number;
 };
 export type DaySnapshot = {
@@ -57,12 +66,16 @@ export type UsageSnapshot = {
 
 /** What the gate and the image jobs need: reserve at the challenge, commit or release later. */
 export type UsageBudget = {
-  /** Idempotent per token id. Holds one unit until `expiresAtMs`, commit or release. */
+  /**
+   * Holds one unit for `model` until `expiresAtMs`, a commit or a release. Idempotent per token id.
+   * `client` is the caller's address: it may hold at most `unpaidChallengesPerClient` units at once.
+   */
   readonly reserve: (
     model: string,
     tokenIdHex: string,
     expiresAtMs: number,
     nowMs: number,
+    client?: string,
   ) => Reserve;
   readonly release: (tokenIdHex: string) => void;
   /** Never refuses: the use was paid, so it is counted even past a cap. */
@@ -97,7 +110,13 @@ export function hashDevice(l402RootKey: Uint8Array, deviceId: string): string {
 }
 
 type Counts = { paid: number; free: number };
-type Reservation = { readonly model: string; readonly expiresAtMs: number };
+type Reservation = {
+  readonly model: string;
+  /** The UTC day it was made: it counts against that day's caps only. */
+  readonly day: string;
+  readonly expiresAtMs: number;
+  readonly client: string | undefined;
+};
 
 export function createUsageLedger(options: {
   readonly limits: LedgerLimits;
@@ -153,17 +172,37 @@ export function createUsageLedger(options: {
     return total;
   }
 
-  const reservedFor = (model: string): number =>
-    [...reservations.values()].filter((reservation) => reservation.model === model).length;
+  // A reservation made before UTC midnight does not count against the new day: caps reset on time.
+  function reservedOn(day: string, model?: string): number {
+    let count = 0;
+    for (const reservation of reservations.values()) {
+      if (reservation.day === day && (model === undefined || reservation.model === model)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  /** When the client's oldest unpaid challenge lapses, or undefined while it is under its limit. */
+  function clientFullUntil(client: string): number | undefined {
+    let held = 0;
+    let firstLapseMs = Number.POSITIVE_INFINITY;
+    for (const reservation of reservations.values()) {
+      if (reservation.client !== client) continue;
+      held += 1;
+      firstLapseMs = Math.min(firstLapseMs, reservation.expiresAtMs);
+    }
+    return held >= limits.unpaidChallengesPerClient ? firstLapseMs : undefined;
+  }
 
   function capRefusal(model: string, day: string): CapRefusalCode | undefined {
     const modelUses = days.get(day)?.get(model);
     const modelTotal = (modelUses?.paid ?? 0) + (modelUses?.free ?? 0);
-    if (modelTotal + reservedFor(model) >= modelCap(model)) {
+    if (modelTotal + reservedOn(day, model) >= modelCap(model)) {
       return "MODEL_CAP_REACHED";
     }
     const total = dayTotals(day);
-    if (total.paid + total.free + reservations.size >= limits.globalDailyCap) {
+    if (total.paid + total.free + reservedOn(day) >= limits.globalDailyCap) {
       return "DAILY_CAP_REACHED";
     }
     return undefined;
@@ -204,19 +243,26 @@ export function createUsageLedger(options: {
     else devices.delete(deviceHash);
   }
 
-  function standing(cap: number, used: number): CapStanding {
-    return { cap, used, remaining: Math.max(0, cap - used) };
+  function standing(cap: number, used: number, reserved: number): CapStanding {
+    return { cap, used, reserved, remaining: Math.max(0, cap - used - reserved) };
   }
 
   return {
     limits,
 
-    reserve(model, tokenIdHex, expiresAtMs, nowMs) {
+    reserve(model, tokenIdHex, expiresAtMs, nowMs, client) {
       dropLapsed(nowMs);
       if (reservations.has(tokenIdHex)) return { ok: true };
-      const refuse = capRefusal(model, dayOf(nowMs));
+      // Checked before the caps: a client over its own limit is told to pay or wait, not that
+      // service is paused for everyone.
+      const clientResumesAtMs = client === undefined ? undefined : clientFullUntil(client);
+      if (clientResumesAtMs !== undefined) {
+        return { refuse: "TOO_MANY_UNPAID", resumesAtMs: clientResumesAtMs };
+      }
+      const day = dayOf(nowMs);
+      const refuse = capRefusal(model, day);
       if (refuse !== undefined) return { refuse, resumesAtMs: nextUtcMidnightMs(nowMs) };
-      reservations.set(tokenIdHex, { model, expiresAtMs });
+      reservations.set(tokenIdHex, { model, day, expiresAtMs, client });
       return { ok: true };
     },
 
@@ -276,6 +322,9 @@ export function createUsageLedger(options: {
         limits.freeTryModel,
         ...limits.modelDailyCaps.keys(),
         ...(days.get(today)?.keys() ?? []),
+        ...[...reservations.values()]
+          .filter((reservation) => reservation.day === today)
+          .map((reservation) => reservation.model),
       ]);
       return {
         today,
@@ -295,12 +344,24 @@ export function createUsageLedger(options: {
           };
         }),
         caps: {
-          global: standing(limits.globalDailyCap, todayTotals.paid + todayTotals.free),
-          freeTryPool: standing(limits.freeTryDailyCap, todayTotals.free),
+          global: standing(
+            limits.globalDailyCap,
+            todayTotals.paid + todayTotals.free,
+            reservedOn(today),
+          ),
+          // A free try is counted at once and never reserved.
+          freeTryPool: standing(limits.freeTryDailyCap, todayTotals.free, 0),
           models: Object.fromEntries(
             [...todayModels].map((model) => {
               const uses = days.get(today)?.get(model);
-              return [model, standing(modelCap(model), (uses?.paid ?? 0) + (uses?.free ?? 0))];
+              return [
+                model,
+                standing(
+                  modelCap(model),
+                  (uses?.paid ?? 0) + (uses?.free ?? 0),
+                  reservedOn(today, model),
+                ),
+              ];
             }),
           ),
         },

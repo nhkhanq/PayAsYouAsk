@@ -60,6 +60,8 @@ export type ImageJobs = {
     readonly prompt: string;
     readonly bodyHash: string;
     readonly idempotencyKey?: string;
+    /** The caller's address, to limit how many unpaid challenges one client holds. */
+    readonly client?: string;
   }) => Promise<ChallengeResult>;
   readonly status: (paymentHashHex: string) => ImageJobStatusView | undefined;
   readonly content: (authorization: string, paymentHashHex: string) => ImageContentResult;
@@ -390,7 +392,7 @@ export function createImageJobs(options: {
   }
 
   return {
-    async challenge({ model, prompt, bodyHash, idempotencyKey }) {
+    async challenge({ model, prompt, bodyHash, idempotencyKey, client }) {
       const nowMs = now();
       prune(nowMs);
       // A retry keeps the invoice and quote it was first issued with, even if the rate has gone stale.
@@ -413,9 +415,11 @@ export function createImageJobs(options: {
       const reserved = budget?.reserve(
         quoted.ok.model,
         tokenIdOf(draft),
-        // A job is delivered or not charged by the hold limit, which commits or releases the unit.
+        // Held until the hold limit at most: by then the job is delivered (commit) or not charged
+        // (release), so an unpaid image never holds its unit longer.
         nowMs + holdLimitMs,
         nowMs,
+        client,
       );
       if (reserved !== undefined && "refuse" in reserved) return reserved;
       if (idempotencyKey === undefined) return issueReserved(draft);

@@ -11,7 +11,7 @@ import type { InvoiceNode } from "#src/invoice-node.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
-import type { CapRefusalCode, UsageBudget } from "#src/usage-ledger.ts";
+import type { CapRefusalCode, UnpaidRefusalCode, UsageBudget } from "#src/usage-ledger.ts";
 import type { UsedTokenStore } from "#src/used-tokens.ts";
 
 export const INVOICE_EXPIRY_SEC = 600n;
@@ -36,7 +36,8 @@ export type ChallengeRefusalCode =
   | "RATE_STALE"
   | "RATE_MISSING"
   | "INVOICE_ABOVE_QUOTE"
-  | CapRefusalCode;
+  | CapRefusalCode
+  | UnpaidRefusalCode;
 export type AuthorizeRefusalCode = L402RefusalCode | "TOKEN_MODEL_MISMATCH" | "INVOICE_NOT_PAID";
 /** We can't confirm yet: the client retries the same request or token, never asks for another. */
 export type WaitCode = "INVOICE_UNCONFIRMED" | "PAYMENT_UNCONFIRMED" | "SERVICE_BUSY";
@@ -56,6 +57,8 @@ export type L402Gate = {
     readonly model: string;
     readonly bodyHash: string;
     readonly idempotencyKey?: string;
+    /** The caller's address, to limit how many unpaid challenges one client holds. */
+    readonly client?: string;
   }) => Promise<ChallengeResult>;
   /** Serves once per token; if `serve` throws, the token stays retryable and the error rethrows. */
   readonly authorize: <T>(
@@ -183,7 +186,7 @@ export function createL402Gate(options: {
   }
 
   return {
-    async challenge({ model, bodyHash, idempotencyKey }) {
+    async challenge({ model, bodyHash, idempotencyKey, client }) {
       const nowMs = now();
       // A retry keeps the invoice and quote it was first issued with, even if the rate has gone stale.
       const known =
@@ -205,10 +208,11 @@ export function createL402Gate(options: {
       const reserved = budget?.reserve(
         quoted.ok.model,
         tokenIdHex(draft),
-        // Only while the invoice can be paid: an unpaid challenge cannot hold the cap for the token's lifetime.
-        // A use paid after the unit lapsed is still served and counted.
+        // Held only while the invoice can be paid, not for the token's lifetime, so an unpaid
+        // challenge frees its unit soon. A use paid after the unit lapsed is still served and counted.
         nowMs + Number(INVOICE_EXPIRY_SEC) * 1000,
         nowMs,
+        client,
       );
       if (reserved !== undefined && "refuse" in reserved) return reserved;
       if (idempotencyKey === undefined) return issueReserved(draft);

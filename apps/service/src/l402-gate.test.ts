@@ -437,6 +437,7 @@ describe("daily caps", () => {
     defaultModelDailyCap: cap,
     globalDailyCap: 100,
     maxDevicesPerDay: 100,
+    unpaidChallengesPerClient: 100,
   });
 
   function capped(cap: number, ledger = createUsageLedger({ limits: capLimits(cap) })) {
@@ -567,7 +568,13 @@ describe("daily caps", () => {
     expect(first).toHaveProperty("ok");
     expect(retry).toEqual(first);
     expect(created).toHaveLength(1);
-    expect(ledger.snapshot(clock.nowMs, 1).caps.models[MODEL]?.remaining).toBe(1);
+    // One unit, held once for both: nothing is used yet, and nothing is left for a new request.
+    expect(ledger.snapshot(clock.nowMs, 1).caps.models[MODEL]).toEqual({
+      cap: 1,
+      used: 0,
+      reserved: 1,
+      remaining: 0,
+    });
     expect(await gate.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
   });
 

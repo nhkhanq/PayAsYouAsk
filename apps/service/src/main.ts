@@ -176,6 +176,9 @@ function main(): void {
     images,
     quotes: bookFor(new Map([...PLACEHOLDER_QUOTE_TABLE, ...PLACEHOLDER_IMAGE_QUOTE_TABLE])),
     freeTries: { ledger, deviceKey: config.l402RootKey, serve: simulatedFreeTry },
+    ...(config.clientAddressHeader === undefined
+      ? {}
+      : { clientAddressHeader: config.clientAddressHeader }),
     ...(config.operatorToken === undefined
       ? {}
       : {
