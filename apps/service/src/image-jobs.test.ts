@@ -39,6 +39,8 @@ function fakeHoldNode() {
   const createFailures: FiberRpcError[] = [];
   const readFailures: FiberRpcError[] = [];
   let creations = 0;
+  // Shannons the node adds above the quote, to model an invoice the service must not hand out.
+  const overcharge = { shannons: 0n };
   const refuse = (message: string) => Promise.reject(new FiberRpcError("RPC_ERROR", message));
 
   const node: HoldInvoiceNode = {
@@ -51,7 +53,7 @@ function fakeHoldNode() {
       return Promise.resolve({
         invoiceAddress: `fibd1${hashHex.slice(0, 40)}`,
         paymentHashHex: `0x${hashHex}`,
-        amountShannons: 400_000_000n,
+        amountShannons: 400_000_000n + overcharge.shannons,
       });
     },
     readInvoiceStatus(paymentHash) {
@@ -97,6 +99,7 @@ function fakeHoldNode() {
     cancelFailures,
     createFailures,
     readFailures,
+    overcharge,
     creations: () => creations,
   };
 }
@@ -203,6 +206,7 @@ describe("createImageJobs", () => {
           defaultModelDailyCap: cap,
           globalDailyCap: 100,
           maxDevicesPerDay: 10,
+          unpaidChallengesPerClient: 100,
         },
       });
     const usedOf = (ledger: UsageLedger): number | undefined =>
@@ -219,6 +223,80 @@ describe("createImageJobs", () => {
       pay(hash);
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
       expect(statusOf(jobs, hash)?.status).toBe("not_charged");
+      const nowMs = Date.now();
+      expect(ledger.reserve("test-image-model", "next", nowMs + 1000, nowMs)).toEqual({ ok: true });
+    });
+
+    it("gives the unit back when an invoice above the quote is refused for an idempotent request", async () => {
+      const ledger = ledgerOf(1);
+      const { fake, jobs } = setup(undefined, ledger);
+      const request = {
+        model: "test-image-model",
+        prompt: "p",
+        bodyHash: "b",
+        idempotencyKey: "k",
+      };
+      fake.overcharge.shannons = 1n;
+      expect(await jobs.challenge(request)).toEqual({ refuse: "INVOICE_ABOVE_QUOTE" });
+      fake.overcharge.shannons = 0n;
+      expect(await jobs.challenge({ ...request, idempotencyKey: "k2" })).toHaveProperty("ok");
+    });
+
+    it("holds an unpaid unit only until the hold limit", async () => {
+      const ledger = ledgerOf(1);
+      const { jobs, open } = setup(undefined, ledger);
+      await open();
+      const next = { model: "test-image-model", prompt: "q", bodyHash: "q" };
+      expect(await jobs.challenge(next)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+      await vi.advanceTimersByTimeAsync(HOLD_LIMIT_MS);
+      expect(await jobs.challenge(next)).toHaveProperty("ok");
+    });
+
+    it("stops counting a paid image against its client while it is generated", async () => {
+      const ledger = createUsageLedger({
+        limits: {
+          freeTriesPerDevicePerDay: 5,
+          freeTryDailyCap: 10,
+          freeTryModel: "test-model",
+          modelDailyCaps: new Map(),
+          defaultModelDailyCap: 10,
+          globalDailyCap: 100,
+          maxDevicesPerDay: 10,
+          unpaidChallengesPerClient: 1,
+        },
+      });
+      // The generation never finishes, so the paid job stays live.
+      const { fake, jobs } = setup(() => new Promise(() => undefined), ledger);
+      const first = await jobs.challenge({
+        model: "test-image-model",
+        prompt: "a",
+        bodyHash: "a",
+        client: "c",
+      });
+      if (!("ok" in first)) throw new Error("expected a challenge");
+      const next = { model: "test-image-model", prompt: "b", bodyHash: "b", client: "c" };
+      const refused = await jobs.challenge(next);
+      expect(refused).toMatchObject({ refuse: "TOO_MANY_UNPAID" });
+      // Told to wait until the unpaid invoice expires (plus a short margin), not for the hold limit.
+      const resumesAtMs = "refuse" in refused ? (refused.resumesAtMs ?? 0) : 0;
+      expect(resumesAtMs - Date.now()).toBeLessThanOrEqual(120_000 + 60_000);
+      fake.statuses.set(first.ok.paymentHashHex.slice(2), "Received");
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      expect(await jobs.challenge(next)).toHaveProperty("ok");
+    });
+
+    it("on a stop, cancels an undecided hold, releases its unit and resolves once all are final", async () => {
+      const ledger = ledgerOf(1);
+      const { fake, jobs, open } = setup(() => new Promise(() => undefined), ledger);
+      const hash = await open();
+      const drained = jobs.drain();
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
+      await drained;
+      expect(fake.cancels).toContain(hash);
+      expect(statusOf(jobs, hash)).toMatchObject({
+        status: "not_charged",
+        reason: "SERVICE_STOPPING",
+      });
       const nowMs = Date.now();
       expect(ledger.reserve("test-image-model", "next", nowMs + 1000, nowMs)).toEqual({ ok: true });
     });

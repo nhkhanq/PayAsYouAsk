@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createUsageLedger, type LedgerLimits } from "#src/usage-ledger.ts";
 import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
+import { createUsageWriter } from "#src/usage-writer.ts";
 
 const NOON_MS = Date.UTC(2026, 11, 7, 12);
 const MODEL = "test-model";
@@ -15,6 +16,7 @@ const limits: LedgerLimits = {
   defaultModelDailyCap: 100,
   globalDailyCap: 100,
   maxDevicesPerDay: 100,
+  unpaidChallengesPerClient: 100,
 };
 
 const tempFile = (): string => join(mkdtempSync(join(tmpdir(), "usage-")), "data", "usage.json");
@@ -30,16 +32,21 @@ function codeOf(action: () => unknown): string {
 }
 
 describe("usage store", () => {
-  it("keeps the counts and the exhausted device across a restart", () => {
+  it("keeps the counts and the exhausted device across a restart", async () => {
     const file = tempFile();
-    const before = createUsageLedger({
-      limits,
-      persist: (state) => {
-        saveUsageState(file, state);
+    const writer = createUsageWriter({
+      read: () => before.exportState(),
+      write: (state) => saveUsageState(file, state),
+      delayMs: 1000,
+      onError: (error) => {
+        throw error;
       },
     });
+    const before = createUsageLedger({ limits, persistence: writer });
     for (let i = 0; i < 3; i += 1) before.commit(`t${String(i)}`, MODEL, NOON_MS);
     for (let i = 0; i < 5; i += 1) before.takeFreeTry("device-a", MODEL, NOON_MS);
+    // As at shutdown: every change not yet saved is written.
+    await writer.flush();
     const after = createUsageLedger({ limits, state: loadUsageState(file) });
     expect(after.snapshot(NOON_MS, 1).days[0]).toMatchObject({ paidUses: 3, freeUses: 5 });
     expect(after.takeFreeTry("device-a", MODEL, NOON_MS)).toMatchObject({
@@ -65,10 +72,10 @@ describe("usage store", () => {
     }
   });
 
-  it("leaves no temp file after a save and drops days older than 31 days", () => {
+  it("leaves no temp file after a save and drops days older than 31 days", async () => {
     const file = tempFile();
     const uses = { paid: 1, free: 0 };
-    saveUsageState(file, {
+    await saveUsageState(file, {
       days: { "2026-12-07": { m: uses }, "2026-11-06": { m: uses }, "2026-11-07": { m: uses } },
       devices: { day: "2026-12-07", counts: {} },
     });
@@ -76,14 +83,12 @@ describe("usage store", () => {
     expect(Object.keys(loadUsageState(file).days)).toEqual(["2026-12-07", "2026-11-07"]);
   });
 
-  it("reports an unwritable location as USAGE_FILE_UNWRITABLE", () => {
+  it("reports an unwritable location as USAGE_FILE_UNWRITABLE", async () => {
     const file = tempFile();
     mkdirSync(file, { recursive: true });
     const empty = { days: {}, devices: { day: "", counts: {} } };
-    expect(
-      codeOf(() => {
-        saveUsageState(file, empty);
-      }),
-    ).toBe("USAGE_FILE_UNWRITABLE");
+    await expect(saveUsageState(file, empty)).rejects.toMatchObject({
+      code: "USAGE_FILE_UNWRITABLE",
+    });
   });
 });

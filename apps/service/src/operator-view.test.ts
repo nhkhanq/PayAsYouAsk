@@ -12,6 +12,7 @@ const limits: LedgerLimits = {
   defaultModelDailyCap: 10,
   globalDailyCap: 50,
   maxDevicesPerDay: 100,
+  unpaidChallengesPerClient: 100,
 };
 
 type View = {
@@ -51,8 +52,8 @@ describe("buildOperatorView", () => {
 
   it("reports today's caps and the resume time", () => {
     const { view } = viewOf(true);
-    expect(view.caps.global).toEqual({ cap: 50, used: 3, remaining: 47 });
-    expect(view.caps.models["test-model"]).toEqual({ cap: 10, used: 2, remaining: 8 });
+    expect(view.caps.global).toEqual({ cap: 50, used: 3, reserved: 0, remaining: 47 });
+    expect(view.caps.models["test-model"]).toEqual({ cap: 10, used: 2, reserved: 0, remaining: 8 });
     expect(view.today).toBe("2026-12-07");
     expect(view.resumesAt).toBe("2026-12-08T00:00:00.000Z");
   });
@@ -68,7 +69,7 @@ describe("buildOperatorView", () => {
     const empty = createUsageLedger({ limits }).snapshot(NOON_MS, 1);
     const view = buildOperatorView(empty, { simulated: false }) as View;
     expect(view.days).toEqual([{ day: "2026-12-07", paidUses: 0, freeUses: 0, models: {} }]);
-    expect(view.caps.global).toEqual({ cap: 50, used: 0, remaining: 50 });
+    expect(view.caps.global).toEqual({ cap: 50, used: 0, reserved: 0, remaining: 50 });
   });
 
   it("carries no device hash or token", () => {

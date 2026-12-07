@@ -22,58 +22,63 @@ enforces free tries and daily budget caps.
 
 ## Contents
 
-| Module                          | What                                                                                   |
-| ------------------------------- | -------------------------------------------------------------------------------------- |
-| `src/main.ts`                   | Entry point: reads the configuration, starts the HTTP server                           |
-| `src/config.ts`                 | Reads and validates the environment; a bad value stops the start                       |
-| `src/logger.ts`                 | JSON log lines with every secret value redacted                                        |
-| `src/node-probe.ts`             | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                 |
-| `src/server.ts`                 | HTTP server: health, chat and image routes, a request id per response                  |
-| `src/l402-gate.ts`              | Issues the `402` challenge and serves a paid token once                                |
-| `src/invoice-node.ts`           | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel |
-| `src/image-jobs.ts`             | Image holds: watch, generate, settle on delivery, cancel otherwise                     |
-| `src/image-generator.ts`        | Image generator interface and the simulated generator                                  |
-| `src/quote.ts`                  | Price in US cents and output cap per model (placeholder table, simulated prices)       |
-| `src/quote-book.ts`             | Quotes each model from the cached rate: price, fee estimate, validity                  |
-| `src/rate-source.ts`            | Rate source interface, fallback chain with the last good reading, a fake for tests     |
-| `src/http-rate-source.ts`       | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading |
-| `src/usage-ledger.ts`           | Daily uses per model, free tries per device, reservations, caps (in memory)            |
-| `src/usage-store.ts`            | Saves and loads the usage counts as one JSON file, written atomically                  |
-| `src/operator-view.ts`          | The operator's report of uses per model per day                                        |
-| `src/used-tokens.ts`            | Tokens claimed or served, in memory                                                    |
-| `src/pending-challenges.ts`     | Challenges already issued per `Idempotency-Key`, in memory                             |
-| `src/smoke/l402-smoke.ts`       | Devnet test: one real payment unlocks exactly one request                              |
-| `src/smoke/image-hold-smoke.ts` | Devnet test: a delivered image is charged, a failed one is not                         |
-| `src/package-manifest.test.ts`  | Checks that dependencies are exact and stay server-side                                |
+| Module                          | What                                                                                    |
+| ------------------------------- | --------------------------------------------------------------------------------------- |
+| `src/main.ts`                   | Entry point: reads the configuration, starts the HTTP server                            |
+| `src/config.ts`                 | Reads and validates the environment; a bad value stops the start                        |
+| `src/logger.ts`                 | JSON log lines with every secret value redacted                                         |
+| `src/node-probe.ts`             | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                  |
+| `src/server.ts`                 | HTTP server: health, chat and image routes, a request id per response                   |
+| `src/l402-gate.ts`              | Issues the `402` challenge and serves a paid token once                                 |
+| `src/invoice-node.ts`           | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel  |
+| `src/image-jobs.ts`             | Image holds: watch, generate, settle on delivery, cancel otherwise                      |
+| `src/image-generator.ts`        | Image generator interface and the simulated generator                                   |
+| `src/quote.ts`                  | Price in US cents and output cap per model (placeholder table, simulated prices)        |
+| `src/quote-book.ts`             | Quotes each model from the cached rate: price, fee estimate, validity                   |
+| `src/rate-source.ts`            | Rate source interface, fallback chain with the last good reading, a fake for tests      |
+| `src/http-rate-source.ts`       | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading  |
+| `src/usage-ledger.ts`           | Daily uses per model, free tries per device, reservations, caps (in memory)             |
+| `src/usage-store.ts`            | Saves and loads the usage counts as one JSON file, written atomically                   |
+| `src/usage-writer.ts`           | Saves the counts in the background: changes within a second in one write, one at a time |
+| `src/operator-view.ts`          | The operator's report of uses per model per day                                         |
+| `src/used-tokens.ts`            | Tokens claimed or served, in memory                                                     |
+| `src/pending-challenges.ts`     | Challenges already issued per `Idempotency-Key`, in memory                              |
+| `src/smoke/l402-smoke.ts`       | Devnet test: one real payment unlocks exactly one request                               |
+| `src/smoke/image-hold-smoke.ts` | Devnet test: a delivered image is charged, a failed one is not                          |
+| `src/package-manifest.test.ts`  | Checks that dependencies are exact and stay server-side                                 |
 
 ## Configuration
 
 Read from the environment only, once at start. A missing or malformed value stops the process with a message that names
 the variable, never its value.
 
-| Variable                                                  | Required | What                                                                                            |
-| --------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
-| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                       |
-| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                |
-| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                    |
-| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                          |
-| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them                                               |
-| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                       |
-| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                   |
-| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                    |
-| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD` |
-| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                      |
-| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                           |
-| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                 |
-| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`        |
-| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                              |
-| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`         |
-| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                  |
-| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                             |
-| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                  |
-| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                      |
-| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                     |
-| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                            |
+| Variable                                                  | Required | What                                                                                                |
+| --------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                           |
+| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                    |
+| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                        |
+| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                              |
+| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them                                                   |
+| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                           |
+| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                       |
+| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                        |
+| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD`     |
+| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                          |
+| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                               |
+| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                     |
+| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`            |
+| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                                  |
+| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`             |
+| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                      |
+| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                  |
+| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default `test-model`                                             |
+| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                 |
+| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                      |
+| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                          |
+| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                         |
+| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                |
+| `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                      |
+| `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For`; unset, the TCP peer |
 
 `FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
 host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
@@ -133,32 +138,30 @@ The rate is read from `RATE_SOURCE_URL`, then `RATE_FALLBACK_SOURCE_URL`; the la
 stale. With no source configured the service uses a simulated fixed rate of 0.1 US cent per CKB and says so in its log.
 No live price source has been called from this repository's tests.
 
-| Status | `error`                   | Meaning                                                              |
-| ------ | ------------------------- | -------------------------------------------------------------------- |
-| 400    | `BODY_INVALID`            | Not JSON, or `model` or `prompt` is not a string                     |
-| 400    | `BODY_TOO_LARGE`          | Body over 16 KiB                                                     |
-| 400    | `MODEL_UNKNOWN`           | No price for this model; no invoice was created                      |
-| 400    | `IDEMPOTENCY_KEY_INVALID` | The `Idempotency-Key` header is malformed                            |
-| 400    | `IDEMPOTENCY_KEY_REUSED`  | The key was used with another body                                   |
-| 400    | `FREE_TRY_DEVICE_INVALID` | `Free-Try-Device` is not 22 to 64 of `A-Z a-z 0-9 _ -`               |
-| 400    | `FREE_TRY_MODEL_ONLY`     | A free try on a model other than `FREE_TRY_MODEL`; nothing charged   |
-| 429    | `FREE_TRIES_EXHAUSTED`    | The device used its free tries today; nothing was charged            |
-| 429    | `FREE_TRY_POOL_EXHAUSTED` | The free tries of all devices are used today; nothing was charged    |
-| 503    | `MODEL_CAP_REACHED`       | The model's daily cap is reached; no invoice, resumes at `resumesAt` |
-| 503    | `DAILY_CAP_REACHED`       | The global daily cap is reached; no invoice, resumes at `resumesAt`  |
-| 401    | `TOKEN_MALFORMED`         | `Authorization` is not `L402 <token>:<preimage>`                     |
-| 401    | `TOKEN_SIGNATURE_INVALID` | The token was not issued by this service, or was changed             |
-| 401    | `TOKEN_EXPIRED`           | The token has expired                                                |
-| 401    | `PREIMAGE_MISMATCH`       | The preimage does not hash to the token's payment hash               |
-| 401    | `TOKEN_REUSED`            | The token was already served (or is being served right now)          |
-| 401    | `TOKEN_MODEL_MISMATCH`    | The token was issued for another model                               |
-| 401    | `INVOICE_NOT_PAID`        | The node reports the invoice `Cancelled` or `Expired`                |
-| 503    | `PAYMENT_UNCONFIRMED`     | We can't confirm the payment yet: retry the same token               |
-| 503    | `INVOICE_UNCONFIRMED`     | We can't confirm the invoice was created yet: retry the same request |
-| 503    | `SERVICE_BUSY`            | Too many pending challenges: retry later                             |
-| 503    | `RATE_STALE`              | The rate is too old to quote: retry shortly; no invoice was created  |
-| 503    | `RATE_MISSING`            | No rate has been read yet: retry shortly; no invoice was created     |
-| 502    | `INVOICE_ABOVE_QUOTE`     | The node's invoice asks more than the quote; it was not handed out   |
+| Status | `error`                   | Meaning                                                                          |
+| ------ | ------------------------- | -------------------------------------------------------------------------------- |
+| 400    | `BODY_INVALID`            | Not JSON, or `model` or `prompt` is not a string                                 |
+| 400    | `BODY_TOO_LARGE`          | Body over 16 KiB                                                                 |
+| 400    | `MODEL_UNKNOWN`           | No price for this model; no invoice was created                                  |
+| 400    | `IDEMPOTENCY_KEY_INVALID` | The `Idempotency-Key` header is malformed                                        |
+| 400    | `IDEMPOTENCY_KEY_REUSED`  | The key was used with another body                                               |
+| 400    | `FREE_TRY_DEVICE_INVALID` | `Free-Try-Device` is not 22 to 64 of `A-Z a-z 0-9 _ -`                           |
+| 429    | `TOO_MANY_UNPAID`         | This client holds too many unpaid challenges; no invoice, resumes at `resumesAt` |
+| 503    | `MODEL_CAP_REACHED`       | The model's daily cap is reached; no invoice, resumes at `resumesAt`             |
+| 503    | `DAILY_CAP_REACHED`       | The global daily cap is reached; no invoice, resumes at `resumesAt`              |
+| 401    | `TOKEN_MALFORMED`         | `Authorization` is not `L402 <token>:<preimage>`                                 |
+| 401    | `TOKEN_SIGNATURE_INVALID` | The token was not issued by this service, or was changed                         |
+| 401    | `TOKEN_EXPIRED`           | The token has expired                                                            |
+| 401    | `PREIMAGE_MISMATCH`       | The preimage does not hash to the token's payment hash                           |
+| 401    | `TOKEN_REUSED`            | The token was already served (or is being served right now)                      |
+| 401    | `TOKEN_MODEL_MISMATCH`    | The token was issued for another model                                           |
+| 401    | `INVOICE_NOT_PAID`        | The node reports the invoice `Cancelled` or `Expired`                            |
+| 503    | `PAYMENT_UNCONFIRMED`     | We can't confirm the payment yet: retry the same token                           |
+| 503    | `INVOICE_UNCONFIRMED`     | We can't confirm the invoice was created yet: retry the same request             |
+| 503    | `SERVICE_BUSY`            | Too many pending challenges: retry later                                         |
+| 503    | `RATE_STALE`              | The rate is too old to quote: retry shortly; no invoice was created              |
+| 503    | `RATE_MISSING`            | No rate has been read yet: retry shortly; no invoice was created                 |
+| 502    | `INVOICE_ABOVE_QUOTE`     | The node's invoice asks more than the quote; it was not handed out               |
 
 A `503` carries `Retry-After` and is never a failure: retry the same token or the same `Idempotency-Key`, never ask for
 a new invoice. A refusal never comes with a new invoice.
@@ -176,32 +179,72 @@ What is not guaranteed:
 Simulated: the caps are placeholders until real model prices are set, and the replies are simulated.
 
 - **Free tries.** A chat request without `Authorization` and with `Free-Try-Device: <id>` (22 to 64 of `A-Z a-z 0-9 _ -`,
-  a random id the app makes once and keeps) is a free try: five per device per UTC day, on `FREE_TRY_MODEL` only. The
-  service keeps only an HMAC of the id, never the id or an address. The sixth try gets `429 FREE_TRIES_EXHAUSTED` with a
-  message and `resumesAt`; nothing was charged and the person can pay for a message instead. A free try that fails to
-  be served is given back. Other refusals: `400 FREE_TRY_DEVICE_INVALID`, `400 FREE_TRY_MODEL_ONLY`,
-  `429 FREE_TRY_POOL_EXHAUSTED` (the free tries of the whole day are used).
+  a random id the app makes once and keeps) is a free try: five per device per UTC day, on `FREE_TRY_MODEL` only, which
+  must be a priced chat model (checked at start). The service keeps only an HMAC of the id, never the id. A served try
+  answers `200` with `X-Free-Tries-Remaining`. A free try that fails to be served is given back. A malformed id gets
+  `400 FREE_TRY_DEVICE_INVALID`.
+- **When a try is not free.** The sixth try of the day (`429 FREE_TRIES_EXHAUSTED`), a try once the free tries of all
+  devices are used (`429 FREE_TRY_POOL_EXHAUSTED`), each with `Retry-After` and `resumesAt` (the next UTC midnight),
+  or a model other than `FREE_TRY_MODEL` (`400 FREE_TRY_MODEL_ONLY`) is refused with a message; nothing was charged and
+  no invoice or cap unit is taken.
+- **Paying when a try is not free.** A request that also sends `Pay-If-Not-Free: 1` gets the usual `402` paid challenge
+  in those cases instead, so the person can pay right away. It carries `X-Free-Try-Refused` (the code above) and, unless
+  the model was the reason, `X-Free-Tries-Reset-At`. Nothing is charged until the person pays that invoice. The app
+  sends the header only once the person has chosen to pay: a paid challenge holds a cap unit.
+- **Retrying a free try.** A malformed `Idempotency-Key` gets `400 IDEMPOTENCY_KEY_INVALID`, on a free try as on a paid
+  request. With a valid one, a retry of a served free try within 600 s gets the same answer and
+  takes no second try; the same key with another body gets `400 IDEMPOTENCY_KEY_REUSED`. A try that failed or was not
+  free is decided again on the retry.
 - **Caps.** A new request over the cap of its model (`503 MODEL_CAP_REACHED`) or over the global cap
   (`503 DAILY_CAP_REACHED`) is refused before any invoice, with `Retry-After` and `resumesAt` (the next UTC midnight).
   A unit is reserved when the invoice is issued and counted when the use is served (an image: when it is delivered; it
-  is given back when not charged). A request whose invoice was issued is never refused after payment.
+  is given back when not charged). A unit is held while its invoice can be paid, counted from when the invoice is
+  issued (600 s for chat; 120 s plus a minute for an image, then, once the hold is paid, until the hold limit plus a
+  minute). An invoice issued late by a retry, after its first unit lapsed, is handed out only if the cap and the
+  client's limit still allow. A refused invoice gives its unit back at once. A request whose invoice was handed out is
+  never refused after payment, even when its unit has lapsed. A unit counts against the UTC day it was reserved on, and
+  so does its use when paid, so each day's caps hold and reset at midnight.
+- **Unpaid challenges per client.** One client may hold at most `UNPAID_CHALLENGES_PER_CLIENT` unpaid challenges (chat
+  and images together). Past that, `429 TOO_MANY_UNPAID` with `Retry-After` and `resumesAt` (when its oldest unpaid
+  challenge lapses); other clients are not affected and nothing was charged. A challenge counts until it is paid: a
+  paid chat token whose serving failed, or a paid image still being generated, no longer counts. A client is the TCP peer, or the last value of `CLIENT_ADDRESS_HEADER` when a trusted proxy
+  sets it (if that header is missing, the peer, and one warning is logged; without it, a loopback or private peer, most
+  likely a proxy, also logs one warning). An IPv4 address counts without any port a proxy appended, an IPv6 address by
+  its /64, the block one subscriber usually holds. It is held in memory only while a challenge is unpaid, never saved, logged or
+  shown.
 - **Operator view.** `GET /operator/spending?days=1..31` (default 7) with `Authorization: Bearer <OPERATOR_TOKEN>`
-  shows paid and free uses per model per day and today's caps. It answers `404` when `OPERATOR_TOKEN` is not set and
+  shows paid and free uses per model per day and today's caps: for each, `used`, `reserved` (held by unpaid
+  challenges) and `remaining` (`cap - used - reserved`). It answers `404` when `OPERATOR_TOKEN` is not set and
   `401 OPERATOR_TOKEN_INVALID` for a wrong or missing token. It shows no device data.
-- **Restart.** Counts are saved to `USAGE_FILE` after each change (a temp file, then a rename) and survive a restart. A
-  missing file starts empty. An unreadable or malformed file stops the start with `USAGE_FILE_CORRUPT`: move it away on
-  purpose rather than silently lifting every cap.
+- **Restart.** Counts are saved to `USAGE_FILE` in the background (a temp file, then a rename) and survive a restart:
+  changes within one second go into one write, one write runs at a time, and a request never waits for the disk. On
+  `SIGTERM` or `SIGINT` the service stops taking requests and gives running ones up to 5 s to finish. It then cancels
+  every image hold not yet decided (`not_charged`, `SERVICE_STOPPING`: the payer's funds return now) and waits up to
+  10 s for holds already being settled or cancelled to reach a final status. Last, it writes what is not saved yet (for
+  at most 5 s) and exits: with code 1, and an error logged, if that write did not succeed. A failing write is logged
+  once, retried every second, and its recovery is logged. A missing file starts empty. An unreadable or malformed file
+  stops the start with `USAGE_FILE_CORRUPT`: move it away on purpose rather than silently lifting every cap.
 
 What is not guaranteed:
 
 - A client that makes a new device id on every call gets fresh free tries. The free-try cap of the day, the model cap
   and the global cap bound the damage; they do not stop it.
-- Challenges that are never paid hold their cap unit until the token expires (up to 3,600 s), so a flood of them can
-  pause service early for the day. There is no limit per address yet.
+- Challenges that are never paid hold their cap unit until their invoice expires (600 s for chat, the hold limit for an
+  image). The per-client limit stops one address from filling a cap; many addresses together still can, for that long.
+- People behind one shared address (an office network, a carrier's NAT) share one limit of unpaid challenges.
+- Behind a proxy, `CLIENT_ADDRESS_HEADER` must name a header that proxy sets: without it every caller shares the
+  proxy's address and one limit, and with a header no proxy sets a client can pick any address it likes.
 - Reservations are in memory: after a restart, invoices issued before it are still served and may take a day's count
-  slightly over a cap.
-- If the usage file cannot be written, a paid use is still served and counted in memory only; a free try is refused with
-  `503 SERVICE_BUSY`.
+  slightly over a cap. So may a use paid after its unit lapsed.
+- A crash (not a normal stop) can lose up to about one second of counts, the changes not yet written.
+- If the usage file cannot be written, a paid use is still served and counted in memory, and the write is retried every
+  second; a free try that would be given answers `503 SERVICE_BUSY` until a write succeeds again (a device with none
+  left is still told so).
+- A free try is answered before it reaches the disk: a crash within that second gives it back.
+- A request still running 5 s after a stop is cut off; if it was paid, its use may be missing from the counts.
+- Images live in memory. A delivered image not yet downloaded is lost at a stop or a crash, though it was charged. A
+  hold whose settle or cancel does not reach a final status within 10 s of a stop is left to the node: if the settle
+  went through, the payer is charged for an image the service no longer has.
 
 ## Images: `POST /v1/images`
 
@@ -220,8 +263,8 @@ a **hold invoice**: the payment reaches the service's node but is not completed 
 
 The service cancels the hold, so the payment becomes `Failed` and the amount stays in your channel, when generation
 fails (`GENERATION_FAILED`, also for an empty image or a type other than PNG, JPEG or WebP), the provider refuses the
-prompt (`CONTENT_REFUSED`), or `IMAGE_HOLD_LIMIT_SEC` passes first (`HOLD_LIMIT_REACHED`; the generation is aborted
-and a late image is discarded). An invoice never paid ends `not_charged` with `INVOICE_EXPIRED`. At most 100 image
+prompt (`CONTENT_REFUSED`), `IMAGE_HOLD_LIMIT_SEC` passes first (`HOLD_LIMIT_REACHED`; the generation is aborted
+and a late image is discarded), or the service stops first (`SERVICE_STOPPING`). An invoice never paid ends `not_charged` with `INVOICE_EXPIRED`. At most 100 image
 payments are in progress at once; beyond that `503 SERVICE_BUSY`.
 
 `POST /v1/images` also answers `503 MODEL_CAP_REACHED` or `503 DAILY_CAP_REACHED` before any hold invoice, as for chat.

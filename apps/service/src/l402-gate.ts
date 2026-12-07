@@ -11,7 +11,7 @@ import type { InvoiceNode } from "#src/invoice-node.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
-import type { CapRefusalCode, UsageBudget } from "#src/usage-ledger.ts";
+import type { CapRefusalCode, UnpaidRefusalCode, UsageBudget } from "#src/usage-ledger.ts";
 import type { UsedTokenStore } from "#src/used-tokens.ts";
 
 export const INVOICE_EXPIRY_SEC = 600n;
@@ -36,7 +36,8 @@ export type ChallengeRefusalCode =
   | "RATE_STALE"
   | "RATE_MISSING"
   | "INVOICE_ABOVE_QUOTE"
-  | CapRefusalCode;
+  | CapRefusalCode
+  | UnpaidRefusalCode;
 export type AuthorizeRefusalCode = L402RefusalCode | "TOKEN_MODEL_MISMATCH" | "INVOICE_NOT_PAID";
 /** We can't confirm yet: the client retries the same request or token, never asks for another. */
 export type WaitCode = "INVOICE_UNCONFIRMED" | "PAYMENT_UNCONFIRMED" | "SERVICE_BUSY";
@@ -56,6 +57,8 @@ export type L402Gate = {
     readonly model: string;
     readonly bodyHash: string;
     readonly idempotencyKey?: string;
+    /** The caller's address, to limit how many unpaid challenges one client holds. */
+    readonly client?: string;
   }) => Promise<ChallengeResult>;
   /** Serves once per token; if `serve` throws, the token stays retryable and the error rethrows. */
   readonly authorize: <T>(
@@ -69,6 +72,7 @@ type Draft = {
   readonly preimage: Uint8Array;
   readonly tokenId: Uint8Array;
   readonly expiresAtMs: number;
+  readonly client: string | undefined;
 };
 
 type Pending = {
@@ -123,6 +127,18 @@ export function createL402Gate(options: {
     ) {
       return { refuse: "INVOICE_ABOVE_QUOTE" };
     }
+    // The invoice exists only now, perhaps minutes after the first reservation when a retry issued
+    // it: hold the unit for as long as this invoice can be paid. If the unit had lapsed and the cap
+    // or the client's limit is reached by now, the invoice is never handed out.
+    const issuedAtMs = now();
+    const held = budget?.extend(
+      quote.model,
+      tokenIdHex(draft),
+      issuedAtMs + Number(INVOICE_EXPIRY_SEC) * 1000,
+      issuedAtMs,
+      draft.client,
+    );
+    if (held !== undefined && "refuse" in held) return held;
     const token = mintL402Token({
       tokenId,
       l402RootKey,
@@ -152,6 +168,8 @@ export function createL402Gate(options: {
     try {
       const result = await issue(draft);
       if ("ok" in result) entry.draft = undefined;
+      // A refused invoice was never handed out: its unit must not hold the cap.
+      if ("refuse" in result) budget?.release(tokenIdHex(draft));
       return result;
     } catch (error) {
       pending.delete(key);
@@ -181,7 +199,7 @@ export function createL402Gate(options: {
   }
 
   return {
-    async challenge({ model, bodyHash, idempotencyKey }) {
+    async challenge({ model, bodyHash, idempotencyKey, client }) {
       const nowMs = now();
       // A retry keeps the invoice and quote it was first issued with, even if the rate has gone stale.
       const known =
@@ -198,13 +216,17 @@ export function createL402Gate(options: {
         preimage: randomBytes(PREIMAGE_BYTES),
         tokenId: randomBytes(L402_TOKEN_ID_BYTES),
         expiresAtMs: nowMs + TOKEN_LIFETIME_MS,
+        client,
       };
       // Before any invoice: a refused request costs nothing and never meets a payment.
       const reserved = budget?.reserve(
         quoted.ok.model,
         tokenIdHex(draft),
-        draft.expiresAtMs,
+        // Held only while the invoice can be paid, not for the token's lifetime, so an unpaid
+        // challenge frees its unit soon. A use paid after the unit lapsed is still served and counted.
+        nowMs + Number(INVOICE_EXPIRY_SEC) * 1000,
         nowMs,
+        client,
       );
       if (reserved !== undefined && "refuse" in reserved) return reserved;
       if (idempotencyKey === undefined) return issueReserved(draft);
@@ -248,6 +270,8 @@ export function createL402Gate(options: {
       if (!usedTokens.claim(grant.tokenId, grant.expiresAtMs, nowMs)) {
         return { refuse: "TOKEN_REUSED" };
       }
+      // Paid: even if serving fails and the token stays retryable, it is no longer an open challenge.
+      budget?.markPaid(grant.tokenId);
       try {
         const served = await serve(grant);
         usedTokens.markServed(grant.tokenId);

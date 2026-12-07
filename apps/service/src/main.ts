@@ -21,9 +21,18 @@ import { createServiceServer, type ServeUse } from "#src/server.ts";
 import { createUsageLedger, type UsageState } from "#src/usage-ledger.ts";
 import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
+import { createUsageWriter } from "#src/usage-writer.ts";
 
 const NODE_PROBE_TIMEOUT_MS = 2000;
 const RATE_FETCH_TIMEOUT_MS = 5000;
+// Changes within this window are saved in one write; a crash can lose at most this much.
+const USAGE_SAVE_DELAY_MS = 1000;
+// On a stop, requests already running get this long to finish before the counts are saved.
+const SHUTDOWN_GRACE_MS = 5000;
+// The last write gets this long; a stuck disk must not keep the process from exiting.
+const SHUTDOWN_FLUSH_MS = 5000;
+// Image holds being settled or cancelled at a stop get this long to reach a final status.
+const SHUTDOWN_IMAGES_MS = 10_000;
 // Simulated: 0.1 US cent per CKB, used only when no rate source is configured.
 const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
@@ -71,15 +80,21 @@ function main(): void {
     secrets: config.secretValues,
     write: (line) => process.stdout.write(`${line}\n`),
   });
+  const usageWriter = createUsageWriter({
+    read: () => ledger.exportState(),
+    write: (state) => saveUsageState(config.usageFile, state),
+    delayMs: USAGE_SAVE_DELAY_MS,
+    onError: (error) => {
+      logger.error("usage file write failed; retrying every second", { error });
+    },
+    onRecover: () => {
+      logger.info("usage file write recovered");
+    },
+  });
   const ledger = createUsageLedger({
     limits: config.usageLimits,
     state: usageState,
-    persist: (state) => {
-      saveUsageState(config.usageFile, state);
-    },
-    onPersistError: (error) => {
-      logger.error("usage file write failed", { error });
-    },
+    persistence: usageWriter,
   });
   // TODO(#14): probe through the Fiber RPC client's nodeInfo once it is merged.
   const probeNode = createNodeInfoProbe({
@@ -176,6 +191,9 @@ function main(): void {
     images,
     quotes: bookFor(new Map([...PLACEHOLDER_QUOTE_TABLE, ...PLACEHOLDER_IMAGE_QUOTE_TABLE])),
     freeTries: { ledger, deviceKey: config.l402RootKey, serve: simulatedFreeTry },
+    ...(config.clientAddressHeader === undefined
+      ? {}
+      : { clientAddressHeader: config.clientAddressHeader }),
     ...(config.operatorToken === undefined
       ? {}
       : {
@@ -196,6 +214,36 @@ function main(): void {
   server.listen(config.port, config.host, () => {
     logger.info("service started", startupLogFields({ ...config, isRateSimulated }));
   });
+  // On a normal stop: take no new requests, let running ones finish (and count their uses), then
+  // save the counts not yet written, then exit.
+  const stop = (): void => {
+    const closed = new Promise<void>((resolve) => {
+      server.close(() => {
+        resolve();
+      });
+      server.closeIdleConnections();
+    });
+    const within = (ms: number): Promise<void> =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms).unref();
+      });
+    const saved = async (): Promise<boolean> =>
+      Promise.race([usageWriter.flush(), within(SHUTDOWN_FLUSH_MS).then(() => false)]);
+    void Promise.race([closed, within(SHUTDOWN_GRACE_MS)])
+      // Undecided holds are cancelled, so their payers' funds return now; a settle already under way
+      // is waited for, so a payer is not charged for an image the stop would then lose.
+      .then(() => Promise.race([images.drain(), within(SHUTDOWN_IMAGES_MS)]))
+      .then(async () => {
+        images.stop();
+        if (!(await saved())) {
+          logger.error("usage counts not saved at stop; the last changes are lost");
+          process.exitCode = 1;
+        }
+      })
+      .finally(() => process.exit());
+  };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
 }
 
 main();

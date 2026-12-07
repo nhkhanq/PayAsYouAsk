@@ -437,6 +437,7 @@ describe("daily caps", () => {
     defaultModelDailyCap: cap,
     globalDailyCap: 100,
     maxDevicesPerDay: 100,
+    unpaidChallengesPerClient: 100,
   });
 
   function capped(cap: number, ledger = createUsageLedger({ limits: capLimits(cap) })) {
@@ -451,7 +452,7 @@ describe("daily caps", () => {
           return Promise.resolve({
             invoiceAddress: "fibd1x",
             paymentHashHex: sha256Hex(input.preimage),
-            amountShannons: input.priceShannons,
+            amountShannons: base.rate.isInflated ? input.priceShannons + 1n : input.priceShannons,
           });
         },
         readInvoiceStatus: () => Promise.resolve("Paid" as const),
@@ -527,6 +528,39 @@ describe("daily caps", () => {
     expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(1);
   });
 
+  it("gives the unit back when an invoice above the quote is refused for an idempotent request", async () => {
+    const { gate, ledger, clock, rate } = capped(1);
+    rate.isInflated = true;
+    expect(await gate.challenge({ ...request, idempotencyKey: "k1" })).toEqual({
+      refuse: "INVOICE_ABOVE_QUOTE",
+    });
+    expect(ledger.snapshot(clock.nowMs, 1).caps.models[MODEL]?.remaining).toBe(1);
+    rate.isInflated = false;
+    expect(await gate.challenge({ ...request, idempotencyKey: "k2" })).toHaveProperty("ok");
+  });
+
+  it("holds an unpaid unit only while its invoice can be paid", async () => {
+    const { gate, clock } = capped(1);
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+    clock.nowMs += Number(INVOICE_EXPIRY_SEC) * 1000 - 1;
+    expect(await gate.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+    clock.nowMs += 1;
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+  });
+
+  it("serves and counts a use paid after its unit lapsed", async () => {
+    const { gate, ledger, clock, preimageOf } = capped(1);
+    const issued = await gate.challenge(request);
+    if (!("ok" in issued)) throw new Error("expected a challenge");
+    clock.nowMs += Number(INVOICE_EXPIRY_SEC) * 1000;
+    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    const served = await gate.authorize({ authorization, model: MODEL }, () =>
+      Promise.resolve("ok"),
+    );
+    expect(served).toMatchObject({ ok: "ok" });
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(1);
+  });
+
   it("takes no second unit for an idempotent retry", async () => {
     const { gate, ledger, created, clock } = capped(1);
     const first = await gate.challenge({ ...request, idempotencyKey: "k1" });
@@ -534,8 +568,60 @@ describe("daily caps", () => {
     expect(first).toHaveProperty("ok");
     expect(retry).toEqual(first);
     expect(created).toHaveLength(1);
-    expect(ledger.snapshot(clock.nowMs, 1).caps.models[MODEL]?.remaining).toBe(1);
+    // One unit, held once for both: nothing is used yet, and nothing is left for a new request.
+    expect(ledger.snapshot(clock.nowMs, 1).caps.models[MODEL]).toEqual({
+      cap: 1,
+      used: 0,
+      reserved: 1,
+      remaining: 0,
+    });
     expect(await gate.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+  });
+
+  it("holds the unit as long as an invoice issued late by a retry can be paid", async () => {
+    const { gate, createErrors, clock } = capped(1);
+    const keyed = { ...request, idempotencyKey: "late" };
+    createErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));
+    expect(await gate.challenge(keyed)).toEqual({ wait: "INVOICE_UNCONFIRMED" });
+    // The retry issues the invoice 500 s after the unit was first reserved.
+    clock.nowMs += 500_000;
+    expect(await gate.challenge(keyed)).toHaveProperty("ok");
+    // 700 s after the first reservation the invoice can still be paid, so the unit is still held.
+    clock.nowMs += 200_000;
+    expect(await gate.challenge(request)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+    clock.nowMs += Number(INVOICE_EXPIRY_SEC) * 1000;
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+  });
+
+  it("stops counting a paid chat challenge against its client even when serving fails", async () => {
+    const { gate, preimageOf } = capped(
+      5,
+      createUsageLedger({ limits: { ...capLimits(5), unpaidChallengesPerClient: 1 } }),
+    );
+    const mine = { ...request, client: "c" };
+    const issued = await gate.challenge(mine);
+    if (!("ok" in issued)) throw new Error("expected a challenge");
+    expect(await gate.challenge(mine)).toMatchObject({ refuse: "TOO_MANY_UNPAID" });
+    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    await expect(
+      gate.authorize({ authorization, model: MODEL }, () =>
+        Promise.reject(new Error("provider down")),
+      ),
+    ).rejects.toThrow("provider down");
+    expect(await gate.challenge(mine)).toHaveProperty("ok");
+  });
+
+  it("never hands out a late invoice whose lapsed unit the cap no longer allows", async () => {
+    const { gate, createErrors, clock, created } = capped(1);
+    const keyed = { ...request, idempotencyKey: "too-late" };
+    createErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));
+    expect(await gate.challenge(keyed)).toEqual({ wait: "INVOICE_UNCONFIRMED" });
+    // The first unit lapses and another request takes the cap.
+    clock.nowMs += Number(INVOICE_EXPIRY_SEC) * 1000;
+    expect(await gate.challenge(request)).toHaveProperty("ok");
+    const late = await gate.challenge(keyed);
+    expect(late).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
+    expect(created).toHaveLength(3);
   });
 
   it("frees the unit when the invoice cannot be confirmed", async () => {

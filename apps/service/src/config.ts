@@ -1,4 +1,5 @@
 import { L402_ROOT_KEY_MIN_BYTES, type FiberCurrency } from "@payasyouask/core";
+import { PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
 import type { LedgerLimits } from "#src/usage-ledger.ts";
 
 export type ServiceConfig = {
@@ -21,6 +22,11 @@ export type ServiceConfig = {
   readonly usageFile: string;
   readonly usageLimits: LedgerLimits;
   readonly operatorToken?: string;
+  /**
+   * Header a trusted proxy in front of the service sets to the caller's address, lowercase. Unset:
+   * the TCP peer is the caller. Only its last value is used, the one the nearest proxy appended.
+   */
+  readonly clientAddressHeader?: string;
   readonly secretValues: readonly string[];
 };
 
@@ -73,6 +79,10 @@ const DEFAULT_FREE_TRY_DAILY_CAP = 200;
 const DEFAULT_MODEL_DAILY_CAP = 500;
 const DEFAULT_GLOBAL_DAILY_CAP = 1000;
 const DEFAULT_FREE_TRY_MODEL = "test-model";
+// Enough for a person retrying or opening a few tabs; low enough that one client cannot fill a cap.
+const DEFAULT_UNPAID_CHALLENGES_PER_CLIENT = 10;
+// An HTTP header name (RFC 9110 token).
+const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 // Bounds the table of device hashes kept for the day.
 const MAX_DEVICES_PER_DAY = 100_000;
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/;
@@ -234,7 +244,22 @@ function readModelCaps(env: Env): Map<string, number> {
 
 function readUsageLimits(env: Env): LedgerLimits {
   const freeTryModel = optional(env, "FREE_TRY_MODEL") ?? DEFAULT_FREE_TRY_MODEL;
-  if (!MODEL_NAME_PATTERN.test(freeTryModel)) throw invalid("FREE_TRY_MODEL", "a model name");
+  // A free try is served without a quote, so its model must be one that has a price.
+  if (!MODEL_NAME_PATTERN.test(freeTryModel) || !PLACEHOLDER_QUOTE_TABLE.has(freeTryModel)) {
+    throw invalid(
+      "FREE_TRY_MODEL",
+      `a priced chat model: ${[...PLACEHOLDER_QUOTE_TABLE.keys()].join(", ")}`,
+    );
+  }
+  const unpaidChallengesPerClient = readCount(
+    env,
+    "UNPAID_CHALLENGES_PER_CLIENT",
+    DEFAULT_UNPAID_CHALLENGES_PER_CLIENT,
+  );
+  // Zero would refuse every paid request.
+  if (unpaidChallengesPerClient < 1) {
+    throw invalid("UNPAID_CHALLENGES_PER_CLIENT", `an integer from 1 to ${String(MAX_CAP)}`);
+  }
   return {
     freeTriesPerDevicePerDay: readCount(
       env,
@@ -247,7 +272,16 @@ function readUsageLimits(env: Env): LedgerLimits {
     defaultModelDailyCap: readCount(env, "MODEL_DAILY_CAP", DEFAULT_MODEL_DAILY_CAP),
     globalDailyCap: readCount(env, "GLOBAL_DAILY_CAP", DEFAULT_GLOBAL_DAILY_CAP),
     maxDevicesPerDay: MAX_DEVICES_PER_DAY,
+    unpaidChallengesPerClient,
   };
+}
+
+function readClientAddressHeader(env: Env): string | undefined {
+  const value = optional(env, "CLIENT_ADDRESS_HEADER");
+  if (value === undefined) return undefined;
+  if (!HEADER_NAME_PATTERN.test(value))
+    throw invalid("CLIENT_ADDRESS_HEADER", "an HTTP header name");
+  return value.toLowerCase();
 }
 
 function readOperatorToken(env: Env): string | undefined {
@@ -305,6 +339,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
   const usageLimits = readUsageLimits(env);
   const operatorToken = readOperatorToken(env);
+  const clientAddressHeader = readClientAddressHeader(env);
   // A rate URL may carry an API key, so it is redacted like a secret.
   const secretValues = [
     rootKey.hex,
@@ -330,6 +365,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     usageFile: optional(env, "USAGE_FILE") ?? DEFAULT_USAGE_FILE,
     usageLimits,
     ...(operatorToken === undefined ? {} : { operatorToken }),
+    ...(clientAddressHeader === undefined ? {} : { clientAddressHeader }),
     secretValues,
   };
 }
