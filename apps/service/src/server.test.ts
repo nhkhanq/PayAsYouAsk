@@ -855,6 +855,39 @@ describe("free tries and daily caps", () => {
     expect(paid.headers.get("x-free-tries-reset-at")).toBeNull();
   });
 
+  it("sends a retried free try that became a paid challenge back to that challenge", async () => {
+    const { url, ledger, clock } = await start({ freeTryDailyCap: 1 });
+    clock.nowMs = Date.UTC(2026, 11, 7, 23, 59);
+    expect((await chat(url, { "free-try-device": "device-id-other-0123456789" })).status).toBe(200);
+    const headers = {
+      "free-try-device": DEVICE,
+      "pay-if-not-free": "1",
+      "idempotency-key": "free-k-paid",
+    };
+    const first = await chat(url, headers);
+    expect(first.status).toBe(402);
+    expect(first.headers.get("x-free-try-refused")).toBe("FREE_TRY_POOL_EXHAUSTED");
+    // The reply was lost; by the retry a new UTC day has freed the pool.
+    clock.nowMs += 120_000;
+    const retry = await chat(url, headers);
+    expect(retry.status).toBe(402);
+    expect(retry.headers.get("www-authenticate")).toBe(first.headers.get("www-authenticate"));
+    expect(retry.headers.get("x-free-try-refused")).toBe("FREE_TRY_POOL_EXHAUSTED");
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.freeUses ?? 0).toBe(0);
+    // Without Pay-If-Not-Free nothing was issued, so the next request is decided again.
+    const fresh = await chat(url, { "free-try-device": DEVICE, "idempotency-key": "free-k-new" });
+    expect(fresh.status).toBe(200);
+  });
+
+  it("decides a not-free answer again when the client did not say it would pay", async () => {
+    const { url } = await start({ freeTryDailyCap: 1 });
+    expect((await chat(url, { "free-try-device": "device-id-other-0123456789" })).status).toBe(200);
+    const headers = { "free-try-device": DEVICE, "idempotency-key": "free-k-ask" };
+    expect((await chat(url, headers)).status).toBe(429);
+    const paid = await chat(url, { ...headers, "pay-if-not-free": "1" });
+    expect(paid.status).toBe(402);
+  });
+
   it("replays a served free try for a retry with the same Idempotency-Key, without a second try", async () => {
     const { url, ledger, clock } = await start();
     const headers = { "free-try-device": DEVICE, "idempotency-key": "free-k1" };
@@ -907,6 +940,25 @@ describe("free tries and daily caps", () => {
     // The client wrote the first value; the proxy appended the last one, which is the same caller.
     expect((await from("198.51.100.9, 203.0.113.1")).status).toBe(429);
     expect((await from("203.0.113.2")).status).toBe(402);
+  });
+
+  it("keys the unpaid limit by the for= of a Forwarded header, whatever port it carries", async () => {
+    const { url } = await start({ unpaidChallengesPerClient: 1 }, true, "forwarded");
+    const from = (value: string) => chat(url, { forwarded: value });
+    expect((await from('for="[2001:db8:aa:1::1]:4711";proto=https')).status).toBe(402);
+    expect((await from('for="[2001:db8:aa:1::1]:51000"')).status).toBe(429);
+    expect((await from("for=192.0.2.60:41000;by=203.0.113.43")).status).toBe(402);
+    // The client wrote the first element; the proxy appended the last one, the same caller.
+    expect((await from("for=198.51.100.9, For=192.0.2.60:42000")).status).toBe(429);
+  });
+
+  it("warns once when the client header holds no IP address, without logging its value", async () => {
+    const { url, lines } = await start({}, true, "forwarded");
+    await chat(url, { forwarded: "for=unknown" });
+    await chat(url, { forwarded: 'for="_hidden-proxy"' });
+    const warnings = lines.filter((line) => line.includes("holds no IP address"));
+    expect(warnings).toHaveLength(1);
+    expect(lines.join("\n")).not.toContain("_hidden-proxy");
   });
 
   it("warns once when requests come from a local address and no client header is set", async () => {

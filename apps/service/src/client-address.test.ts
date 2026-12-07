@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientKeyOf, isLocalAddress } from "#src/client-address.ts";
+import { clientKeyFromHeader, clientKeyOf, isLocalAddress } from "#src/client-address.ts";
 
 describe("clientKeyOf", () => {
   it("keeps an IPv4 address, and unwraps an IPv4-mapped IPv6 one", () => {
@@ -31,6 +31,33 @@ describe("clientKeyOf", () => {
   it("uses anything else as given, cut to 64 characters", () => {
     expect(clientKeyOf(" unknown ")).toBe("unknown");
     expect(clientKeyOf("x".repeat(100))).toHaveLength(64);
+  });
+});
+
+describe("clientKeyFromHeader", () => {
+  it("takes the for= of a Forwarded element, quoted or not, with or without a port", () => {
+    const v6 = { key: "2001:db8:aa:1::/64", isAddress: true };
+    expect(clientKeyFromHeader('for="[2001:db8:aa:1::1]:4711"')).toEqual(v6);
+    expect(clientKeyFromHeader('proto=https; For="[2001:db8:aa:1::9]"; by=x')).toEqual(v6);
+    expect(clientKeyFromHeader("for=192.0.2.60:51000;proto=http")).toEqual({
+      key: "192.0.2.60",
+      isAddress: true,
+    });
+    expect(clientKeyFromHeader("for=192.0.2.60")).toEqual({ key: "192.0.2.60", isAddress: true });
+  });
+
+  it("keys a plain header value as clientKeyOf does", () => {
+    expect(clientKeyFromHeader(" 203.0.113.5 ")).toEqual({ key: "203.0.113.5", isAddress: true });
+    expect(clientKeyFromHeader("[2001:db8::1]:443")).toEqual({
+      key: "2001:db8:0:0::/64",
+      isAddress: true,
+    });
+  });
+
+  it("says when the value names no IP address", () => {
+    expect(clientKeyFromHeader("for=unknown")).toEqual({ key: "unknown", isAddress: false });
+    expect(clientKeyFromHeader('for="_hidden"')).toEqual({ key: "_hidden", isAddress: false });
+    expect(clientKeyFromHeader("proxy.example").isAddress).toBe(false);
   });
 });
 

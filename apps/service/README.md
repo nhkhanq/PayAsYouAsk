@@ -52,33 +52,33 @@ enforces free tries and daily budget caps.
 Read from the environment only, once at start. A missing or malformed value stops the process with a message that names
 the variable, never its value.
 
-| Variable                                                  | Required | What                                                                                                |
-| --------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------- |
-| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                           |
-| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                    |
-| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                        |
-| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                              |
-| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them                                                   |
-| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                           |
-| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                       |
-| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                        |
-| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD`     |
-| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                          |
-| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                               |
-| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                     |
-| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`            |
-| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                                  |
-| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`             |
-| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                      |
-| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                  |
-| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default `test-model`                                             |
-| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                 |
-| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                      |
-| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                          |
-| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                         |
-| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                |
-| `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                      |
-| `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For`; unset, the TCP peer |
+| Variable                                                  | Required | What                                                                                                               |
+| --------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                                          |
+| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                                   |
+| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                       |
+| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                             |
+| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them                                                                  |
+| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                          |
+| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                      |
+| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                                       |
+| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD`                    |
+| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                                         |
+| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                                              |
+| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                                    |
+| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`                           |
+| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                                                 |
+| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`                            |
+| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                                     |
+| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                                 |
+| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default `test-model`                                                            |
+| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                |
+| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                     |
+| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                         |
+| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                                        |
+| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                               |
+| `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                                     |
+| `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For` or `Forwarded`; unset, the TCP peer |
 
 `FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
 host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
@@ -193,8 +193,9 @@ Simulated: the caps are placeholders until real model prices are set, and the re
   sends the header only once the person has chosen to pay: a paid challenge holds a cap unit.
 - **Retrying a free try.** A malformed `Idempotency-Key` gets `400 IDEMPOTENCY_KEY_INVALID`, on a free try as on a paid
   request. With a valid one, a retry of a served free try within 600 s gets the same answer and
-  takes no second try; the same key with another body gets `400 IDEMPOTENCY_KEY_REUSED`. A try that failed or was not
-  free is decided again on the retry.
+  takes no second try; the same key with another body gets `400 IDEMPOTENCY_KEY_REUSED`. A try that was not free and,
+  with `Pay-If-Not-Free: 1`, became a paid challenge is kept too: the retry gets that same challenge back, never a free
+  try, even if the pool has freed up since. Any other refusal, or a try that failed, is decided again on the retry.
 - **Caps.** A new request over the cap of its model (`503 MODEL_CAP_REACHED`) or over the global cap
   (`503 DAILY_CAP_REACHED`) is refused before any invoice, with `Retry-After` and `resumesAt` (the next UTC midnight).
   A unit is reserved when the invoice is issued and counted when the use is served (an image: when it is delivered; it
@@ -209,8 +210,10 @@ Simulated: the caps are placeholders until real model prices are set, and the re
   challenge lapses); other clients are not affected and nothing was charged. A challenge counts until it is paid: a
   paid chat token whose serving failed, or a paid image still being generated, no longer counts. A client is the TCP peer, or the last value of `CLIENT_ADDRESS_HEADER` when a trusted proxy
   sets it (if that header is missing, the peer, and one warning is logged; without it, a loopback or private peer, most
-  likely a proxy, also logs one warning). An IPv4 address counts without any port a proxy appended, an IPv6 address by
-  its /64, the block one subscriber usually holds. It is held in memory only while a challenge is unpaid, never saved, logged or
+  likely a proxy, also logs one warning). With `CLIENT_ADDRESS_HEADER=Forwarded`, the `for=` of its last element is used (quoted or not, `for=192.0.2.60:51000`,
+  `for="[2001:db8::1]:4711"`). An IPv4 address counts without any port, an IPv6 address by its /64, the block one
+  subscriber usually holds. A value that names no IP address (`for=unknown`, an obfuscated name) is counted as given,
+  so every caller sharing it shares one limit, and logs one warning without the value. It is held in memory only while a challenge is unpaid, never saved, logged or
   shown.
 - **Operator view.** `GET /operator/spending?days=1..31` (default 7) with `Authorization: Bearer <OPERATOR_TOKEN>`
   shows paid and free uses per model per day and today's caps: for each, `used`, `reserved` (held by unpaid

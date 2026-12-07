@@ -6,7 +6,7 @@ import type { ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
-import { clientKeyOf, isLocalAddress } from "#src/client-address.ts";
+import { clientKeyFromHeader, clientKeyOf, isLocalAddress } from "#src/client-address.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
 import { hashDevice, type FreeTryRefusalCode, type UsageLedger } from "#src/usage-ledger.ts";
@@ -294,12 +294,26 @@ export function createServiceServer(options: ServiceServerOptions): Server {
   // value of its header: earlier values come from the client and could be anything.
   let hasWarnedHeaderMissing = false;
   let hasWarnedLocalPeer = false;
+  let hasWarnedHeaderNotAddress = false;
   const clientOf = (request: IncomingMessage, logger: Logger): string | undefined => {
     const name = options.clientAddressHeader;
     const raw = name === undefined ? undefined : request.headers[name];
     const header = Array.isArray(raw) ? raw.at(-1) : raw;
     const forwarded = header?.split(",").at(-1)?.trim();
-    if (forwarded !== undefined && forwarded !== "") return clientKeyOf(forwarded);
+    if (forwarded !== undefined && forwarded !== "") {
+      const { key, isAddress } = clientKeyFromHeader(forwarded);
+      // Still counted under the value given; every caller with that value shares one limit.
+      if (!isAddress && !hasWarnedHeaderNotAddress) {
+        hasWarnedHeaderNotAddress = true;
+        logger.warn(
+          "client address header holds no IP address; callers sharing its value share one limit",
+          {
+            header: name,
+          },
+        );
+      }
+      return key;
+    }
     // Configured but absent: the proxy did not set it, so every such caller shares its address.
     if (name !== undefined && !hasWarnedHeaderMissing) {
       hasWarnedHeaderMissing = true;
@@ -354,19 +368,25 @@ export function createServiceServer(options: ServiceServerOptions): Server {
   };
 
   // A retry with the same Idempotency-Key gets the first answer again and takes no second try.
-  // Only a served try is kept: a refusal or an error is decided again on the retry.
+  // Kept: a served try, and a "not free" answer that became a paid challenge (`shouldKeepNotFree`), so the
+  // retry goes back to that challenge (the gate replays it by the same key) and is never served free
+  // while that challenge still holds its unit. Any other refusal or an error is decided again.
   const freeTryOnce = (
     free: NonNullable<ServiceServerOptions["freeTries"]>,
     deviceId: string,
     chatRequest: ChatRequest,
-    request: { readonly bodyHash: string; readonly idempotencyKey: string | undefined },
+    request: {
+      readonly bodyHash: string;
+      readonly idempotencyKey: string | undefined;
+      readonly shouldKeepNotFree: boolean;
+    },
     logger: Logger,
   ): Promise<FreeTryOutcome> => {
     if (!DEVICE_ID_PATTERN.test(deviceId)) {
       return Promise.resolve(bodyRefusal("FREE_TRY_DEVICE_INVALID"));
     }
     const deviceHash = hashDevice(free.deviceKey, deviceId);
-    const { bodyHash, idempotencyKey } = request;
+    const { bodyHash, idempotencyKey, shouldKeepNotFree } = request;
     if (idempotencyKey === undefined) return freeTry(free, deviceHash, chatRequest, logger);
     // Scoped to the device, so one device's key never replays another device's answer.
     const replayKey = `${deviceHash}:${idempotencyKey}`;
@@ -397,7 +417,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     };
     freeTry(free, deviceHash, chatRequest, logger).then(
       (result) => {
-        if (!("status" in result) || result.status !== 200) forget();
+        const isServed = "status" in result && result.status === 200;
+        if (!isServed && !(shouldKeepNotFree && "payInstead" in result)) forget();
         settle.resolve(result);
       },
       (error: unknown) => {
@@ -457,14 +478,14 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const deviceId = request.headers["free-try-device"];
     let notFree: Record<string, string> = {};
     if (deviceId !== undefined && freeTries !== undefined) {
+      const isWillingToPay = request.headers["pay-if-not-free"] === "1";
       const outcome = await freeTryOnce(
         freeTries,
         String(deviceId),
         chatRequest,
-        { bodyHash, idempotencyKey },
+        { bodyHash, idempotencyKey, shouldKeepNotFree: isWillingToPay },
         logger,
       );
-      const isWillingToPay = request.headers["pay-if-not-free"] === "1";
       if ("busy" in outcome) {
         // No try could be taken safely. A client that will pay gets its paid challenge anyway.
         if (!isWillingToPay) return waitReply("SERVICE_BUSY");
