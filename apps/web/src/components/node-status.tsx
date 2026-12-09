@@ -62,7 +62,7 @@ export function NodeStatus({ status }: { readonly status: Status }): JSX.Element
     return (
       <div
         className={styles.card}
-        data-state="credit"
+        data-node-state="credit"
         role="status"
         aria-label={t("node.status.label")}
       >
@@ -81,7 +81,7 @@ export function NodeStatus({ status }: { readonly status: Status }): JSX.Element
     return (
       <div
         className={styles.card}
-        data-state="stopped"
+        data-node-state="stopped"
         role="status"
         aria-label={t("node.status.label")}
       >
@@ -95,7 +95,7 @@ export function NodeStatus({ status }: { readonly status: Status }): JSX.Element
   return (
     <div
       className={styles.line}
-      data-state={phase}
+      data-node-state={phase}
       role="status"
       aria-label={t("node.status.label")}
     >

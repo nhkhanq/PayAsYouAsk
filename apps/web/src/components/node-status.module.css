@@ -57,38 +57,38 @@
   height: var(--icon-md);
 }
 
-.line[data-state="starting"],
-.line[data-state="connecting"] {
+.line[data-node-state="starting"],
+.line[data-node-state="connecting"] {
   background: var(--state-pending-bg);
   color: var(--state-pending);
 }
 
-.line[data-state="paused"] {
+.line[data-node-state="paused"] {
   background: var(--state-unknown-bg);
   color: var(--state-unknown);
 }
 
 /* Ready is not paid: a neutral outline, never the paid colour. */
-.line[data-state="ready"] {
+.line[data-node-state="ready"] {
   border-color: var(--border);
   background: var(--surface-raised);
   color: var(--text);
 }
 
-.line[data-state="starting"] .muted,
-.line[data-state="connecting"] .muted,
-.line[data-state="paused"] .muted {
+.line[data-node-state="starting"] .muted,
+.line[data-node-state="connecting"] .muted,
+.line[data-node-state="paused"] .muted {
   color: inherit;
 }
 
-.card[data-state="stopped"] {
+.card[data-node-state="stopped"] {
   border-color: var(--state-failed);
   background: var(--state-failed-bg);
   color: var(--state-failed);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .line[data-state="starting"] .icon {
+  .line[data-node-state="starting"] .icon {
     animation: spin 1.2s linear infinite;
   }
 }
