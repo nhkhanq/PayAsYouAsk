@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -24,6 +24,7 @@ import {
 } from "#src/fixtures/fake-voucher-wallet.ts";
 import { issueVouchers } from "#src/issue-vouchers.ts";
 import { createLogger } from "#src/logger.ts";
+import { GIFT_LINK_TTL_MS, makeGift } from "#src/make-gift.ts";
 import { createRedeemVoucher } from "#src/redeem-voucher.ts";
 import { createResellerServer } from "#src/server.ts";
 import {
@@ -60,7 +61,10 @@ const NODE_CHANNELS = [
   TWO_WAY_USER_CHANNEL.channel,
 ];
 
-async function startKit(write?: VoucherFileWriter): Promise<{
+async function startKit(
+  write?: VoucherFileWriter,
+  now: () => number = () => Date.now(),
+): Promise<{
   readonly url: string;
   readonly lines: string[];
   readonly wallet: FakeVoucherWallet;
@@ -86,7 +90,7 @@ async function startKit(write?: VoucherFileWriter): Promise<{
       logger,
       confirmWaitMs: 50,
       pollIntervalMs: 1,
-      now: () => Date.now(),
+      now,
     }),
     issue: ({ count, valueUsdCents }) =>
       issueVouchers({
@@ -94,6 +98,13 @@ async function startKit(write?: VoucherFileWriter): Promise<{
         valueUsdCents,
         randomBytes: (size) => new Uint8Array(randomBytes(size)),
         nowMs: Date.now(),
+        store,
+      }),
+    gift: ({ code }) =>
+      makeGift({
+        code,
+        randomBytes: (size) => new Uint8Array(randomBytes(size)),
+        nowMs: now(),
         store,
       }),
     operatorToken: OPERATOR_TOKEN,
@@ -447,5 +458,125 @@ describe("logging and CORS", () => {
       network: "testnet",
       rateSimulated: true,
     });
+  });
+});
+
+describe("POST /v1/gifts", () => {
+  // The atomic writer flushes the directory, which some systems refuse; these tests are about
+  // the routes, not the flush.
+  const plainWrite: VoucherFileWriter = (path, body) => {
+    writeFileSync(path, body);
+    return Promise.resolve();
+  };
+
+  async function startGiftKit() {
+    let nowMs = 1_000_000;
+    const kit = await startKit(plainWrite, () => nowMs);
+    const setNow = (ms: number): void => {
+      nowMs = ms;
+    };
+    return { ...kit, setNow, madeAtMs: 1_000_000 };
+  }
+
+  async function makeGiftCode(url: string, code: string): Promise<string> {
+    const response = await post(`${url}/v1/gifts`, { code });
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { giftCode: string };
+    return body.giftCode;
+  }
+
+  it("answers 201 with a gift code and its expiry, never cached, with no operator token", async () => {
+    const { url, madeAtMs } = await startGiftKit();
+    const [code = ""] = await issue(url, 1);
+    const response = await post(`${url}/v1/gifts`, { code });
+    expect(response.status).toBe(201);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = (await response.json()) as { giftCode: string; expiresAtMs: number };
+    expect(body.giftCode).toMatch(/^PAYA(-[0-9A-Z]{4}){7}$/);
+    expect(body.giftCode).not.toBe(code);
+    expect(body.expiresAtMs).toBe(madeAtMs + GIFT_LINK_TTL_MS);
+  });
+
+  it("maps each refused request to its status and code", async () => {
+    const { url } = await startGiftKit();
+    const [used = "", fresh = ""] = await issue(url, 2);
+    await post(`${url}/v1/redeem`, { code: used, address: ADDRESS_A });
+    const giftCode = await makeGiftCode(url, fresh);
+    const cases: readonly (readonly [unknown, number, string])[] = [
+      [{ code: used }, 409, "VOUCHER_USED"],
+      [{ code: giftCode }, 409, "GIFT_NOT_REGIFTABLE"],
+      [{ code: formatVoucherCode(new Uint8Array(VOUCHER_BYTES)) }, 404, "VOUCHER_UNKNOWN"],
+      [{ code: mistype(fresh) }, 400, "VOUCHER_CHECKSUM_INVALID"],
+      [{ code: "PAYA-1234" }, 400, "VOUCHER_FORMAT_INVALID"],
+      [{ code: "x".repeat(101) }, 400, "BODY_INVALID"],
+      [{}, 400, "BODY_INVALID"],
+      ["not json", 400, "BODY_INVALID"],
+    ];
+    for (const [body, status, code] of cases) {
+      const response = await post(`${url}/v1/gifts`, body);
+      expect([response.status, ((await response.json()) as { error: string }).error]).toEqual([
+        status,
+        code,
+      ]);
+    }
+  });
+
+  it("answers 405 to anything but POST", async () => {
+    const { url } = await startGiftKit();
+    expect((await fetch(`${url}/v1/gifts`)).status).toBe(405);
+  });
+
+  it("redeems a gift code once and refuses it after with 409", async () => {
+    const { url } = await startGiftKit();
+    const [code = ""] = await issue(url, 1);
+    const giftCode = await makeGiftCode(url, code);
+    expect((await post(`${url}/v1/redeem`, { code: giftCode, address: ADDRESS_A })).status).toBe(
+      200,
+    );
+    const second = await post(`${url}/v1/redeem`, { code: giftCode, address: ADDRESS_B });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ error: "VOUCHER_USED" });
+  });
+
+  it("refuses an expired gift with 410 and says to ask the sender for a new link", async () => {
+    const { url, setNow, madeAtMs, wallet } = await startGiftKit();
+    const [code = ""] = await issue(url, 1);
+    const giftCode = await makeGiftCode(url, code);
+    setNow(madeAtMs + GIFT_LINK_TTL_MS);
+    const response = await post(`${url}/v1/redeem`, { code: giftCode, address: ADDRESS_A });
+    expect(response.status).toBe(410);
+    expect(await response.json()).toEqual({
+      error: "VOUCHER_EXPIRED",
+      message: "This gift link has expired. Ask the person who sent it for a new one.",
+    });
+    expect(wallet.prepared).toHaveLength(0);
+  });
+
+  it("sends CORS headers to the app's origin only", async () => {
+    const { url } = await startGiftKit();
+    const preflight = (origin: string) =>
+      fetch(`${url}/v1/gifts`, { method: "OPTIONS", headers: { origin } });
+    expect((await preflight(APP_ORIGIN)).headers.get("access-control-allow-origin")).toBe(
+      APP_ORIGIN,
+    );
+    expect(
+      (await preflight("https://elsewhere.example")).headers.get("access-control-allow-origin"),
+    ).toBeNull();
+  });
+
+  it("logs the path and the voucher id, never the giver's code or the gift code", async () => {
+    const { url, lines } = await startGiftKit();
+    const [code = ""] = await issue(url, 1);
+    const giftCode = await makeGiftCode(url, code);
+    await post(`${url}/v1/gifts`, { code: giftCode });
+    await post(`${url}/v1/redeem`, { code: giftCode, address: ADDRESS_A });
+    const logged = lines.join("\n");
+    expect(logged).toContain('"path":"/v1/gifts"');
+    expect(logged).toContain('"msg":"gift made"');
+    for (const secret of [code, giftCode]) {
+      for (const form of [secret, secret.replaceAll("-", ""), secret.slice(5)]) {
+        expect(logged).not.toContain(form);
+      }
+    }
   });
 });

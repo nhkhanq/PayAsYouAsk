@@ -17,13 +17,14 @@ import {
 import { issueVouchers } from "#src/issue-vouchers.ts";
 import { KeyFileError, readVoucherWalletKey } from "#src/key-file.ts";
 import { createLogger } from "#src/logger.ts";
+import { makeGift } from "#src/make-gift.ts";
 import { createRedeemVoucher, reserveSendingInputs } from "#src/redeem-voucher.ts";
 import { createResellerServer } from "#src/server.ts";
 import {
   createVoucherStore,
-  loadVoucherRecords,
+  loadVoucherFile,
   VoucherStoreError,
-  type VoucherRecord,
+  type VoucherFile,
 } from "#src/voucher-store.ts";
 import { createTransferQueue } from "#src/voucher-wallet.ts";
 
@@ -57,9 +58,9 @@ function readKey(config: ResellerConfig): string | undefined {
 }
 
 // A bad voucher file stops the start: carrying on empty would make used codes redeemable again.
-function readRecords(config: ResellerConfig): Map<string, VoucherRecord> | undefined {
+function readVoucherFile(config: ResellerConfig): VoucherFile | undefined {
   try {
-    return loadVoucherRecords(config.voucherStoreFile);
+    return loadVoucherFile(config.voucherStoreFile);
   } catch (error) {
     if (!(error instanceof VoucherStoreError)) throw error;
     fail(
@@ -86,8 +87,9 @@ async function main(): Promise<void> {
   if (config === undefined) return;
   const voucherWalletKey = readKey(config);
   if (voucherWalletKey === undefined) return;
-  const records = readRecords(config);
-  if (records === undefined) return;
+  const voucherFile = readVoucherFile(config);
+  if (voucherFile === undefined) return;
+  const { vouchers: records, gifts } = voucherFile;
   const feeLedgerState = readFeeLedger(config);
   if (feeLedgerState === undefined) return;
   const logger = createLogger({
@@ -96,7 +98,7 @@ async function main(): Promise<void> {
   });
   const clientOwner = openTestnetClient(config.ckbRpcUrl);
   const client = clientOwner.value;
-  const store = createVoucherStore({ path: config.voucherStoreFile, records });
+  const store = createVoucherStore({ path: config.voucherStoreFile, records, gifts });
   const wallet = createCccVoucherWallet({ client, voucherWalletKey });
   const reservedTransfers = await reserveSendingInputs(records.values(), wallet);
   const redeem = createRedeemVoucher({
@@ -139,6 +141,13 @@ async function main(): Promise<void> {
         nowMs: Date.now(),
         store,
       }),
+    gift: ({ code }) =>
+      makeGift({
+        code,
+        randomBytes: (size) => new Uint8Array(randomBytes(size)),
+        nowMs: Date.now(),
+        store,
+      }),
     operatorToken: config.operatorToken,
     ...(config.appOrigin === undefined ? {} : { appOrigin: config.appOrigin }),
     isRateSimulated: config.isRateSimulated,
@@ -168,6 +177,7 @@ async function main(): Promise<void> {
       network: "testnet",
       voucherWalletAddress: walletAddress,
       vouchers: records.size,
+      gifts: gifts.size,
       reservedTransfers,
       ckbRateMicroUsdCentsPerCkb: config.ckbRateMicroUsdCentsPerCkb,
       rateSimulated: config.isRateSimulated,

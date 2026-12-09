@@ -5,7 +5,7 @@ voucher's CKB on layer 1 to the user's in-page node, which then opens a one-way 
 sold, open channels, routing fees earned and float; closes spent or idle channels and opens new channels to the
 service.
 
-Today the kit issues and redeems vouchers on CKB testnet and shows the reseller a dashboard of vouchers, channels,
+Today the kit issues and redeems vouchers on CKB testnet, turns a voucher into a gift link, and shows the reseller a dashboard of vouchers, channels,
 routing fees and float. Closing channels and opening new ones to the service are still to come.
 
 ## May depend on
@@ -33,7 +33,8 @@ routing fees and float. Closing channels and opening new ones to the service are
 | `src/key-file.ts`                     | Reads the voucher wallet's key file; refuses a file other users can read   |
 | `src/logger.ts`                       | JSON log lines; redacts secrets and anything shaped like a voucher code    |
 | `src/issue-vouchers.ts`               | Makes codes, stores only the SHA-256 of each code with its value           |
-| `src/voucher-store.ts`                | The voucher records: single-use claim, atomic JSON file                    |
+| `src/voucher-store.ts`                | The voucher and gift records: single-use claim, atomic JSON file           |
+| `src/make-gift.ts`                    | Swaps an unredeemed voucher for a gift code that expires; stores its hash  |
 | `src/redeem-voucher.ts`               | Checks a code and an address, claims the code, pays it once, waits for CKB |
 | `src/voucher-wallet.ts`               | The wallet interface, CKB status to poll state, one transfer at a time     |
 | `src/ccc-voucher-wallet.ts`           | The wallet on CCC: address check, build, sign, broadcast, read status      |
@@ -97,12 +98,40 @@ and returns at close. Amounts in answers are strings of shannons.
 | `400`  | `BODY_INVALID`, `BODY_TOO_LARGE`                     | The request itself                               |
 | `404`  | `VOUCHER_UNKNOWN`                                    | Not issued by this kit                           |
 | `409`  | `VOUCHER_USED`, "This code was already used."        | Redeemed, or being redeemed, for another address |
+| `410`  | `VOUCHER_EXPIRED`                                    | A gift code past its expiry; voucher untouched   |
 | `503`  | `RATE_UNAVAILABLE`, `TRANSFER_UNAVAILABLE`           | Nothing was sent; code untouched                 |
 
 `200` and `202` carry `rateSimulated`; `202` and `503` carry `Retry-After`.
 
 A `202` with `error: "TRANSFER_NOT_CONFIRMED"` means the node dropped the transaction from its pool. The code stays
 used and a retry sends the same transaction again; the kit never builds a second one for a code.
+
+`POST /v1/gifts`: body `{ "code": "PAYA-..." }`, the giver's own unredeemed voucher code. Answers `201` with
+`{ "giftCode": "PAYA-...", "expiresAtMs": 1765000000000 }`. The app puts the gift code in a link,
+`<app origin>/#/gift/<gift code>`, after the `#`, so the browser never sends it in a request. The kit stores the
+SHA-256 of the gift code with the voucher it spends and its expiry, never the code.
+
+| Status | Body                                                 | Meaning                                  |
+| ------ | ---------------------------------------------------- | ---------------------------------------- |
+| `201`  | `giftCode`, `expiresAtMs`                            | The gift code; shown once                |
+| `400`  | `VOUCHER_FORMAT_INVALID`, `VOUCHER_CHECKSUM_INVALID` | Not a code, or a typing mistake          |
+| `400`  | `BODY_INVALID`, `BODY_TOO_LARGE`                     | The request itself                       |
+| `404`  | `VOUCHER_UNKNOWN`                                    | Not issued by this kit                   |
+| `409`  | `VOUCHER_USED`                                       | Redeemed, or being redeemed              |
+| `409`  | `GIFT_NOT_REGIFTABLE`                                | A gift code, which cannot be given again |
+
+A gift code is redeemed with `POST /v1/redeem` like any voucher code. It spends the voucher it was made from, so the
+voucher pays once whichever code is used: after the gift is redeemed the giver's code answers `VOUCHER_USED`, and the
+other way round. A gift expires 7 days after it was made (`GIFT_LINK_TTL_MS`, a placeholder; the giver cannot choose
+it). After that the gift code answers `410 VOUCHER_EXPIRED` and the giver's own code still redeems, so no value is
+lost and the giver can make a new link. A redemption that began before the expiry finishes after it: the same address
+retrying gets the same transaction. A redemption that sent nothing (`503 TRANSFER_UNAVAILABLE` or `RATE_UNAVAILABLE`)
+releases its claim, so a retry with the gift code after the expiry answers `410 VOUCHER_EXPIRED`; the giver's own code
+still redeems. A giver can make several links for one voucher; the first one redeemed wins.
+
+Gifts are kept in the voucher file under a `gifts` key, and the file version stays 1. A build of the kit from before
+gift links loads such a file but drops the `gifts` key at its next save, so rolling back to it ends every gift link
+made so far (the vouchers themselves are kept, and their own codes still redeem).
 
 `GET /dashboard` (operator): the dashboard page. The browser asks for a user name and password; the password is the
 `OPERATOR_TOKEN`, the user name is ignored. `GET /v1/dashboard` (operator, `Authorization: Bearer <OPERATOR_TOKEN>`):
@@ -151,7 +180,11 @@ not build the transfer, the file could not be written, or an unexpected error be
 - One kit process per voucher file. Two processes on one file can both claim a code.
 - Cells spent by a transaction another process or wallet sent with the voucher wallet's key are not known to the kit;
   a transfer built on them is rejected and its code stays used until the operator acts.
-- A voucher code is a bearer secret: until it is redeemed, anyone who reads it can redeem it.
+- A voucher code is a bearer secret: until it is redeemed, anyone who reads it can redeem it. So is a gift link, until
+  it expires.
+- Making a gift link sends the giver's own code to the kit in the request body, as redeeming does. The kit logs neither
+  code. The gift code itself reaches the kit only when it is redeemed.
+- Gifts are not counted on the dashboard: a gift is a pointer to a voucher, which is counted once.
 - Routing fees are estimates. The node keeps no history of forwarded payments, so at each read the kit adds up how
   much its balance rose on each user channel since the last read, and keeps the fee share of it: rise x rate /
   (1,000,000 + rate), with the rate (millionths) of its channels to the service at that read. A fall is ignored. Fees

@@ -68,12 +68,13 @@ describe("voucherRecordId", () => {
 });
 
 describe("VOUCHER_REDEEM_REFUSAL_CODES", () => {
-  it("names each refusal of a code or address once", () => {
+  it("names each refusal of a code, a gift link or an address once", () => {
     expect([...VOUCHER_REDEEM_REFUSAL_CODES].sort()).toEqual(
       [
         "ADDRESS_INVALID",
         "ADDRESS_NETWORK_MISMATCH",
         "VOUCHER_CHECKSUM_INVALID",
+        "VOUCHER_EXPIRED",
         "VOUCHER_FORMAT_INVALID",
         "VOUCHER_UNKNOWN",
         "VOUCHER_USED",

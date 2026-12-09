@@ -2,7 +2,7 @@
 
 The PayAsYouAsk user app: React and Vite, installable as a PWA. Users redeem vouchers, pay for each AI use from a one-way
 Fiber channel their in-page node opens, see a receipt for every use, back up their keys and withdraw. Today it shows the app shell
-(header, navigation, empty screens); the screens are built from 4 December.
+(header, navigation, empty screens) and makes and opens gift links; the other screens are built from 4 December.
 
 ## Run
 
@@ -14,7 +14,9 @@ pnpm dev        # http://localhost:5173
 pnpm check      # format, lint, typecheck, test, build
 ```
 
-Copy `.env.example` to `.env.local` and set `CKB_RPC_URL` to let the page reach a CKB node at `/ckb`.
+Copy `.env.example` to `.env.local` and set `CKB_RPC_URL` to let the page reach a CKB node at `/ckb`, and
+`VITE_RESELLER_URL` to the reseller kit the page talks to (for example `https://reseller.example`). The kit must list
+the app's origin in its `APP_ORIGIN`.
 
 ## Hosting requirements
 
@@ -36,13 +38,38 @@ Copy `.env.example` to `.env.local` and set `CKB_RPC_URL` to let the page reach 
 | ------------------------------ | ------------------------------------------------------------------ |
 | `src/main.tsx`                 | Entry point                                                        |
 | `src/app.tsx`                  | Composes the language provider, the shell and the current screen   |
-| `src/routes.ts`                | The four routes (`#/chat`, `#/images`, `#/wallet`, `#/help`)       |
+| `src/routes.ts`                | The routes: four in the navigation, and `#/gift`                   |
+| `src/screens/gift-screen.tsx`  | Makes a gift link from a voucher; opens one                        |
+| `src/gift-link.ts`             | Builds a gift link and reads its code from the fragment            |
+| `src/pending-voucher.ts`       | Holds an opened gift code in memory until redemption takes it      |
+| `src/reseller-client.ts`       | Calls the reseller kit (`POST /v1/gifts`)                          |
 | `src/components/app-shell.tsx` | Header, navigation, skip link, main landmark, preview notice       |
 | `src/screens/`                 | One empty screen per route                                         |
 | `src/i18n/`                    | Message catalogues, `t()` and the language provider                |
 | `src/components/drop-mark.tsx` | The PayAsYouAsk mark                                               |
 | `src/styles/tokens.css`        | Design tokens: every color, space, radius and size comes from here |
 | `src/styles/fonts.css`         | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)         |
+
+## Gift links
+
+A user turns a voucher they have not redeemed into a link for a friend: `#/gift` (linked from the wallet screen) asks
+for the voucher code, checks it on the page, and sends it in the body of `POST <VITE_RESELLER_URL>/v1/gifts`. The kit
+answers with a new gift code and its expiry, and the page shows `<app origin>/#/gift/<gift code>` with a copy button.
+
+The gift code travels after the `#`, so a browser never puts it in a request or a `Referer`. Opening the link reads
+the code from the fragment (at load, and again for every later link opened in the same tab), checks its format on the
+page, replaces the address with `#/gift` in place, and keeps the code in memory only (`src/pending-voucher.ts`) for the
+redemption screen to take. Replacing the address clears the code from the address bar and from the back and forward
+entry. The browser's list of visited pages, and the app the link came through, may still hold the full link. No request
+is made with the code until the user redeems it. A broken or mistyped link shows a message and keeps nothing. The page
+checks only the format: whether the gift has expired or was already redeemed is known only when the reseller is asked
+at redemption.
+
+Without `VITE_RESELLER_URL` the giver's form says the app is not connected to a reseller and sends nothing.
+
+The link works once and expires after the period the kit sets. Until it is redeemed it is a bearer secret, like a
+voucher code. Redeeming from the opened link is not built yet: today the gift waits in memory and a reload drops it
+(the link still holds it).
 
 ## Translating
 

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,6 +14,7 @@ import {
   type FakeVoucherWallet,
 } from "#src/fixtures/fake-voucher-wallet.ts";
 import { createLogger } from "#src/logger.ts";
+import { GIFT_LINK_TTL_MS, makeGift } from "#src/make-gift.ts";
 import {
   createRedeemVoucher,
   reserveSendingInputs,
@@ -57,6 +58,7 @@ function setup(
     readonly path?: string;
     readonly wallet?: FakeVoucherWallet;
     readonly rateFn?: () => bigint | undefined;
+    readonly now?: () => number;
   } = {},
 ): Setup {
   const path = options.path ?? join(mkdtempSync(join(tmpdir(), "reseller-redeem-")), "v.json");
@@ -76,7 +78,7 @@ function setup(
     logger: createLogger({ secrets: [], write: (line) => lines.push(line) }),
     confirmWaitMs: options.confirmWaitMs ?? 50,
     pollIntervalMs: 1,
-    now: () => 5000,
+    now: options.now ?? (() => 5000),
   });
   const issue = async (valueUsdCents = 10n): Promise<string> => {
     const code = formatVoucherCode(new Uint8Array(randomBytes(VOUCHER_BYTES)));
@@ -388,5 +390,152 @@ describe("after a restart", () => {
     expect(resumed).toHaveProperty("confirmed");
     expect(wallet.prepared).toHaveLength(1);
     expect(wallet.broadcasts).toEqual(["0xfeed01", "0xfeed01"]);
+  });
+});
+
+describe("redeeming a gift code", () => {
+  const MADE_AT_MS = 10_000;
+  const EXPIRES_AT_MS = MADE_AT_MS + GIFT_LINK_TTL_MS;
+  // The atomic writer flushes the directory, which some systems refuse; these tests are about
+  // gifts, not the flush.
+  const plainWrite: VoucherFileWriter = (path, body) => {
+    writeFileSync(path, body);
+    return Promise.resolve();
+  };
+
+  async function giftSetup(
+    options: { readonly wallet?: FakeVoucherWallet; readonly confirmWaitMs?: number } = {},
+  ) {
+    let nowMs = MADE_AT_MS;
+    const kit = setup({ ...options, write: plainWrite, now: () => nowMs });
+    const code = await kit.issue();
+    const made = await makeGift({
+      code,
+      randomBytes: (size) => new Uint8Array(randomBytes(size)),
+      nowMs: MADE_AT_MS,
+      store: kit.store,
+    });
+    if (!("ok" in made)) throw new Error(`gift refused: ${made.refuse}`);
+    const setNow = (ms: number): void => {
+      nowMs = ms;
+    };
+    return { ...kit, code, giftCode: made.ok.giftCode, setNow };
+  }
+
+  it("pays the voucher's value plus the reserve once, and the voucher is redeemed", async () => {
+    const { wallet, store, redeem, code, giftCode } = await giftSetup();
+    expect(await redeem({ code: giftCode, address: ADDRESS_A })).toMatchObject({
+      confirmed: { amountShannons: TEN_CENTS_SHANNONS, valueUsdCents: 10n },
+    });
+    expect(wallet.prepared).toEqual([{ toAddress: ADDRESS_A, amountShannons: TEN_CENTS_SHANNONS }]);
+    expect(store.get(idOf(code))?.state).toBe("redeemed");
+  });
+
+  it("refuses a second use of the gift, and the original code, with VOUCHER_USED", async () => {
+    const { wallet, redeem, code, giftCode } = await giftSetup();
+    await redeem({ code: giftCode, address: ADDRESS_A });
+    expect(await redeem({ code: giftCode, address: ADDRESS_B })).toEqual({
+      refuse: "VOUCHER_USED",
+    });
+    expect(await redeem({ code, address: ADDRESS_B })).toEqual({ refuse: "VOUCHER_USED" });
+    expect(wallet.prepared).toHaveLength(1);
+  });
+
+  it("refuses the gift with VOUCHER_USED once the giver redeemed the original", async () => {
+    const { wallet, redeem, code, giftCode } = await giftSetup();
+    await redeem({ code, address: ADDRESS_A });
+    expect(await redeem({ code: giftCode, address: ADDRESS_B })).toEqual({
+      refuse: "VOUCHER_USED",
+    });
+    expect(wallet.prepared).toHaveLength(1);
+  });
+
+  it("refuses an expired gift with VOUCHER_EXPIRED, sends nothing, and leaves the voucher issued", async () => {
+    const { wallet, store, redeem, code, giftCode, setNow } = await giftSetup();
+    setNow(EXPIRES_AT_MS);
+    expect(await redeem({ code: giftCode, address: ADDRESS_A })).toEqual({
+      refuse: "VOUCHER_EXPIRED",
+    });
+    expect(wallet.prepared).toHaveLength(0);
+    expect(store.get(idOf(code))?.state).toBe("issued");
+  });
+
+  it("lets the giver redeem the original after the gift expired, so no value is lost", async () => {
+    const { redeem, code, giftCode, setNow } = await giftSetup();
+    setNow(EXPIRES_AT_MS + 1);
+    expect(await redeem({ code: giftCode, address: ADDRESS_A })).toEqual({
+      refuse: "VOUCHER_EXPIRED",
+    });
+    expect(await redeem({ code, address: ADDRESS_B })).toHaveProperty("confirmed");
+  });
+
+  it("is still good one millisecond before its expiry and expired at it", async () => {
+    const before = await giftSetup();
+    before.setNow(EXPIRES_AT_MS - 1);
+    expect(await before.redeem({ code: before.giftCode, address: ADDRESS_A })).toHaveProperty(
+      "confirmed",
+    );
+    const at = await giftSetup();
+    at.setNow(EXPIRES_AT_MS);
+    expect(await at.redeem({ code: at.giftCode, address: ADDRESS_A })).toEqual({
+      refuse: "VOUCHER_EXPIRED",
+    });
+  });
+
+  it("resumes the same transfer for the same address after expiry, never refusing it", async () => {
+    const wallet = createFakeVoucherWallet();
+    wallet.statuses = ["pending"];
+    const { redeem, giftCode, setNow } = await giftSetup({ wallet, confirmWaitMs: 10 });
+    const first = await redeem({ code: giftCode, address: ADDRESS_A });
+    expect(first).toHaveProperty("unconfirmed");
+    setNow(EXPIRES_AT_MS + 1);
+    wallet.statuses = ["committed"];
+    const second = await redeem({ code: giftCode, address: ADDRESS_A });
+    expect(second).toHaveProperty("confirmed");
+    expect(txHashOf(second)).toBe(txHashOf(first));
+    expect(wallet.prepared).toHaveLength(1);
+    expect(await redeem({ code: giftCode, address: ADDRESS_B })).toEqual({
+      refuse: "VOUCHER_USED",
+    });
+  });
+
+  it("pays exactly once for 20 parallel attempts on one gift code", async () => {
+    const { wallet, redeem, giftCode } = await giftSetup();
+    const results = await Promise.all(
+      Array.from({ length: 20 }, (_, index) =>
+        redeem({ code: giftCode, address: `${ADDRESS_B}${String(index)}` }),
+      ),
+    );
+    expect(wallet.prepared).toHaveLength(1);
+    expect(wallet.broadcasts).toHaveLength(1);
+    expect(results.filter((result) => "confirmed" in result)).toHaveLength(1);
+    expect(results.filter((result) => "refuse" in result)).toHaveLength(19);
+  });
+
+  it("pays once when the gift and the original are redeemed at the same time", async () => {
+    const { wallet, redeem, code, giftCode } = await giftSetup();
+    const results = await Promise.all([
+      redeem({ code: giftCode, address: ADDRESS_A }),
+      redeem({ code, address: ADDRESS_B }),
+    ]);
+    expect(wallet.prepared).toHaveLength(1);
+    expect(results).toContainEqual({ refuse: "VOUCHER_USED" });
+  });
+
+  it("logs the voucher id and never either code", async () => {
+    const { lines, redeem, code, giftCode, setNow } = await giftSetup();
+    setNow(EXPIRES_AT_MS);
+    await redeem({ code: giftCode, address: ADDRESS_A });
+    setNow(MADE_AT_MS);
+    await redeem({ code: giftCode, address: ADDRESS_A });
+    await redeem({ code: giftCode, address: ADDRESS_B });
+    const logged = lines.join("\n");
+    expect(logged).toContain(idOf(code).slice(0, 12));
+    expect(logged).toContain("VOUCHER_EXPIRED");
+    for (const secret of [code, giftCode]) {
+      expect(logged).not.toContain(secret);
+      expect(logged).not.toContain(secret.replaceAll("-", ""));
+    }
+    expect(logged).not.toContain(idOf(giftCode).slice(0, 12));
   });
 });

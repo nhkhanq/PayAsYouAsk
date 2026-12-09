@@ -218,7 +218,8 @@ to it when the channel closes. A value of 10 US cents at 0.1 US cent per CKB is 
 reseller stores a voucher without storing its code. Bytes of another length throw a `VoucherInputError`.
 
 `VOUCHER_REDEEM_REFUSAL_CODES` are the refusals the reseller and the app share: `VOUCHER_FORMAT_INVALID`,
-`VOUCHER_CHECKSUM_INVALID`, `VOUCHER_UNKNOWN`, `VOUCHER_USED`, `ADDRESS_INVALID`, `ADDRESS_NETWORK_MISMATCH`.
+`VOUCHER_CHECKSUM_INVALID`, `VOUCHER_UNKNOWN`, `VOUCHER_USED`, `VOUCHER_EXPIRED` (a gift link past its expiry),
+`ADDRESS_INVALID`, `ADDRESS_NETWORK_MISMATCH`.
 
 | Code                         | Refused when                                 |
 | ---------------------------- | -------------------------------------------- |

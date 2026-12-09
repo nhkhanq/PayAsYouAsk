@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { formatVoucherCode, VOUCHER_BYTES } from "@payasyouask/core";
 import axe from "axe-core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,6 +9,7 @@ import { App } from "#src/app.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { en } from "#src/i18n/messages/en.ts";
+import { pendingVoucher } from "#src/pending-voucher.ts";
 import { ROUTES } from "#src/routes.ts";
 
 const SERIOUS = new Set(["serious", "critical"]);
@@ -155,6 +157,17 @@ describe("accessibility (axe, serious and critical)", () => {
     window.location.hash = `#/${route}`;
     await render(<App />);
     expect(await seriousViolations()).toEqual([]);
+  });
+
+  it.each([
+    ["an opened gift link", `#/gift/${formatVoucherCode(new Uint8Array(VOUCHER_BYTES))}`],
+    ["a broken gift link", "#/gift/hello"],
+  ])("finds none on %s", async (_case, hash) => {
+    window.location.hash = hash;
+    await render(<App />);
+    expect(container.querySelector("[data-state]")).not.toBeNull();
+    expect(await seriousViolations()).toEqual([]);
+    pendingVoucher.take();
   });
 
   it("finds none with a second language and the switch shown", async () => {
