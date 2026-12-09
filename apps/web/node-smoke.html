@@ -8,6 +8,9 @@
   <body>
     <h1>In-page node check (development only, testnet)</h1>
     <p>Keys are kept in this browser's localStorage for this check only. Never use real funds.</p>
+    <p>
+      Fill in the reseller pubkey and address before Start: a restored channel reconnects to them.
+    </p>
     <form id="node-smoke">
       <label>Reseller pubkey <input name="resellerPubkey" size="70" /></label><br />
       <label>Reseller wss address <input name="resellerAddress" size="70" /></label><br />
@@ -28,6 +31,7 @@
       <button type="button" data-step="close">Close</button>
       <button type="button" data-step="stop">Stop</button>
     </form>
+    <p id="status" role="status">phase not started</p>
     <pre id="transcript"></pre>
     <script type="module" src="/src/dev/node-smoke.ts"></script>
   </body>

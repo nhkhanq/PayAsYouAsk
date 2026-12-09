@@ -1,0 +1,100 @@
+.line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-round);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  margin: 0 0 var(--space-6);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.text p {
+  margin: 0;
+}
+
+.title {
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.muted {
+  color: var(--text-muted);
+  font-weight: var(--weight-normal);
+}
+
+.icon {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.card .icon {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.line[data-state="starting"],
+.line[data-state="connecting"] {
+  background: var(--state-pending-bg);
+  color: var(--state-pending);
+}
+
+.line[data-state="paused"] {
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+}
+
+/* Ready is not paid: a neutral outline, never the paid colour. */
+.line[data-state="ready"] {
+  border-color: var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.line[data-state="starting"] .muted,
+.line[data-state="connecting"] .muted,
+.line[data-state="paused"] .muted {
+  color: inherit;
+}
+
+.card[data-state="stopped"] {
+  border-color: var(--state-failed);
+  background: var(--state-failed-bg);
+  color: var(--state-failed);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .line[data-state="starting"] .icon {
+    animation: spin 1.2s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

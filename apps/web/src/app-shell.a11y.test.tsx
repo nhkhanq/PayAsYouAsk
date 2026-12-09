@@ -4,13 +4,19 @@ import axe from "axe-core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "#src/app.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { en } from "#src/i18n/messages/en.ts";
 import { pendingVoucher } from "#src/pending-voucher.ts";
 import { ROUTES } from "#src/routes.ts";
+
+const fiberJs = vi.hoisted(() => ({ isImported: false }));
+vi.mock("#src/node/fiber-js-instance.ts", () => {
+  fiberJs.isImported = true;
+  return {};
+});
 
 const SERIOUS = new Set(["serious", "critical"]);
 const SECOND_LOCALE = { ...en, "language.name": "Second" };
@@ -118,6 +124,18 @@ describe("app shell", () => {
   it("shows the preview notice that nothing moves money", async () => {
     await render(<App />);
     expect(container.querySelector("[role=note]")?.textContent).toContain("does not move money");
+  });
+});
+
+describe("browser without page isolation", () => {
+  it("explains credit mode instead of failing, and never loads fiber-js", async () => {
+    expect(globalThis.crossOriginIsolated).not.toBe(true);
+    await render(<App />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    const status = container.querySelector("[role=status]");
+    expect(status?.textContent).toContain(en["node.credit.title"]);
+    expect(status?.textContent).toContain(en["node.credit.howTo"]);
+    expect(fiberJs.isImported).toBe(false);
   });
 });
 

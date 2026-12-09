@@ -54,4 +54,29 @@ export const en = {
     "We could not get an answer from the reseller. Your voucher still works; try again shortly.",
   "help.title": "Help",
   "help.empty": "Answers about vouchers, channels and receipts will live here.",
+  "node.status.label": "Payment node",
+  "node.phase.starting": "Starting the payment node",
+  "node.phase.connecting": "Connecting to your reseller",
+  "node.phase.ready": "Ready",
+  "node.phase.paused": "Paused while this tab is in the background",
+  "node.id": "Node {id}",
+  "node.stopped.startTimeout":
+    "The payment node is taking too long to start. Reload the page to try again.",
+  "node.stopped.startFailed": "The payment node could not start. Reload the page to try again.",
+  "node.stopped.storeFailed":
+    "This browser could not save the node's keys, so the node was not started. " +
+    "Check that site storage is allowed, then reload.",
+  "node.stopped.stopped": "The payment node is stopped. Reload the page to start it again.",
+  "node.storageLost":
+    "This browser no longer has the data of a channel you opened, so the payment node is stopped " +
+    "and will not reconnect. Do not clear this site's data, and ask your reseller for help.",
+  "node.otherTab": "{brand} is already open in another tab. Close it to use this one.",
+  "node.credit.title": "Credit mode on this browser",
+  "node.credit.body":
+    "This browser can't run the payment node that keeps your balance in your channel. Here, a " +
+    "redeemed voucher would become credit with {brand} instead: bought explicitly, shown as " +
+    "credit, and capped at one large voucher.",
+  "node.credit.howTo":
+    "For a balance in your own channel, open this page in Chrome or Edge on Android or a computer.",
+  "node.credit.notYet": "Credit mode is not available yet.",
 } as const;

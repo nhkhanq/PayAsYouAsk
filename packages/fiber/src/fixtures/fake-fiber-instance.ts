@@ -1,4 +1,5 @@
-// Assumes what fiber-js does: one store per IndexedDB prefix, kept across instances.
+// Assumes what fiber-js does: one store per IndexedDB prefix, kept across instances. A peer stays
+// connected until stop; connect_peer by address connects the recorded channel's peer.
 import type { FiberJsInstance } from "#src/in-page-node.ts";
 import {
   channelJson,
@@ -6,12 +7,17 @@ import {
   type FakeHandler,
   type FakeNode,
 } from "#src/fixtures/fake-fiber-js.ts";
+import { LIST_CHANNELS, NODE_INFO } from "#src/fixtures/fnn-0-10-1.ts";
+
+const CHANNEL_PEER = LIST_CHANNELS.reply.result.channels[0]?.pubkey ?? "";
+const PEER_ADDRESS = "/ip4/127.0.0.1/tcp/8228/ws";
 
 export type FakeStores = Map<string, string[]>;
 export type FakeInstance = FiberJsInstance & {
   readonly calls: FakeNode["calls"];
   readonly started: { prefix: string | undefined; keys: Uint8Array[] };
   readonly stops: { count: number };
+  readonly peers: Set<string>;
 };
 
 export function fakeInstance(
@@ -24,6 +30,7 @@ export function fakeInstance(
 ): FakeInstance {
   const started: FakeInstance["started"] = { prefix: undefined, keys: [] };
   const stops = { count: 0 };
+  const peers = new Set<string>();
   const store = (): string[] => {
     const prefix = started.prefix ?? "/wasm";
     const existing = stores.get(prefix) ?? [];
@@ -32,7 +39,14 @@ export function fakeInstance(
   };
   const node = fakeNode({
     ["list_channels"]: () => ({ channels: store().map((id) => channelJson(id, "ChannelReady")) }),
-    ["connect_peer"]: () => null,
+    ["node_info"]: () => NODE_INFO.reply.result,
+    ["connect_peer"]: (params) => {
+      peers.add(typeof params.pubkey === "string" ? params.pubkey : CHANNEL_PEER);
+      return null;
+    },
+    ["list_peers"]: () => ({
+      peers: [...peers].map((pubkey) => ({ pubkey, address: PEER_ADDRESS })),
+    }),
     ["open_channel"]: () => {
       const id = `0x${(store().length + 1).toString(16).padStart(64, "0")}`;
       store().push(id);
@@ -44,6 +58,7 @@ export function fakeInstance(
     calls: node.calls,
     started,
     stops,
+    peers,
     invokeCommand: node.invokeCommand,
     start(_config, fiberKeyPair, ckbSecretKey, _chainSpec, _logLevel, databasePrefix) {
       started.prefix = databasePrefix;
@@ -55,6 +70,7 @@ export function fakeInstance(
     },
     stop: () => {
       stops.count++;
+      peers.clear();
       return Promise.resolve();
     },
   };

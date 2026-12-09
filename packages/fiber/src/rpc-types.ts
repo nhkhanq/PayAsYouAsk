@@ -274,6 +274,11 @@ export type ConnectPeerParams = {
   readonly save?: boolean;
 };
 
+/** `address` is the one this connection used, not every address of the peer (README:1649-1657). */
+export type PeerInfo = { readonly pubkey: string; readonly address: string };
+
+export type ListPeersResult = { readonly peers: readonly PeerInfo[] };
+
 export type ParseInvoiceResult = { readonly invoice: CkbInvoice };
 
 /** `max_fee_rate` is per thousand, default 5 (README:810); `dry_run` sends nothing (README:845). */

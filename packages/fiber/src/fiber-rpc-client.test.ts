@@ -14,6 +14,7 @@ import {
   GRAPH_CHANNELS_INVALID_PARAMS,
   LIST_CHANNELS,
   LIST_CHANNELS_INVALID_PARAMS,
+  LIST_PEERS,
   NEW_INVOICE_EXISTS,
   NEW_INVOICE_HOLD,
   NEW_INVOICE_SHA256,
@@ -536,6 +537,28 @@ describe("nodeInfo", () => {
 
     expect(error.code).toBe("RPC_INVALID_RESPONSE");
     expect(error.message).toContain("node_info.result.pubkey");
+  });
+});
+
+describe("listPeers", () => {
+  it("sends list_peers and returns the connected peers with their address", async () => {
+    const { client, stub } = clientWith(LIST_PEERS.reply);
+
+    const result = await client.listPeers();
+
+    expect(stub.requests[0]?.body.method).toBe("list_peers");
+    expect(result).toEqual({ peers: LIST_PEERS.reply.result.peers });
+  });
+
+  it("throws RPC_INVALID_RESPONSE naming a peer without an address", async () => {
+    const reply = structuredClone(LIST_PEERS.reply);
+    Reflect.deleteProperty(reply.result.peers[0] ?? {}, "address");
+    const { client } = clientWith(reply);
+
+    const error = await rejection(client.listPeers());
+
+    expect(error.code).toBe("RPC_INVALID_RESPONSE");
+    expect(error.message).toContain("list_peers.result.peers[0].address");
   });
 });
 

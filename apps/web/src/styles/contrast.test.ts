@@ -1,4 +1,4 @@
-// eslint-disable-next-line no-restricted-imports -- the test runs in Node and reads the stylesheet source
+// eslint-disable-next-line no-restricted-imports -- a Node test that reads the stylesheet source
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -85,6 +85,9 @@ const TEXT_PAIRS = [
   ["--link", "--surface"],
   ["--action-text", "--action"],
   ["--brand-tint-text", "--brand-tint"],
+  ["--state-pending", "--state-pending-bg"],
+  ["--state-unknown", "--state-unknown-bg"],
+  ["--state-failed", "--state-failed-bg"],
 ] as const;
 
 const NON_TEXT_PAIRS = [

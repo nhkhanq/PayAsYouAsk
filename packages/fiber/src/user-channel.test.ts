@@ -204,6 +204,18 @@ describe("pay", () => {
     expect(sends()).toHaveLength(2);
   });
 
+  it("waitForPayment stops polling when its signal aborts", async () => {
+    const inflight = { ...GET_PAYMENT_FAILED.reply.result, status: "Inflight", failed_error: null };
+    const { ops, node } = setup(payHandlers({ ["get_payment"]: () => inflight }));
+    const controller = new AbortController();
+    const waiting = ops.waitForPayment(INVOICE_HASH, { signal: controller.signal });
+    controller.abort(new Error("stopped"));
+    await expect(waiting).rejects.toThrow("stopped");
+    const polls = node.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(node.calls).toHaveLength(polls);
+  });
+
   it("waitForPayment polls the same hash and never sends again", async () => {
     let reads = 0;
     const { ops, sends } = setup(
@@ -266,7 +278,7 @@ describe("openOneWayChannel", () => {
     },
   );
 
-  it("retries open_channel refused right after connect_peer, then reaches ChannelReady", async () => {
+  it("retries open_channel refused after connect_peer, then reaches ChannelReady", async () => {
     let opens = 0;
     const handlers = {
       ...openHandlers(() => channelJson(NEW_ID, "ChannelReady")),

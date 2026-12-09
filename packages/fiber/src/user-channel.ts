@@ -70,6 +70,8 @@ export type PayResult =
   | { readonly wait: "PAY_NO_ROUTE_YET"; readonly paymentHash: string }
   | PaymentOutcome;
 
+export type PaymentPollOptions = { readonly signal?: AbortSignal };
+
 export type CloseChannelInput = {
   readonly channelId: string;
   readonly closeScript: Script;
@@ -78,8 +80,11 @@ export type CloseChannelInput = {
 
 export type UserChannelOps = {
   readonly openOneWayChannel: (input: OpenOneWayChannelInput) => Promise<OpenResult>;
-  readonly pay: (input: PayInput) => Promise<PayResult>;
-  readonly waitForPayment: (paymentHash: string) => Promise<PaymentOutcome>;
+  readonly pay: (input: PayInput, options?: PaymentPollOptions) => Promise<PayResult>;
+  readonly waitForPayment: (
+    paymentHash: string,
+    options?: PaymentPollOptions,
+  ) => Promise<PaymentOutcome>;
   readonly listChannels: (params?: ListChannelsParams) => Promise<readonly Channel[]>;
   readonly closeChannel: (input: CloseChannelInput) => Promise<PollOutcome<Channel | undefined>>;
 };
@@ -91,7 +96,7 @@ export function maxFeeShannons(amountShannons: bigint, maxFeeRatePerThousand: bi
   return (amountShannons * maxFeeRatePerThousand) / PER_THOUSAND;
 }
 
-// An RPC_ERROR reply is a refusal, so nothing was opened; right after connect_peer the peer may not be ready yet.
+// An RPC_ERROR reply is a refusal: nothing was opened. Just after connect_peer the peer may lag.
 function isRefusal(error: unknown): boolean {
   return error instanceof FiberRpcError && error.code === "RPC_ERROR";
 }
@@ -118,8 +123,13 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
   const { client, intervals, logger } = options;
   const nowMs = options.nowMs ?? Date.now;
 
-  async function waitForPayment(paymentHash: string): Promise<PaymentOutcome> {
+  async function waitForPayment(
+    paymentHash: string,
+    pollOptions: PaymentPollOptions = {},
+  ): Promise<PaymentOutcome> {
+    const { signal } = pollOptions;
     const outcome = await pollUntil({
+      ...(signal === undefined ? {} : { signal }),
       read: () => client.getPayment(paymentHash),
       observe: (payment) => paymentSettledState(payment.status),
       intervalMs: intervals.pollIntervalMs,
@@ -178,7 +188,7 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
       return { ...outcome, temporaryChannelId };
     },
 
-    async pay(input) {
+    async pay(input, pollOptions) {
       const { invoice, quote, maxFeeRatePerThousand } = input;
       if (quote.routingFeeShannons > maxFeeShannons(quote.amountShannons, maxFeeRatePerThousand)) {
         return { refuse: "PAY_FEE_ABOVE_CAP" };
@@ -219,7 +229,7 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
         const code = error instanceof FiberRpcError ? error.code : "UNKNOWN";
         logger?.(`payment ${paymentHash} send error ${code}, polling`);
       }
-      return waitForPayment(paymentHash);
+      return waitForPayment(paymentHash, pollOptions);
     },
 
     waitForPayment,
