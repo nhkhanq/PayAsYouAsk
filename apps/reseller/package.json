@@ -6,11 +6,18 @@
     "#src/*": "./src/*"
   },
   "scripts": {
+    "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke:redeem": "node src/smoke/redeem-smoke.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
     "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "@ckb-ccc/core": "1.23.0",
+    "@payasyouask/core": "workspace:*",
+    "@payasyouask/fiber": "workspace:*"
   }
 }

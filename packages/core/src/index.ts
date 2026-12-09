@@ -1,3 +1,4 @@
+export { constantTimeEqual } from "#src/constant-time-equal.ts";
 export { formatCkb } from "#src/format-ckb.ts";
 export { formatL402Challenge, verifyL402Authorization } from "#src/l402-header.ts";
 export {
@@ -68,6 +69,16 @@ export {
   type VoucherParse,
   type VoucherRefusalCode,
 } from "#src/voucher-code.ts";
+export {
+  ONE_WAY_CHANNEL_RESERVE_SHANNONS,
+  REDEMPTION_AMOUNT_REFUSAL_CODES,
+  redemptionAmountShannons,
+  VOUCHER_REDEEM_REFUSAL_CODES,
+  voucherRecordId,
+  type RedemptionAmount,
+  type RedemptionAmountRefusalCode,
+  type VoucherRedeemRefusalCode,
+} from "#src/voucher-redemption.ts";
 export {
   buildRateQuote,
   checkInvoiceWithinQuote,

@@ -1,0 +1,241 @@
+import { randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { constantTimeEqual, type VoucherRedeemRefusalCode } from "@payasyouask/core";
+import type { IssueResult } from "#src/issue-vouchers.ts";
+import type { Logger } from "#src/logger.ts";
+import type { RedeemedTransfer, RedeemVoucher } from "#src/redeem-voucher.ts";
+
+export type ResellerServerOptions = {
+  readonly logger: Logger;
+  readonly redeem: RedeemVoucher;
+  readonly issue: (input: { count: number; valueUsdCents: bigint }) => Promise<IssueResult>;
+  readonly operatorToken: string;
+  /** Without it, no CORS headers are sent and only same-origin pages can call the kit. */
+  readonly appOrigin?: string;
+  readonly isRateSimulated: boolean;
+};
+
+type Reply = {
+  readonly status: number;
+  readonly body: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
+};
+
+const BODY_MAX_BYTES = 4 * 1024;
+const UNAVAILABLE_RETRY_AFTER_SEC = 5;
+const UNCONFIRMED_RETRY_AFTER_SEC = 10;
+const CODE_MAX_LENGTH = 100;
+const ADDRESS_MAX_LENGTH = 1000;
+const VALUE_PATTERN = /^\d{1,7}$/;
+const PUBLIC_PATHS = new Set(["/health", "/v1/redeem"]);
+
+const REFUSAL_STATUS: Readonly<Record<VoucherRedeemRefusalCode, number>> = {
+  VOUCHER_FORMAT_INVALID: 400,
+  VOUCHER_CHECKSUM_INVALID: 400,
+  ADDRESS_INVALID: 400,
+  ADDRESS_NETWORK_MISMATCH: 400,
+  VOUCHER_UNKNOWN: 404,
+  VOUCHER_USED: 409,
+};
+
+const REFUSAL_MESSAGE: Readonly<Record<VoucherRedeemRefusalCode, string>> = {
+  VOUCHER_FORMAT_INVALID: "This is not a voucher code. Check what you typed.",
+  VOUCHER_CHECKSUM_INVALID: "A character in this code is wrong. Check what you typed.",
+  ADDRESS_INVALID: "This is not a CKB address.",
+  ADDRESS_NETWORK_MISMATCH: "This address is not a testnet address.",
+  VOUCHER_UNKNOWN: "This code was not issued by this reseller.",
+  VOUCHER_USED: "This code was already used.",
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const error = (status: number, code: string): Reply => ({ status, body: { error: code } });
+
+async function readJson(request: IncomingMessage): Promise<Reply | { readonly json: unknown }> {
+  const chunks: Buffer[] = [];
+  let sizeBytes = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    sizeBytes += chunk.length;
+    if (sizeBytes > BODY_MAX_BYTES) return error(400, "BODY_TOO_LARGE");
+    chunks.push(chunk);
+  }
+  try {
+    return { json: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown };
+  } catch {
+    // Converted to an outcome: a body that is not JSON is the client's error.
+    return error(400, "BODY_INVALID");
+  }
+}
+
+function transferView(transfer: RedeemedTransfer, isRateSimulated: boolean) {
+  return {
+    txHash: transfer.txHash,
+    amountShannons: String(transfer.amountShannons),
+    reserveShannons: String(transfer.reserveShannons),
+    valueUsdCents: String(transfer.valueUsdCents),
+    rateSimulated: isRateSimulated,
+  };
+}
+
+function isOperator(request: IncomingMessage, operatorToken: string): boolean {
+  const header = request.headers.authorization ?? "";
+  const presented = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+  const encoder = new TextEncoder();
+  return constantTimeEqual(encoder.encode(presented), encoder.encode(operatorToken));
+}
+
+export function createResellerServer(options: ResellerServerOptions): Server {
+  const { logger, isRateSimulated } = options;
+
+  const redeemReply = async (json: unknown): Promise<Reply> => {
+    if (!isRecord(json)) return error(400, "BODY_INVALID");
+    const { code, address } = json;
+    if (
+      typeof code !== "string" ||
+      typeof address !== "string" ||
+      code.length > CODE_MAX_LENGTH ||
+      address.length > ADDRESS_MAX_LENGTH
+    ) {
+      return error(400, "BODY_INVALID");
+    }
+    const result = await options.redeem({ code, address });
+    if ("refuse" in result) {
+      return {
+        status: REFUSAL_STATUS[result.refuse],
+        body: { error: result.refuse, message: REFUSAL_MESSAGE[result.refuse] },
+      };
+    }
+    if ("unavailable" in result) {
+      return {
+        status: 503,
+        body: { error: result.unavailable, message: "Nothing was sent. Try again shortly." },
+        headers: { "retry-after": String(UNAVAILABLE_RETRY_AFTER_SEC) },
+      };
+    }
+    if ("confirmed" in result) {
+      return {
+        status: 200,
+        body: { status: "confirmed", ...transferView(result.confirmed, isRateSimulated) },
+      };
+    }
+    return {
+      status: 202,
+      body: {
+        status: "unconfirmed",
+        ...(result.isRejected ? { error: "TRANSFER_NOT_CONFIRMED" } : {}),
+        message: "We can't confirm the transfer yet. Try again with the same code and address.",
+        ...transferView(result.unconfirmed, isRateSimulated),
+      },
+      headers: { "retry-after": String(UNCONFIRMED_RETRY_AFTER_SEC) },
+    };
+  };
+
+  const issueReply = async (json: unknown): Promise<Reply> => {
+    if (!isRecord(json)) return error(400, "BODY_INVALID");
+    const { count, valueUsdCents } = json;
+    const value = String(valueUsdCents);
+    const isValueShaped =
+      (typeof valueUsdCents === "string" || typeof valueUsdCents === "number") &&
+      VALUE_PATTERN.test(value);
+    if (typeof count !== "number" || !isValueShaped) return error(400, "BODY_INVALID");
+    const result = await options.issue({ count, valueUsdCents: BigInt(value) });
+    if ("refuse" in result) return error(400, result.refuse);
+    logger.info("vouchers issued", {
+      count: result.ok.length,
+      valueUsdCents: BigInt(value),
+      voucherIds: result.ok.map((voucher) => voucher.voucherId),
+    });
+    return {
+      status: 201,
+      body: {
+        vouchers: result.ok.map((voucher) => ({
+          code: voucher.code,
+          voucherId: voucher.voucherId,
+          valueUsdCents: String(voucher.valueUsdCents),
+        })),
+      },
+    };
+  };
+
+  const route = async (request: IncomingMessage, path: string): Promise<Reply> => {
+    const { method } = request;
+    if (path === "/health") {
+      if (method !== "GET") return error(405, "METHOD_NOT_ALLOWED");
+      return {
+        status: 200,
+        body: { status: "ok", network: "testnet", rateSimulated: isRateSimulated },
+      };
+    }
+    if (path === "/v1/redeem" || path === "/v1/vouchers") {
+      if (method !== "POST") return error(405, "METHOD_NOT_ALLOWED");
+      if (path === "/v1/vouchers" && !isOperator(request, options.operatorToken)) {
+        return error(401, "UNAUTHORIZED");
+      }
+      const body = await readJson(request);
+      if (!("json" in body)) return body;
+      return path === "/v1/redeem" ? redeemReply(body.json) : issueReply(body.json);
+    }
+    return error(404, "NOT_FOUND");
+  };
+
+  const corsHeaders = (request: IncomingMessage, path: string): Record<string, string> => {
+    const origin = request.headers.origin;
+    if (
+      options.appOrigin === undefined ||
+      origin !== options.appOrigin ||
+      !PUBLIC_PATHS.has(path)
+    ) {
+      return {};
+    }
+    return {
+      "access-control-allow-origin": origin,
+      "access-control-allow-methods": "GET, POST",
+      "access-control-allow-headers": "content-type",
+      "access-control-expose-headers": "retry-after, x-request-id",
+      vary: "origin",
+    };
+  };
+
+  const respond = (response: ServerResponse, reply: Reply, headers: Record<string, string>) => {
+    response.writeHead(reply.status, {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...headers,
+      ...reply.headers,
+    });
+    response.end(JSON.stringify(reply.body));
+  };
+
+  return createServer((request, response) => {
+    const requestId = randomUUID();
+    const log = logger.child({ requestId });
+    // Node's parser lets through targets such as `//[`, which no URL can hold.
+    const path = URL.parse(request.url ?? "/", "http://localhost")?.pathname;
+    if (path === undefined) {
+      log.info("request", { method: request.method, status: 400 });
+      respond(response, error(400, "PATH_INVALID"), { "x-request-id": requestId });
+      return;
+    }
+    const headers = { "x-request-id": requestId, ...corsHeaders(request, path) };
+    if (request.method === "OPTIONS") {
+      response.writeHead(204, headers);
+      response.end();
+      return;
+    }
+    route(request, path)
+      .catch((cause: unknown) => {
+        // Converted to an outcome: logged for the operator, the client sees only a code.
+        log.error("request failed", { path, error: cause });
+        return error(500, "INTERNAL_ERROR");
+      })
+      .then((reply) => {
+        log.info("request", { method: request.method, path, status: reply.status });
+        respond(response, reply, headers);
+      })
+      .catch((cause: unknown) => {
+        // Recovered: the client went away while the reply was written.
+        log.warn("reply not written", { path, error: cause });
+      });
+  });
+}
