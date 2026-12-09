@@ -91,6 +91,23 @@ describe("voucher store claims", () => {
   });
 });
 
+describe("voucher store listing", () => {
+  it("lists every record, and changing the list changes nothing in the store", async () => {
+    const store = createVoucherStore({ path: tempFile(), write: () => Promise.resolve() });
+    await store.add([{ id: ID, valueUsdCents: 10n, issuedAtMs: 1000 }]);
+    await store.add([{ id: OTHER_ID, valueUsdCents: 25n, issuedAtMs: 2000 }]);
+    const listed = store.list() as unknown[];
+    expect(listed).toHaveLength(2);
+    listed.length = 0;
+    expect(store.list()).toHaveLength(2);
+    expect(store.get(ID)).toEqual({ state: "issued", valueUsdCents: 10n, issuedAtMs: 1000 });
+  });
+
+  it("lists nothing for an empty store", () => {
+    expect(createVoucherStore({ path: tempFile() }).list()).toEqual([]);
+  });
+});
+
 describe("voucher store file", () => {
   it("keeps sending and redeemed codes used after a reload", async () => {
     const path = tempFile();

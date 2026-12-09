@@ -1,10 +1,19 @@
 import { randomBytes } from "node:crypto";
+import { createFiberRpcClient } from "@payasyouask/fiber";
 import {
   createCccVoucherWallet,
   openTestnetClient,
   voucherWalletAddress,
 } from "#src/ccc-voucher-wallet.ts";
+import { createChannelMonitor } from "#src/channel-monitor.ts";
 import { loadResellerConfig, ResellerConfigError, type ResellerConfig } from "#src/config.ts";
+import { buildDashboard } from "#src/dashboard.ts";
+import {
+  createFeeLedger,
+  FeeLedgerError,
+  loadFeeLedger,
+  type FeeLedgerState,
+} from "#src/fee-ledger.ts";
 import { issueVouchers } from "#src/issue-vouchers.ts";
 import { KeyFileError, readVoucherWalletKey } from "#src/key-file.ts";
 import { createLogger } from "#src/logger.ts";
@@ -61,6 +70,17 @@ function readRecords(config: ResellerConfig): Map<string, VoucherRecord> | undef
   }
 }
 
+// A bad ledger file stops the start: carrying on empty would silently restart the fee count.
+function readFeeLedger(config: ResellerConfig): FeeLedgerState | undefined {
+  try {
+    return loadFeeLedger(config.feeLedgerFile);
+  } catch (error) {
+    if (!(error instanceof FeeLedgerError)) throw error;
+    fail(`FEE_LEDGER_FILE error (${error.code}): ${error.message}. Check ${config.feeLedgerFile}`);
+    return undefined;
+  }
+}
+
 async function main(): Promise<void> {
   const config = readConfig();
   if (config === undefined) return;
@@ -68,6 +88,8 @@ async function main(): Promise<void> {
   if (voucherWalletKey === undefined) return;
   const records = readRecords(config);
   if (records === undefined) return;
+  const feeLedgerState = readFeeLedger(config);
+  if (feeLedgerState === undefined) return;
   const logger = createLogger({
     secrets: [...config.secretValues, voucherWalletKey, voucherWalletKey.slice(2)],
     write: (line) => process.stdout.write(`${line}\n`),
@@ -87,6 +109,25 @@ async function main(): Promise<void> {
     pollIntervalMs: TRANSFER_POLL_INTERVAL_MS,
     now: () => Date.now(),
   });
+  // Only list_channels is called: the dashboard reads, it never changes a channel.
+  const fiberClient = createFiberRpcClient({
+    url: config.fiberRpcUrl,
+    ...(config.fiberRpcToken === undefined ? {} : { authToken: config.fiberRpcToken }),
+  });
+  const ledger = createFeeLedger({
+    path: config.feeLedgerFile,
+    state: feeLedgerState,
+    servicePubkey: config.serviceNodePubkey,
+  });
+  const monitor = createChannelMonitor({
+    client: fiberClient,
+    ledger,
+    logger,
+    servicePubkey: config.serviceNodePubkey,
+    lowFloatThresholdShannons: config.lowFloatThresholdShannons,
+    intervalMs: config.channelPollIntervalMs,
+    nowMs: () => Date.now(),
+  });
   const server = createResellerServer({
     logger,
     redeem,
@@ -101,6 +142,18 @@ async function main(): Promise<void> {
     operatorToken: config.operatorToken,
     ...(config.appOrigin === undefined ? {} : { appOrigin: config.appOrigin }),
     isRateSimulated: config.isRateSimulated,
+    dashboard: () => {
+      const nowMs = Date.now();
+      return buildDashboard({
+        vouchers: store.list(),
+        monitor: monitor.state(),
+        fees: ledger.totals(nowMs),
+        servicePubkey: config.serviceNodePubkey,
+        lowFloatThresholdShannons: config.lowFloatThresholdShannons,
+        isRateSimulated: config.isRateSimulated,
+        nowMs,
+      });
+    },
   });
   const walletAddress = await voucherWalletAddress(client, voucherWalletKey);
   server.once("error", (error: NodeJS.ErrnoException) => {
@@ -118,9 +171,13 @@ async function main(): Promise<void> {
       reservedTransfers,
       ckbRateMicroUsdCentsPerCkb: config.ckbRateMicroUsdCentsPerCkb,
       rateSimulated: config.isRateSimulated,
+      lowFloatThresholdShannons: config.lowFloatThresholdShannons,
+      channelPollIntervalMs: config.channelPollIntervalMs,
     });
+    monitor.start();
   });
   const stop = (): void => {
+    monitor.stop();
     const closed = new Promise<void>((resolve) => {
       server.close(() => {
         resolve();

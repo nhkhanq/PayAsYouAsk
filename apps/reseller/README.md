@@ -5,7 +5,8 @@ voucher's CKB on layer 1 to the user's in-page node, which then opens a one-way 
 sold, open channels, routing fees earned and float; closes spent or idle channels and opens new channels to the
 service.
 
-Today the kit issues and redeems vouchers on CKB testnet. The rest is still to come.
+Today the kit issues and redeems vouchers on CKB testnet and shows the reseller a dashboard of vouchers, channels,
+routing fees and float. Closing channels and opening new ones to the service are still to come.
 
 ## May depend on
 
@@ -36,28 +37,44 @@ Today the kit issues and redeems vouchers on CKB testnet. The rest is still to c
 | `src/redeem-voucher.ts`               | Checks a code and an address, claims the code, pays it once, waits for CKB |
 | `src/voucher-wallet.ts`               | The wallet interface, CKB status to poll state, one transfer at a time     |
 | `src/ccc-voucher-wallet.ts`           | The wallet on CCC: address check, build, sign, broadcast, read status      |
+| `src/voucher-summary.ts`              | Voucher counts and values by state, for the dashboard                      |
+| `src/channel-summary.ts`              | User channels, takings locked and float from the node's channel list       |
+| `src/fee-ledger.ts`                   | Routing fees estimated from the rise on user channels, by UTC day and week |
+| `src/channel-monitor.ts`              | Reads the node's channels on an interval; keeps the last good read         |
+| `src/dashboard.ts`                    | The dashboard's numbers and the low-float alert                            |
+| `src/dashboard-page.ts`               | The dashboard as one HTML page, no script, every value escaped             |
 | `src/server.ts`                       | HTTP routes                                                                |
 | `src/fixtures/fake-voucher-wallet.ts` | A wallet for tests, with scripted statuses; never touches the network      |
+| `src/fixtures/fnn-list-channels.ts`   | `list_channels` replies in the fnn 0.10.1 shape, labelled constructed      |
 | `src/smoke/redeem-smoke.ts`           | Testnet: issues one voucher and redeems it to a given address              |
 | `src/package-manifest.test.ts`        | Checks that dependencies are exact and stay server-side                    |
 
 ## Configuration
 
-| Variable                         | Default             | What                                                     |
-| -------------------------------- | ------------------- | -------------------------------------------------------- |
-| `CKB_NETWORK`                    | required            | Must be `testnet`; anything else stops the start         |
-| `CKB_RPC_URL`                    | CCC's testnet list  | A testnet CKB node: https, or http on loopback           |
-| `VOUCHER_WALLET_KEY_FILE`        | required            | The voucher wallet's key, 64 hex characters, mode 600    |
-| `VOUCHER_STORE_FILE`             | required            | The voucher records (JSON), outside the repository       |
-| `OPERATOR_TOKEN`                 | required            | Bearer token for issuing vouchers, 32 characters or more |
-| `VOUCHER_CKB_RATE_...` (below)   | `100000`            | Price of one CKB in millionths of a US cent; simulated   |
-| `REDEEM_CONFIRM_WAIT_SEC`        | `90`                | How long a redemption waits for the commit (1 to 600)    |
-| `RESELLER_HOST`, `RESELLER_PORT` | `127.0.0.1`, `8090` | Where the kit listens                                    |
-| `APP_ORIGIN`                     | none                | The app's origin, sent CORS headers on the public routes |
+| Variable                         | Default             | What                                                       |
+| -------------------------------- | ------------------- | ---------------------------------------------------------- |
+| `CKB_NETWORK`                    | required            | Must be `testnet`; anything else stops the start           |
+| `CKB_RPC_URL`                    | CCC's testnet list  | A testnet CKB node: https, or http on loopback             |
+| `VOUCHER_WALLET_KEY_FILE`        | required            | The voucher wallet's key, 64 hex characters, mode 600      |
+| `VOUCHER_STORE_FILE`             | required            | The voucher records (JSON), outside the repository         |
+| `OPERATOR_TOKEN`                 | required            | Bearer token for issuing vouchers, 32 characters or more   |
+| `VOUCHER_CKB_RATE_...` (below)   | `100000`            | Price of one CKB in millionths of a US cent; simulated     |
+| `REDEEM_CONFIRM_WAIT_SEC`        | `90`                | How long a redemption waits for the commit (1 to 600)      |
+| `RESELLER_HOST`, `RESELLER_PORT` | `127.0.0.1`, `8090` | Where the kit listens                                      |
+| `APP_ORIGIN`                     | none                | The app's origin, sent CORS headers on the public routes   |
+| `FIBER_RPC_URL`                  | required            | The reseller's own Fiber node; keep it on localhost        |
+| `FIBER_RPC_TOKEN`                | none                | The node's RPC token; then https or loopback only          |
+| `SERVICE_NODE_PUBKEY`            | required            | The service node's public key, 66 hex digits               |
+| `FEE_LEDGER_FILE`                | required            | The routing-fee ledger (JSON); not the voucher or key file |
+| `LOW_FLOAT_THRESHOLD_CKB`        | `1000`              | Alert when float is at or below this; a placeholder        |
+| `CHANNEL_POLL_INTERVAL_SEC`      | `60`                | How often the node's channels are read (5 to 3,600)        |
 
 The rate variable's full name is `VOUCHER_CKB_RATE_MICRO_USD_CENTS_PER_CKB`.
 
-The voucher wallet (the reseller's float) is a plain CKB key the kit holds; keep the file outside the repository and
+The default of 1,000 CKB for `LOW_FLOAT_THRESHOLD_CKB` is a placeholder, not a recommendation: set it to what your
+customers spend between two top-ups of your channels to the service.
+
+The voucher wallet is a plain CKB key the kit holds; keep the file outside the repository and
 readable by its owner only. The kit reads it once at start and never logs it.
 
 ## Routes
@@ -87,6 +104,29 @@ and returns at close. Amounts in answers are strings of shannons.
 A `202` with `error: "TRANSFER_NOT_CONFIRMED"` means the node dropped the transaction from its pool. The code stays
 used and a retry sends the same transaction again; the kit never builds a second one for a code.
 
+`GET /dashboard` (operator): the dashboard page. The browser asks for a user name and password; the password is the
+`OPERATOR_TOKEN`, the user name is ignored. `GET /v1/dashboard` (operator, `Authorization: Bearer <OPERATOR_TOKEN>`):
+the same numbers as JSON, amounts as strings of shannons or US cents:
+
+- `vouchers`: issued, redeemed, being redeemed and not yet redeemed, with their values, and the CKB sent for redeemed
+  ones; `rateSimulated` says whether that CKB was worked out at the simulated rate.
+- `channels`: open, opening and closing user channels (private channels a user's node opened to the kit; a public
+  channel another node opened is not counted), takings locked in open and closing user channels, float (the kit's
+  balance on ready channels to the service), service channels not ready (opening, closing or stale; closed ones are
+  not counted), stale channels. `null` until the node was read once.
+- `fees`: routing fees earned today, this week (from Monday 00:00 UTC) and in total, with `feesEstimated: true` and
+  `sinceMs`, when recording started.
+- `isFloatLow`: `true` when float is at or below the threshold, `null` when the latest read of the node did not
+  succeed.
+- `node`: `status` `fresh`, `failed` (the node refused; `errorCode` says why) or `unknown` (no answer could be
+  read, so the numbers may be old), and `readAtMs`, the time of the last good read.
+
+Neither route carries a user's key, address or transaction, a payment hash, a channel outpoint or a voucher id, and
+the kit never sees what anyone asks the AI. Neither gets CORS headers. The page sends no script and loads nothing from
+elsewhere. The kit only reads its node's channels (`list_channels`); it never opens, changes or closes one. When float
+falls to the threshold the log gets one `warn` (`float low`), and one `info` (`float recovered`) when it rises
+above it again.
+
 `GET /health` answers `{ "status": "ok", "network": "testnet", "rateSimulated": true }`.
 
 ## How a redemption pays once
@@ -112,6 +152,31 @@ not build the transfer, the file could not be written, or an unexpected error be
 - Cells spent by a transaction another process or wallet sent with the voucher wallet's key are not known to the kit;
   a transfer built on them is rejected and its code stays used until the operator acts.
 - A voucher code is a bearer secret: until it is redeemed, anyone who reads it can redeem it.
+- Routing fees are estimates. The node keeps no history of forwarded payments, so at each read the kit adds up how
+  much its balance rose on each user channel since the last read, and keeps the fee share of it: rise x rate /
+  (1,000,000 + rate), with the rate (millionths) of its channels to the service at that read. A fall is ignored. Fees
+  count only from the first read the kit recorded (`since`).
+- Rate: each read is converted at the rate set on the channels to the service at that read, the lowest one if there are
+  several. A rate changed between two reads applies to that whole read's rise. A rise read before any channel to the
+  service was read is not counted.
+- Rounding: rises are kept per day and rate, and each total is rounded down once, so totals can be slightly low and a
+  week's total can be a little more than the sum of its days.
+- First sight: only ready and closing user channels are read. A one-way user channel the kit saw opening and had never
+  read before counts from 0, since the user's node funded all of it. Every other first reading is taken as it stands:
+  the first recorded read, a channel that comes back after being missing or stale, a two-way channel (it holds the
+  kit's own deposit from accepting it), and a channel that opened and became ready between two reads (it is missed).
+  Those understate fees.
+- Any rise on a user channel is taken as a forward: a payment that ends at the kit's node, or money the kit sent out on
+  a two-way user channel and got back, is counted as if it had been forwarded.
+- Fees earned while the kit was stopped are booked on the day of its next read.
+- Takings locked in a two-way user channel include the kit's own deposit from accepting it, not only what the user
+  spent. Takings locked include closing user channels until they are closed.
+- Float and takings are `local_balance` as the node reports it. Whether that includes the channel reserve or amounts
+  of payments in flight has not been checked; nothing is subtracted.
+- The channel numbers come from fnn 0.10.1 replies built for the tests in the recorded reply shape, not from a recording
+  of a reseller node with user channels.
+- After a failed or unanswered read the dashboard shows the last good numbers with their time and does not say
+  whether float is low.
 
 ## Run
 

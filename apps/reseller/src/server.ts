@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { constantTimeEqual, type VoucherRedeemRefusalCode } from "@payasyouask/core";
+import { dashboardJson, type DashboardView } from "#src/dashboard.ts";
+import { renderDashboardPage } from "#src/dashboard-page.ts";
 import type { IssueResult } from "#src/issue-vouchers.ts";
 import type { Logger } from "#src/logger.ts";
 import type { RedeemedTransfer, RedeemVoucher } from "#src/redeem-voucher.ts";
@@ -13,12 +15,16 @@ export type ResellerServerOptions = {
   /** Without it, no CORS headers are sent and only same-origin pages can call the kit. */
   readonly appOrigin?: string;
   readonly isRateSimulated: boolean;
+  /** Read only: counts and sums, never a user's key, address or request. */
+  readonly dashboard: () => DashboardView;
 };
 
 type Reply = {
   readonly status: number;
   readonly body: unknown;
   readonly headers?: Readonly<Record<string, string>>;
+  /** Sent as the page instead of `body` as JSON. */
+  readonly html?: string;
 };
 
 const BODY_MAX_BYTES = 4 * 1024;
@@ -28,6 +34,16 @@ const CODE_MAX_LENGTH = 100;
 const ADDRESS_MAX_LENGTH = 1000;
 const VALUE_PATTERN = /^\d{1,7}$/;
 const PUBLIC_PATHS = new Set(["/health", "/v1/redeem"]);
+const BASIC_REALM = 'Basic realm="reseller"';
+// The page has no script and loads nothing; its one style element is inline.
+const PAGE_HEADERS: Readonly<Record<string, string>> = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "x-frame-options": "DENY",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+};
 
 const REFUSAL_STATUS: Readonly<Record<VoucherRedeemRefusalCode, number>> = {
   VOUCHER_FORMAT_INVALID: 400,
@@ -78,9 +94,23 @@ function transferView(transfer: RedeemedTransfer, isRateSimulated: boolean) {
   };
 }
 
-function isOperator(request: IncomingMessage, operatorToken: string): boolean {
-  const header = request.headers.authorization ?? "";
-  const presented = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+// JSON routes take the token as a Bearer; the page takes it as the Basic password, which a
+// browser can ask for, with any user name.
+function presentedToken(header: string, scheme: "Bearer" | "Basic"): string {
+  if (!header.startsWith(`${scheme} `)) return "";
+  const credential = header.slice(scheme.length + 1);
+  if (scheme === "Bearer") return credential;
+  const decoded = Buffer.from(credential, "base64").toString("utf8");
+  const colon = decoded.indexOf(":");
+  return colon === -1 ? "" : decoded.slice(colon + 1);
+}
+
+function isOperator(
+  request: IncomingMessage,
+  operatorToken: string,
+  scheme: "Bearer" | "Basic" = "Bearer",
+): boolean {
+  const presented = presentedToken(request.headers.authorization ?? "", scheme);
   const encoder = new TextEncoder();
   return constantTimeEqual(encoder.encode(presented), encoder.encode(operatorToken));
 }
@@ -167,6 +197,23 @@ export function createResellerServer(options: ResellerServerOptions): Server {
         body: { status: "ok", network: "testnet", rateSimulated: isRateSimulated },
       };
     }
+    if (path === "/dashboard") {
+      if (method !== "GET") return error(405, "METHOD_NOT_ALLOWED");
+      if (!isOperator(request, options.operatorToken, "Basic")) {
+        return { ...error(401, "UNAUTHORIZED"), headers: { "www-authenticate": BASIC_REALM } };
+      }
+      return {
+        status: 200,
+        body: undefined,
+        html: renderDashboardPage(options.dashboard()),
+        headers: PAGE_HEADERS,
+      };
+    }
+    if (path === "/v1/dashboard") {
+      if (method !== "GET") return error(405, "METHOD_NOT_ALLOWED");
+      if (!isOperator(request, options.operatorToken)) return error(401, "UNAUTHORIZED");
+      return { status: 200, body: dashboardJson(options.dashboard()) };
+    }
     if (path === "/v1/redeem" || path === "/v1/vouchers") {
       if (method !== "POST") return error(405, "METHOD_NOT_ALLOWED");
       if (path === "/v1/vouchers" && !isOperator(request, options.operatorToken)) {
@@ -204,7 +251,7 @@ export function createResellerServer(options: ResellerServerOptions): Server {
       ...headers,
       ...reply.headers,
     });
-    response.end(JSON.stringify(reply.body));
+    response.end(reply.html ?? JSON.stringify(reply.body));
   };
 
   return createServer((request, response) => {
