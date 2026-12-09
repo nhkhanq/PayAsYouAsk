@@ -1,5 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { createFiberRpcClient } from "@payasyouask/fiber";
+import {
+  ChatAnswerError,
+  createChatGateway,
+  type ChatGateway,
+  type ChatRoute,
+} from "#src/chat-gateway.ts";
+import {
+  CHAT_MODELS,
+  chatQuoteTable,
+  offeredChatModels,
+  type OfferedChatModel,
+} from "#src/chat-models.ts";
+import { createSimulatedChatProvider } from "#src/chat-provider.ts";
 import { loadServiceConfig, ServiceConfigError, type ServiceConfig } from "#src/config.ts";
 import { createHttpRateSource, createUsdPerCkbParser } from "#src/http-rate-source.ts";
 import { createSimulatedImageGenerator } from "#src/image-generator.ts";
@@ -9,15 +22,12 @@ import { createL402Gate } from "#src/l402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
+import { createOpenAiCompatibleChatProvider } from "#src/openai-compatible-chat-provider.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
-import {
-  PLACEHOLDER_IMAGE_QUOTE_TABLE,
-  PLACEHOLDER_QUOTE_TABLE,
-  type QuoteTable,
-} from "#src/quote.ts";
+import { PLACEHOLDER_IMAGE_QUOTE_TABLE, type QuoteTable } from "#src/quote.ts";
 import { createRateProvider, createSingleFlight, type RateSource } from "#src/rate-source.ts";
 import { startupLogFields } from "#src/startup-log.ts";
-import { createServiceServer, type ServeUse } from "#src/server.ts";
+import { createServiceServer, serveFromGateway, type ServeFreeTry } from "#src/server.ts";
 import { createUsageLedger, type UsageState } from "#src/usage-ledger.ts";
 import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
@@ -36,14 +46,43 @@ const SHUTDOWN_IMAGES_MS = 10_000;
 // Simulated: 0.1 US cent per CKB, used only when no rate source is configured.
 const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
-// Simulated: no model is called until the providers are connected.
-const simulatedUse: ServeUse = (grant) =>
-  Promise.resolve({ model: grant.model, reply: "Simulated reply.", simulated: true });
+const CHAT_TIMEOUTS = {
+  firstDeltaTimeoutMs: 30_000,
+  idleTimeoutMs: 30_000,
+  answerTimeoutMs: 120_000,
+};
 
-const simulatedFreeTry: NonNullable<
-  Parameters<typeof createServiceServer>[0]["freeTries"]
->["serve"] = (request) =>
-  Promise.resolve({ model: request.model, reply: "Simulated reply.", simulated: true });
+function chatRoutes(offered: readonly OfferedChatModel[]): Map<string, ChatRoute> {
+  const simulated = createSimulatedChatProvider();
+  return new Map(
+    offered.map(({ name, connection }): [string, ChatRoute] => [
+      name,
+      connection === undefined
+        ? { provider: simulated, providerModelId: name, simulated: true }
+        : {
+            provider: createOpenAiCompatibleChatProvider({
+              baseUrl: connection.model.baseUrl,
+              providerApiKey: connection.providerApiKey,
+              fetch,
+              maxTokensField: connection.model.maxTokensField,
+              timeouts: CHAT_TIMEOUTS,
+            }),
+            providerModelId: connection.model.providerModelId,
+            simulated: false,
+          },
+    ]),
+  );
+}
+
+// A free try has no token, so its cap is the table's.
+const serveFreeTryFrom =
+  (gateway: ChatGateway, prices: QuoteTable): ServeFreeTry =>
+  (request, sink, signal) => {
+    const entry = prices.get(request.model);
+    if (entry === undefined) return Promise.reject(new ChatAnswerError("MODEL_NOT_OFFERED", 0));
+    const { outputCapTokens } = entry;
+    return gateway.answer({ ...request, outputCapTokens }, sink, signal);
+  };
 
 function readConfig(): ServiceConfig | undefined {
   try {
@@ -63,8 +102,8 @@ function readUsageState(config: ServiceConfig): UsageState | undefined {
   } catch (error) {
     if (!(error instanceof UsageStoreError)) throw error;
     process.stderr.write(
-      `Usage file error (${error.code}): ${error.message}. Check or move USAGE_FILE ${config.usageFile}
-`,
+      `Usage file error (${error.code}): ${error.message}. ` +
+        `Check or move USAGE_FILE ${config.usageFile}\n`,
     );
     process.exitCode = 1;
     return undefined;
@@ -161,11 +200,14 @@ function main(): void {
       validitySec: config.quoteValiditySec,
       isSimulated: true,
     });
+  const offeredChat = offeredChatModels(CHAT_MODELS, config.providerApiKeys);
+  const chatPrices = chatQuoteTable(offeredChat);
+  const chatGateway = createChatGateway({ routes: chatRoutes(offeredChat) });
   const gate = createL402Gate({
     l402RootKey: config.l402RootKey,
     node: invoiceNode,
     usedTokens: createMemoryUsedTokenStore(),
-    quotes: bookFor(PLACEHOLDER_QUOTE_TABLE),
+    quotes: bookFor(chatPrices),
     now: () => Date.now(),
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
     budget: ledger,
@@ -187,10 +229,14 @@ function main(): void {
     logger,
     probeNode,
     gate,
-    serveUse: simulatedUse,
+    serveUse: serveFromGateway(chatGateway),
     images,
-    quotes: bookFor(new Map([...PLACEHOLDER_QUOTE_TABLE, ...PLACEHOLDER_IMAGE_QUOTE_TABLE])),
-    freeTries: { ledger, deviceKey: config.l402RootKey, serve: simulatedFreeTry },
+    quotes: bookFor(new Map([...chatPrices, ...PLACEHOLDER_IMAGE_QUOTE_TABLE])),
+    freeTries: {
+      ledger,
+      deviceKey: config.l402RootKey,
+      serve: serveFreeTryFrom(chatGateway, chatPrices),
+    },
     ...(config.clientAddressHeader === undefined
       ? {}
       : { clientAddressHeader: config.clientAddressHeader }),
@@ -212,7 +258,10 @@ function main(): void {
     process.exitCode = 1;
   });
   server.listen(config.port, config.host, () => {
-    logger.info("service started", startupLogFields({ ...config, isRateSimulated }));
+    logger.info(
+      "service started",
+      startupLogFields({ ...config, isRateSimulated, chatModels: offeredChat }),
+    );
   });
   // On a normal stop: take no new requests, let running ones finish (and count their uses), then
   // save the counts not yet written, then exit.
@@ -230,8 +279,8 @@ function main(): void {
     const saved = async (): Promise<boolean> =>
       Promise.race([usageWriter.flush(), within(SHUTDOWN_FLUSH_MS).then(() => false)]);
     void Promise.race([closed, within(SHUTDOWN_GRACE_MS)])
-      // Undecided holds are cancelled, so their payers' funds return now; a settle already under way
-      // is waited for, so a payer is not charged for an image the stop would then lose.
+      // Undecided holds are cancelled, so their payers' funds return now; a settle under way is
+      // waited for, so a payer is not charged for an image the stop would then lose.
       .then(() => Promise.race([images.drain(), within(SHUTDOWN_IMAGES_MS)]))
       .then(async () => {
         images.stop();

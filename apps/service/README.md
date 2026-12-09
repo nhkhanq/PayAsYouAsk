@@ -22,30 +22,35 @@ enforces free tries and daily budget caps.
 
 ## Contents
 
-| Module                          | What                                                                                    |
-| ------------------------------- | --------------------------------------------------------------------------------------- |
-| `src/main.ts`                   | Entry point: reads the configuration, starts the HTTP server                            |
-| `src/config.ts`                 | Reads and validates the environment; a bad value stops the start                        |
-| `src/logger.ts`                 | JSON log lines with every secret value redacted                                         |
-| `src/node-probe.ts`             | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                  |
-| `src/server.ts`                 | HTTP server: health, chat and image routes, a request id per response                   |
-| `src/l402-gate.ts`              | Issues the `402` challenge and serves a paid token once                                 |
-| `src/invoice-node.ts`           | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel  |
-| `src/image-jobs.ts`             | Image holds: watch, generate, settle on delivery, cancel otherwise                      |
-| `src/image-generator.ts`        | Image generator interface and the simulated generator                                   |
-| `src/quote.ts`                  | Price in US cents and output cap per model (placeholder table, simulated prices)        |
-| `src/quote-book.ts`             | Quotes each model from the cached rate: price, fee estimate, validity                   |
-| `src/rate-source.ts`            | Rate source interface, fallback chain with the last good reading, a fake for tests      |
-| `src/http-rate-source.ts`       | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading  |
-| `src/usage-ledger.ts`           | Daily uses per model, free tries per device, reservations, caps (in memory)             |
-| `src/usage-store.ts`            | Saves and loads the usage counts as one JSON file, written atomically                   |
-| `src/usage-writer.ts`           | Saves the counts in the background: changes within a second in one write, one at a time |
-| `src/operator-view.ts`          | The operator's report of uses per model per day                                         |
-| `src/used-tokens.ts`            | Tokens claimed or served, in memory                                                     |
-| `src/pending-challenges.ts`     | Challenges already issued per `Idempotency-Key`, in memory                              |
-| `src/smoke/l402-smoke.ts`       | Devnet test: one real payment unlocks exactly one request                               |
-| `src/smoke/image-hold-smoke.ts` | Devnet test: a delivered image is charged, a failed one is not                          |
-| `src/package-manifest.test.ts`  | Checks that dependencies are exact and stay server-side                                 |
+| Module                                   | What                                                                                    |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| `src/main.ts`                            | Entry point: reads the configuration, starts the HTTP server                            |
+| `src/config.ts`                          | Reads and validates the environment; a bad value stops the start                        |
+| `src/logger.ts`                          | JSON log lines with every secret value redacted                                         |
+| `src/node-probe.ts`                      | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                  |
+| `src/server.ts`                          | HTTP server: health, chat and image routes, a request id per response                   |
+| `src/l402-gate.ts`                       | Issues the `402` challenge and serves a paid token once                                 |
+| `src/invoice-node.ts`                    | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel  |
+| `src/image-jobs.ts`                      | Image holds: watch, generate, settle on delivery, cancel otherwise                      |
+| `src/chat-provider.ts`                   | Chat provider interface, its error codes and the simulated provider                     |
+| `src/openai-compatible-chat-provider.ts` | Streams one answer from an OpenAI-format chat completions endpoint over `fetch`         |
+| `src/chat-gateway.ts`                    | Model to provider, retries before the first delta, the local output cap                 |
+| `src/chat-models.ts`                     | Chat models: provider, model id, price and output cap; which are offered                |
+| `src/image-generator.ts`                 | Image generator interface and the simulated generator                                   |
+| `src/quote.ts`                           | Price in US cents and output cap per model (placeholder table, simulated prices)        |
+| `src/quote-book.ts`                      | Quotes each model from the cached rate: price, fee estimate, validity                   |
+| `src/rate-source.ts`                     | Rate source interface, fallback chain with the last good reading, a fake for tests      |
+| `src/http-rate-source.ts`                | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading  |
+| `src/usage-ledger.ts`                    | Daily uses per model, free tries per device, reservations, caps (in memory)             |
+| `src/usage-store.ts`                     | Saves and loads the usage counts as one JSON file, written atomically                   |
+| `src/usage-writer.ts`                    | Saves the counts in the background: changes within a second in one write, one at a time |
+| `src/operator-view.ts`                   | The operator's report of uses per model per day                                         |
+| `src/used-tokens.ts`                     | Tokens claimed or served, in memory                                                     |
+| `src/pending-challenges.ts`              | Challenges already issued per `Idempotency-Key`, in memory                              |
+| `src/smoke/l402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                               |
+| `src/smoke/image-hold-smoke.ts`          | Devnet test: a delivered image is charged, a failed one is not                          |
+| `src/smoke/chat-provider-smoke.ts`       | Manual test against the real provider: a streamed answer and a cut at a small cap       |
+| `src/package-manifest.test.ts`           | Checks that dependencies are exact and stay server-side                                 |
 
 ## Configuration
 
@@ -58,7 +63,7 @@ the variable, never its value.
 | `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                                   |
 | `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                       |
 | `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                             |
-| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them                                                                  |
+| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models    |
 | `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                          |
 | `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                      |
 | `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                                       |
@@ -107,8 +112,46 @@ Body: JSON `{"model": string, "prompt": string}`, at most 16 KiB.
    hex, no `0x`). The service checks the token, `sha256(preimage)` against the payment hash, and that its node reports
    the invoice `Paid`, then serves the request once.
 
-The reply is simulated (`{"model", "reply", "simulated": true}`) until the model providers are connected. Prices are a
-placeholder: `test-model` at 1 US cent, output capped at 1,024 tokens; it is converted to CKB at the current rate.
+The answer streams back as JSON lines (`Content-Type: application/x-ndjson`): one `{"delta": "..."}` per piece of text,
+then `{"done": true, "model": "...", "finishReason": "stop" | "length"}`. `length` means the answer reached the model's
+output cap; to read on, send a new, separately paid request whose prompt asks to continue (the service keeps no history).
+A simulated answer carries `"simulated": true` in its last line and the header `X-Simulated: true`.
+
+Models (prices are placeholders, simulated, converted to CKB at the current rate):
+
+| Model          | Answered by                             | Price      | Output cap   | Offered when                         |
+| -------------- | --------------------------------------- | ---------- | ------------ | ------------------------------------ |
+| `test-model`   | The simulated provider (a fixed answer) | 1 US cent  | 1,024 tokens | Always                               |
+| `fast-chat`    | OpenRouter, `openai/gpt-4o-mini`        | 1 US cent  | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `premium-chat` | OpenRouter, `openai/gpt-4o`             | 5 US cents | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+
+The output cap is bound in the token when the price is quoted: a paid request gets the cap it paid for, even if the
+table changes. It is sent to the provider, and the service itself stops forwarding at 8 UTF-16 code units per token of
+the cap, aborting the provider call. The token cap itself is enforced by the provider; the service's cut-off is a
+character backstop, so an answer the provider does not cap stops at that many characters, not at an exact token count.
+
+When the provider fails (a network error, a timeout, HTTP 408, 409, 429 or 5xx, or a malformed stream) before the first
+delta, the service tries again within the same request, up to three attempts, 0.5 s then 1.5 s apart. A request the
+provider rejects (another 4xx) is not tried again. Then:
+
+- **Nothing was sent yet:** `503 {"error":"ANSWER_UNAVAILABLE"}` with `Retry-After: 2`. The token is still unused:
+  send the same request with the same `Authorization` until the token expires.
+- **Part of the answer was sent:** the stream ends with the line `{"error":"ANSWER_INTERRUPTED"}`. The token is still
+  unused, and the same `Authorization` gets a whole new answer.
+- If the client disconnects, the provider call is aborted and the token stays unused.
+
+The service keeps no prompt and no answer once a request ends, and its log lines carry request ids, payment hashes,
+codes and counts only. Provider keys are sent to the provider only, never in a response; error bodies from the provider
+are never read or relayed.
+
+What is not guaranteed about answers:
+
+- The quality and the content of an answer are the model provider's.
+- A token whose answer fails stays usable until it expires, so a client that keeps disconnecting can start many
+  answers, at the service's cost, on one payment. Each such case is logged as `answer interrupted` with its payment
+  hash.
+- The provider's stream format and its max-tokens field are confirmed by `smoke:chat`, not by the tests, which use a
+  stub provider; the local cap bounds an answer either way.
 
 ## Quotes: `GET /v1/quotes`
 
@@ -176,13 +219,15 @@ What is not guaranteed:
 
 ## Free tries and caps
 
-Simulated: the caps are placeholders until real model prices are set, and the replies are simulated.
+Simulated: the caps are placeholders until real model prices are set.
 
 - **Free tries.** A chat request without `Authorization` and with `Free-Try-Device: <id>` (22 to 64 of `A-Z a-z 0-9 _ -`,
   a random id the app makes once and keeps) is a free try: five per device per UTC day, on `FREE_TRY_MODEL` only, which
-  must be a priced chat model (checked at start). The service keeps only an HMAC of the id, never the id. A served try
-  answers `200` with `X-Free-Tries-Remaining`. A free try that fails to be served is given back. A malformed id gets
-  `400 FREE_TRY_DEVICE_INVALID`.
+  must be an offered chat model (checked at start: a provider model needs its provider key). The service keeps only an
+  HMAC of the id, never the id. A served try streams its answer as a paid one does, with `X-Free-Tries-Remaining`. A
+  free try that fails before any text is sent (`503 ANSWER_UNAVAILABLE`) is given back; one cut after part of its
+  answer was sent (a stream ending with `ANSWER_INTERRUPTED`) counts as used.
+  A malformed id gets `400 FREE_TRY_DEVICE_INVALID`.
 - **When a try is not free.** The sixth try of the day (`429 FREE_TRIES_EXHAUSTED`), a try once the free tries of all
   devices are used (`429 FREE_TRY_POOL_EXHAUSTED`), each with `Retry-After` and `resumesAt` (the next UTC midnight),
   or a model other than `FREE_TRY_MODEL` (`400 FREE_TRY_MODEL_ONLY`) is refused with a message; nothing was charged and
@@ -192,8 +237,8 @@ Simulated: the caps are placeholders until real model prices are set, and the re
   the model was the reason, `X-Free-Tries-Reset-At`. Nothing is charged until the person pays that invoice. The app
   sends the header only once the person has chosen to pay: a paid challenge holds a cap unit.
 - **Retrying a free try.** A malformed `Idempotency-Key` gets `400 IDEMPOTENCY_KEY_INVALID`, on a free try as on a paid
-  request. With a valid one, a retry of a served free try within 600 s gets the same answer and
-  takes no second try; the same key with another body gets `400 IDEMPOTENCY_KEY_REUSED`. A try that was not free and,
+  request. With a valid one, a retry of a served free try within 600 s gets `409 FREE_TRY_ALREADY_SERVED` and takes
+  no second try (the service keeps no copy of the answer to send again); the same key with another body gets `400 IDEMPOTENCY_KEY_REUSED`. A try that was not free and,
   with `Pay-If-Not-Free: 1`, became a paid challenge is kept too: the retry gets that same challenge back, never a free
   try, even if the pool has freed up since. Any other refusal, or a try that failed, is decided again on the retry.
 - **Caps.** A new request over the cap of its model (`503 MODEL_CAP_REACHED`) or over the global cap
@@ -304,6 +349,17 @@ a cancelled, unpaid invoice never unlocks. Each line prints `PASS` or `FAIL`.
 `smoke:image-hold` (same variables) makes **two real hold payments** over a ready channel and changes no channel: the
 first image is delivered (payer `Success`, `sha256(preimage)` equals the hash, invoice `Paid`, image served); the
 second generation fails (payer `Failed`, invoice `Cancelled`, `not_charged`, channel balance unchanged, no TLC left).
+
+## Provider test
+
+Calls the **real provider** with the key from the environment, once per offered provider model: a free try through the
+service's chat route (`200`, JSON lines, a `done` line, no key in the response), then an answer cut at a 16-token cap
+(`finishReason: "length"`), then a check that no log line holds the key or a prompt. It prints `PASS` or `FAIL` lines
+with statuses, finish reasons and sizes only, never the key or the answer. It costs a few provider calls.
+
+```sh
+PROVIDER_OPENROUTER_API_KEY=... pnpm --filter @payasyouask/service smoke:chat
+```
 
 ## Run
 

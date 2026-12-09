@@ -144,7 +144,7 @@ async function main(): Promise<void> {
       now: () => Date.now(),
       randomBytes: (size) => new Uint8Array(randomBytes(size)),
     }),
-    serveUse: () => Promise.resolve({}),
+    serveUse: () => Promise.reject(new Error("this run serves no chat")),
     images,
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

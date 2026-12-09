@@ -1,8 +1,14 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { formatL402Challenge, type L402Grant } from "@payasyouask/core";
+import {
+  ChatAnswerError,
+  type AnswerSink,
+  type ChatAnswer,
+  type ChatGateway,
+} from "#src/chat-gateway.ts";
 import type { ImageContentRefusal, ImageJobs } from "#src/image-jobs.ts";
-import type { ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
+import type { AuthorizeResult, ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
@@ -12,7 +18,27 @@ import { createPendingChallenges } from "#src/pending-challenges.ts";
 import { hashDevice, type FreeTryRefusalCode, type UsageLedger } from "#src/usage-ledger.ts";
 
 export type ChatRequest = { readonly model: string; readonly prompt: string };
-export type ServeUse = (grant: L402Grant, request: ChatRequest) => Promise<unknown>;
+export type ServeUse = (
+  grant: L402Grant,
+  request: ChatRequest,
+  sink: AnswerSink,
+  signal: AbortSignal,
+) => Promise<ChatAnswer>;
+export type ServeFreeTry = (
+  request: ChatRequest,
+  sink: AnswerSink,
+  signal: AbortSignal,
+) => Promise<ChatAnswer>;
+
+// The cap a paid use gets is the one bound in its token, never the current table's.
+export const serveFromGateway =
+  (gateway: ChatGateway): ServeUse =>
+  (grant, request, sink, signal) =>
+    gateway.answer(
+      { model: grant.model, prompt: request.prompt, outputCapTokens: grant.outputCapTokens },
+      sink,
+      signal,
+    );
 
 export type ServiceServerOptions = {
   readonly logger: Logger;
@@ -26,14 +52,14 @@ export type ServiceServerOptions = {
   readonly freeTries?: {
     readonly ledger: Pick<UsageLedger, "takeFreeTry" | "refundFreeTry">;
     readonly deviceKey: Uint8Array;
-    readonly serve: (request: ChatRequest) => Promise<unknown>;
+    readonly serve: ServeFreeTry;
   };
   /** Without it, `/operator/spending` does not exist. */
   readonly operator?: {
     readonly token: string;
     readonly view: (nowMs: number, days: number) => unknown;
   };
-  /** Lowercase header a trusted proxy sets to the caller's address; unset, the TCP peer is the caller. */
+  /** Lowercase header a trusted proxy sets to the caller's address; unset, the TCP peer is it. */
   readonly clientAddressHeader?: string;
   readonly now?: () => number;
   readonly healthProbeTimeoutMs?: number;
@@ -45,7 +71,7 @@ const RETRY_AFTER_SEC = 2;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
 const OPERATOR_DAYS = { min: 1, max: 31, fallback: 7 };
-// A served free try is replayed for a retry with the same Idempotency-Key for this long.
+// A served free try is remembered, without its answer, for a retry with the same Idempotency-Key.
 const FREE_TRY_REPLAY_MS = 600_000;
 const MAX_FREE_TRY_REPLAYS = 10_000;
 const IMAGE_PATH_PATTERN = /^\/v1\/images\/(?:0x)?([0-9a-f]{64})(\/content)?$/;
@@ -91,6 +117,111 @@ type Reply = {
   readonly body: unknown;
   readonly headers?: Readonly<Record<string, string>>;
 };
+
+// The response was already written as an answer stream.
+type Sent = { readonly sent: true; readonly isServed: boolean };
+const SERVED: Sent = { sent: true, isServed: true };
+const INTERRUPTED: Sent = { sent: true, isServed: false };
+
+const NDJSON_HEADERS = {
+  "content-type": "application/x-ndjson; charset=utf-8",
+  "cache-control": "no-store",
+};
+
+const PAID_UNAVAILABLE_MESSAGE =
+  "We could not get an answer yet. Nothing more is charged: " +
+  "send the same request again with the same payment.";
+const FREE_UNAVAILABLE_MESSAGE =
+  "We could not get an answer yet. Your free try was not used: send the same request again.";
+
+const unavailableReply = (message: string): Reply => ({
+  status: 503,
+  body: { error: "ANSWER_UNAVAILABLE", message },
+  headers: { "retry-after": String(RETRY_AFTER_SEC) },
+});
+
+const alreadyServedReply: Reply = {
+  status: 409,
+  body: {
+    error: "FREE_TRY_ALREADY_SERVED",
+    message: "This free try was already answered. No second try was taken.",
+  },
+};
+
+type AnswerStream = {
+  readonly sink: AnswerSink;
+  readonly signal: AbortSignal;
+  readonly hasBegun: () => boolean;
+  readonly finish: (model: string, answer: ChatAnswer) => void;
+  readonly interrupt: () => void;
+};
+
+// Headers go out with the first delta, so a failure before it can still be answered with a 503.
+function openAnswerStream(
+  response: ServerResponse,
+  headers: Readonly<Record<string, string>>,
+): AnswerStream {
+  const controller = new AbortController();
+  // The client left: stop the provider call instead of paying for an answer nobody reads.
+  response.on("close", () => {
+    if (!response.writableFinished) controller.abort();
+  });
+  let hasBegun = false;
+  const begin = (isSimulated: boolean): void => {
+    if (hasBegun) return;
+    hasBegun = true;
+    response.writeHead(200, {
+      ...NDJSON_HEADERS,
+      ...headers,
+      ...(isSimulated ? { "x-simulated": "true" } : {}),
+    });
+  };
+  const line = (value: unknown): string => `${JSON.stringify(value)}\n`;
+  return {
+    signal: controller.signal,
+    sink: {
+      begin,
+      write: (delta) => {
+        response.write(line({ delta }));
+      },
+    },
+    hasBegun: () => hasBegun,
+    finish: (model, answer) => {
+      begin(answer.simulated);
+      const label = answer.simulated ? { simulated: true } : {};
+      response.end(line({ done: true, model, finishReason: answer.finishReason, ...label }));
+    },
+    interrupt: () => {
+      response.end(line({ error: "ANSWER_INTERRUPTED" }));
+    },
+  };
+}
+
+// Converts a failed answer to an outcome: a 503 before the first delta, else a last error line.
+// Any other error is unexpected and rethrown.
+function answerFailed(
+  error: unknown,
+  stream: AnswerStream,
+  logger: Logger,
+  unavailableMessage: string,
+): Reply | Sent {
+  const isAnswerOutcome =
+    error instanceof ChatAnswerError &&
+    (error.code === "ANSWER_UNAVAILABLE" || error.code === "ANSWER_INTERRUPTED");
+  if (!isAnswerOutcome) throw error;
+  const fields = {
+    code: error.code,
+    attempt: error.attempts,
+    ...(error.httpStatus === undefined ? {} : { httpStatus: error.httpStatus }),
+  };
+  if (stream.hasBegun()) {
+    logger.warn("answer interrupted", fields);
+    stream.interrupt();
+    return INTERRUPTED;
+  }
+  logger.warn("answer unavailable", { ...fields, code: "ANSWER_UNAVAILABLE" });
+  return unavailableReply(unavailableMessage);
+}
 
 const waitReply = (code: WaitCode): Reply => ({
   status: 503,
@@ -177,7 +308,9 @@ function unpaidReply(resumesAtMs: number, nowMs: number): Reply {
     status: 429,
     body: {
       error: "TOO_MANY_UNPAID",
-      message: `Too many unpaid requests are open. Pay one of them, or ask again at ${resumesAt}. Nothing was charged.`,
+      message:
+        `Too many unpaid requests are open. Pay one of them, or ask again at ${resumesAt}. ` +
+        "Nothing was charged.",
       resumesAt,
     },
     headers: { "retry-after": retryAfter(resumesAtMs, nowMs) },
@@ -226,7 +359,13 @@ const payInsteadHeaders = ({ code, resumesAtMs }: PayInstead): Record<string, st
 
 // `busy`: no try was taken because the replay table is full; a client that will pay can still pay.
 type FreeTryOutcome =
-  Reply | { readonly payInstead: PayInstead } | { readonly busy: "REPLAY_TABLE_FULL" };
+  Reply | Sent | { readonly payInstead: PayInstead } | { readonly busy: "REPLAY_TABLE_FULL" };
+
+// A retry finds only whether the first was served: the answer itself is never kept.
+const replayOf = (outcome: FreeTryOutcome): FreeTryOutcome => {
+  if (!("sent" in outcome)) return outcome;
+  return outcome.isServed ? alreadyServedReply : unavailableReply(FREE_UNAVAILABLE_MESSAGE);
+};
 type FreeTryReplay = { readonly bodyHash: string; readonly outcome: Promise<FreeTryOutcome> };
 
 function challengeReply(
@@ -323,11 +462,12 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     }
     const address = request.socket.remoteAddress;
     if (address === undefined) return undefined;
-    // No header set and the peer is local: most likely a proxy, so every caller would share one limit.
+    // No header set and the peer is local: most likely a proxy, so every caller shares one limit.
     if (name === undefined && !hasWarnedLocalPeer && isLocalAddress(address)) {
       hasWarnedLocalPeer = true;
       logger.warn(
-        "requests come from a local address and CLIENT_ADDRESS_HEADER is not set; behind a proxy every caller shares one unpaid-challenge limit",
+        "requests come from a local address and CLIENT_ADDRESS_HEADER is not set; " +
+          "behind a proxy every caller shares one unpaid-challenge limit",
       );
     }
     return clientKeyOf(address);
@@ -338,6 +478,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     free: NonNullable<ServiceServerOptions["freeTries"]>,
     deviceHash: string,
     chatRequest: ChatRequest,
+    response: ServerResponse,
     logger: Logger,
   ): Promise<FreeTryOutcome> => {
     const nowMs = now();
@@ -352,25 +493,23 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       }
       return { payInstead: { code: refuse, resumesAtMs } };
     }
+    const { remaining } = taken.ok;
+    const stream = openAnswerStream(response, { "x-free-tries-remaining": String(remaining) });
     try {
-      const served = await free.serve(chatRequest);
-      logger.info("free try served", { remaining: taken.ok.remaining });
-      return {
-        status: 200,
-        body: served,
-        headers: { "x-free-tries-remaining": String(taken.ok.remaining) },
-      };
+      const answer = await free.serve(chatRequest, stream.sink, stream.signal);
+      stream.finish(chatRequest.model, answer);
+      logger.info("free try served", { remaining });
+      return SERVED;
     } catch (error) {
-      // Nothing was delivered, so the try is given back before the error surfaces.
-      free.ledger.refundFreeTry(deviceHash, chatRequest.model, nowMs);
-      throw error;
+      // Given back only when nothing was sent: part of an answer already cost a provider call.
+      if (!stream.hasBegun()) free.ledger.refundFreeTry(deviceHash, chatRequest.model, nowMs);
+      return answerFailed(error, stream, logger, FREE_UNAVAILABLE_MESSAGE);
     }
   };
 
-  // A retry with the same Idempotency-Key gets the first answer again and takes no second try.
-  // Kept: a served try, and a "not free" answer that became a paid challenge (`shouldKeepNotFree`), so the
-  // retry goes back to that challenge (the gate replays it by the same key) and is never served free
-  // while that challenge still holds its unit. Any other refusal or an error is decided again.
+  // Kept per Idempotency-Key: a served try (a retry gets FREE_TRY_ALREADY_SERVED), and a paid
+  // challenge given instead (`shouldKeepNotFree`), so its retry is never served free while that
+  // challenge holds its unit. Any other refusal or an error is decided again.
   const freeTryOnce = (
     free: NonNullable<ServiceServerOptions["freeTries"]>,
     deviceId: string,
@@ -380,6 +519,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       readonly idempotencyKey: string | undefined;
       readonly shouldKeepNotFree: boolean;
     },
+    response: ServerResponse,
     logger: Logger,
   ): Promise<FreeTryOutcome> => {
     if (!DEVICE_ID_PATTERN.test(deviceId)) {
@@ -387,14 +527,16 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     }
     const deviceHash = hashDevice(free.deviceKey, deviceId);
     const { bodyHash, idempotencyKey, shouldKeepNotFree } = request;
-    if (idempotencyKey === undefined) return freeTry(free, deviceHash, chatRequest, logger);
+    if (idempotencyKey === undefined) {
+      return freeTry(free, deviceHash, chatRequest, response, logger);
+    }
     // Scoped to the device, so one device's key never replays another device's answer.
     const replayKey = `${deviceHash}:${idempotencyKey}`;
     const nowMs = now();
     const known = freeTryReplays.get(replayKey, nowMs)?.value;
     if (known !== undefined) {
       return known.bodyHash === bodyHash
-        ? known.outcome
+        ? known.outcome.then(replayOf)
         : Promise.resolve({ status: 400, body: { error: "IDEMPOTENCY_KEY_REUSED" } });
     }
     // The entry is stored before the try is taken, so a parallel retry finds it and waits for it.
@@ -415,9 +557,9 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const forget = (): void => {
       freeTryReplays.delete(replayKey);
     };
-    freeTry(free, deviceHash, chatRequest, logger).then(
+    freeTry(free, deviceHash, chatRequest, response, logger).then(
       (result) => {
-        const isServed = "status" in result && result.status === 200;
+        const isServed = "sent" in result && result.isServed;
         if (!isServed && !(shouldKeepNotFree && "payInstead" in result)) forget();
         settle.resolve(result);
       },
@@ -447,25 +589,42 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     return { status: 200, body: operator?.view(now(), days) };
   };
 
-  const chat = async (request: IncomingMessage, logger: Logger): Promise<Reply> => {
+  const chat = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+    logger: Logger,
+  ): Promise<Reply | Sent> => {
     const body = await readBody(request);
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
     const chatRequest = parseChatRequest(body);
     if (chatRequest === undefined) return bodyRefusal("BODY_INVALID");
     const { authorization } = request.headers;
     if (authorization !== undefined) {
-      const result = await gate.authorize({ authorization, model: chatRequest.model }, (grant) =>
-        serveUse(grant, chatRequest),
-      );
+      const stream = openAnswerStream(response, {});
+      let paidLogger = logger;
+      let result: AuthorizeResult<void>;
+      try {
+        result = await gate.authorize(
+          { authorization, model: chatRequest.model },
+          async (grant) => {
+            paidLogger = logger.child({
+              paymentHash: Buffer.from(grant.paymentHash).toString("hex"),
+            });
+            const answer = await serveUse(grant, chatRequest, stream.sink, stream.signal);
+            stream.finish(grant.model, answer);
+          },
+        );
+      } catch (error) {
+        // The gate has released the token: the same Authorization is served on a retry.
+        return answerFailed(error, stream, paidLogger, PAID_UNAVAILABLE_MESSAGE);
+      }
       if ("wait" in result) return waitReply(result.wait);
       if ("refuse" in result) {
         logger.info("payment refused", { code: result.refuse });
         return { status: 401, body: { error: result.refuse } };
       }
-      logger.info("use served", {
-        paymentHash: Buffer.from(result.grant.paymentHash).toString("hex"),
-      });
-      return { status: 200, body: result.ok };
+      paidLogger.info("use served");
+      return SERVED;
     }
 
     // Without Authorization: a free try, or a new paid challenge.
@@ -484,13 +643,14 @@ export function createServiceServer(options: ServiceServerOptions): Server {
         String(deviceId),
         chatRequest,
         { bodyHash, idempotencyKey, shouldKeepNotFree: isWillingToPay },
+        response,
         logger,
       );
       if ("busy" in outcome) {
         // No try could be taken safely. A client that will pay gets its paid challenge anyway.
         if (!isWillingToPay) return waitReply("SERVICE_BUSY");
       } else if ("payInstead" in outcome) {
-        // Not free. Only a client that said it will pay gets a paid challenge, which holds a cap unit.
+        // Not free. Only a client that said it will pay gets a paid challenge; it holds a cap unit.
         if (!isWillingToPay) return notFreeReply(outcome.payInstead, now());
         notFree = payInsteadHeaders(outcome.payInstead);
       } else {
@@ -593,7 +753,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (request.method === "POST" && (path === "/v1/chat" || isImage)) {
       const reply = isImage
         ? await createImage(images, request, logger)
-        : await chat(request, logger);
+        : await chat(request, response, logger);
+      if ("sent" in reply) return;
       for (const [name, value] of Object.entries(reply.headers ?? {})) {
         response.setHeader(name, value);
       }

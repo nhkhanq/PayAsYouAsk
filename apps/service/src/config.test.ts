@@ -162,7 +162,7 @@ describe("loadServiceConfig", () => {
     }
   });
 
-  it("quotes with a 120 s staleness limit, 60 s validity, 30 s refresh and a 10% fee by default", () => {
+  it("defaults to a 120 s staleness limit, 60 s validity, 30 s refresh and a 10% fee", () => {
     const config = loadServiceConfig(fullEnv);
     expect(config).toMatchObject({
       rateStaleAfterMs: 120_000,
@@ -302,7 +302,23 @@ describe("loadServiceConfig", () => {
     });
   });
 
-  it("allows ten unpaid challenges per client by default and reads the limit and proxy header", () => {
+  it("accepts a provider model as FREE_TRY_MODEL once its provider key is set", () => {
+    const config = loadServiceConfig({
+      ...fullEnv,
+      PROVIDER_OPENROUTER_API_KEY: "test-openrouter-key",
+      FREE_TRY_MODEL: "fast-chat",
+    });
+    expect(config.usageLimits.freeTryModel).toBe("fast-chat");
+  });
+
+  it("refuses a provider model as FREE_TRY_MODEL while its provider key is missing", () => {
+    expect(configErrorOf({ ...fullEnv, FREE_TRY_MODEL: "fast-chat" })).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "FREE_TRY_MODEL",
+    });
+  });
+
+  it("allows ten unpaid challenges per client by default; reads the limit and header", () => {
     const defaults = loadServiceConfig(fullEnv);
     expect(defaults.usageLimits.unpaidChallengesPerClient).toBe(10);
     expect(defaults.clientAddressHeader).toBeUndefined();
@@ -315,7 +331,7 @@ describe("loadServiceConfig", () => {
     expect(config.clientAddressHeader).toBe("x-forwarded-for");
   });
 
-  it("refuses an UNPAID_CHALLENGES_PER_CLIENT of 0 and a CLIENT_ADDRESS_HEADER that is not a header name", () => {
+  it("refuses UNPAID_CHALLENGES_PER_CLIENT=0 and a CLIENT_ADDRESS_HEADER not a header name", () => {
     for (const value of ["0", "-1", "many"]) {
       expect(configErrorOf({ ...fullEnv, UNPAID_CHALLENGES_PER_CLIENT: value })).toMatchObject({
         code: "CONFIG_INVALID",
