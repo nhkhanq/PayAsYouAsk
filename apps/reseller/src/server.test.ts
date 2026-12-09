@@ -6,6 +6,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatVoucherCode, VOUCHER_BYTES } from "@payasyouask/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { buildDashboard } from "#src/dashboard.ts";
+import { EMPTY_FEE_LEDGER, feeTotals } from "#src/fee-ledger.ts";
+import {
+  createScriptedChannelClient,
+  FAKE_PAYMENT_HASH,
+  RECORDED_ACCEPTOR_CHANNEL,
+  RESELLER_CHANNELS,
+  TWO_WAY_USER_CHANNEL,
+  FAKE_TWO_WAY_USER_PUBKEY,
+  FAKE_SERVICE_PUBKEY,
+  FAKE_USER_PUBKEYS,
+} from "#src/fixtures/fnn-list-channels.ts";
 import {
   createFakeVoucherWallet,
   type FakeVoucherWallet,
@@ -14,7 +26,11 @@ import { issueVouchers } from "#src/issue-vouchers.ts";
 import { createLogger } from "#src/logger.ts";
 import { createRedeemVoucher } from "#src/redeem-voucher.ts";
 import { createResellerServer } from "#src/server.ts";
-import { createVoucherStore } from "#src/voucher-store.ts";
+import {
+  createVoucherStore,
+  type VoucherFileWriter,
+  type VoucherStore,
+} from "#src/voucher-store.ts";
 import { createTransferQueue } from "#src/voucher-wallet.ts";
 
 const OPERATOR_TOKEN = "operator-token-for-server-tests-0123456789";
@@ -38,15 +54,26 @@ afterEach(async () => {
   );
 });
 
-async function startKit(): Promise<{
+const NODE_CHANNELS = [
+  ...RESELLER_CHANNELS.channels,
+  RECORDED_ACCEPTOR_CHANNEL.channel,
+  TWO_WAY_USER_CHANNEL.channel,
+];
+
+async function startKit(write?: VoucherFileWriter): Promise<{
   readonly url: string;
   readonly lines: string[];
   readonly wallet: FakeVoucherWallet;
+  readonly store: VoucherStore;
 }> {
+  const channels = await createScriptedChannelClient(() => NODE_CHANNELS).listChannels({
+    include_closed: true,
+  });
   const lines: string[] = [];
   const logger = createLogger({ secrets: [OPERATOR_TOKEN], write: (line) => lines.push(line) });
   const store = createVoucherStore({
     path: join(mkdtempSync(join(tmpdir(), "reseller-server-")), "vouchers.json"),
+    ...(write === undefined ? {} : { write }),
   });
   const wallet = createFakeVoucherWallet();
   const server = createResellerServer({
@@ -72,11 +99,21 @@ async function startKit(): Promise<{
     operatorToken: OPERATOR_TOKEN,
     appOrigin: APP_ORIGIN,
     isRateSimulated: true,
+    dashboard: () =>
+      buildDashboard({
+        vouchers: store.list(),
+        monitor: { status: "fresh", channels, readAtMs: Date.now(), errorCode: undefined },
+        fees: feeTotals(EMPTY_FEE_LEDGER, Date.now()),
+        servicePubkey: FAKE_SERVICE_PUBKEY,
+        lowFloatThresholdShannons: 100_000_000_000n,
+        isRateSimulated: true,
+        nowMs: Date.now(),
+      }),
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { url: `http://127.0.0.1:${String(port)}`, lines, wallet };
+  return { url: `http://127.0.0.1:${String(port)}`, lines, wallet, store };
 }
 
 const post = (url: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -215,6 +252,133 @@ describe("POST /v1/redeem", () => {
     expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
     expect(wallet.prepared).toHaveLength(1);
     expect(wallet.broadcasts).toHaveLength(1);
+  });
+});
+
+const basic = (password: string) =>
+  `Basic ${Buffer.from(`reseller:${password}`).toString("base64")}`;
+
+describe("GET /dashboard and /v1/dashboard", () => {
+  it("asks for Basic credentials on the page and refuses a wrong password", async () => {
+    const { url } = await startKit();
+    const missing = await fetch(`${url}/dashboard`);
+    expect(missing.status).toBe(401);
+    expect(missing.headers.get("www-authenticate")).toBe('Basic realm="reseller"');
+    const wrong = await fetch(`${url}/dashboard`, {
+      headers: { authorization: basic(`${OPERATOR_TOKEN}x`) },
+    });
+    expect(wrong.status).toBe(401);
+    const bearer = await fetch(`${url}/dashboard`, {
+      headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+    });
+    expect(bearer.status).toBe(401);
+  });
+
+  it("serves the page to the operator as HTML with a strict CSP, no caching and no framing", async () => {
+    const { url } = await startKit();
+    const response = await fetch(`${url}/dashboard`, {
+      headers: { authorization: basic(OPERATOR_TOKEN) },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.text()).toContain("Reseller dashboard");
+  });
+
+  it("refuses the JSON without the right Bearer token, and answers it with amounts as strings", async () => {
+    const { url } = await startKit();
+    expect((await fetch(`${url}/v1/dashboard`)).status).toBe(401);
+    const wrong = await fetch(`${url}/v1/dashboard`, {
+      headers: { authorization: `Bearer ${OPERATOR_TOKEN}x` },
+    });
+    expect(wrong.status).toBe(401);
+    const response = await fetch(`${url}/v1/dashboard`, {
+      headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      channels: {
+        userChannelsOpenCount: 3,
+        takingsLockedShannons: "11700000000",
+        floatShannons: "220000000000",
+      },
+      fees: { feesEstimated: true },
+      rateSimulated: true,
+      isFloatLow: false,
+    });
+  });
+
+  it("answers 405 to a POST on either route", async () => {
+    const { url } = await startKit();
+    const page = await post(`${url}/dashboard`, {}, { authorization: basic(OPERATOR_TOKEN) });
+    const json = await post(
+      `${url}/v1/dashboard`,
+      {},
+      { authorization: `Bearer ${OPERATOR_TOKEN}` },
+    );
+    expect([page.status, json.status]).toEqual([405, 405]);
+  });
+
+  it("sends no CORS headers on either route, even to the app's origin", async () => {
+    const { url } = await startKit();
+    for (const path of ["/dashboard", "/v1/dashboard"]) {
+      const preflight = await fetch(`${url}${path}`, {
+        method: "OPTIONS",
+        headers: { origin: APP_ORIGIN },
+      });
+      expect(preflight.headers.get("access-control-allow-origin")).toBeNull();
+      const get = await fetch(`${url}${path}`, {
+        headers: { origin: APP_ORIGIN, authorization: `Bearer ${OPERATOR_TOKEN}` },
+      });
+      expect(get.headers.get("access-control-allow-origin")).toBeNull();
+    }
+  });
+
+  it("shows no user key, address, transaction, payment hash, outpoint or voucher id", async () => {
+    // The voucher file is not under test here.
+    const { url, store, lines } = await startKit(() => Promise.resolve());
+    const issued = await post(
+      `${url}/v1/vouchers`,
+      { count: 1, valueUsdCents: "10" },
+      { authorization: `Bearer ${OPERATOR_TOKEN}` },
+    );
+    const { vouchers } = (await issued.json()) as {
+      vouchers: { code: string; voucherId: string }[];
+    };
+    const [voucher] = vouchers;
+    await post(`${url}/v1/redeem`, { code: voucher?.code, address: ADDRESS_A });
+    const [record] = store.list();
+    expect(record?.state).toBe("redeemed");
+    const html = await (
+      await fetch(`${url}/dashboard`, { headers: { authorization: basic(OPERATOR_TOKEN) } })
+    ).text();
+    const json = await (
+      await fetch(`${url}/v1/dashboard`, {
+        headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+      })
+    ).text();
+    const forbidden = [
+      ...FAKE_USER_PUBKEYS,
+      RECORDED_ACCEPTOR_CHANNEL.channel.pubkey,
+      FAKE_TWO_WAY_USER_PUBKEY,
+      ADDRESS_A,
+      voucher?.voucherId ?? "missing",
+      FAKE_PAYMENT_HASH,
+      RECORDED_ACCEPTOR_CHANNEL.channel.pending_tlcs[0].payment_hash,
+      RECORDED_ACCEPTOR_CHANNEL.channel.channel_outpoint,
+      ...(record?.state === "redeemed" ? [record.txHash, record.signedTx] : ["missing"]),
+    ];
+    for (const value of forbidden) {
+      expect(html).not.toContain(value);
+      expect(json).not.toContain(value);
+      expect(html).not.toContain(value.replace(/^0x/, ""));
+      expect(json).not.toContain(value.replace(/^0x/, ""));
+    }
+    expect(json).toContain('"redeemedCount":1');
+    expect(lines.join("\n")).not.toContain(OPERATOR_TOKEN);
   });
 });
 

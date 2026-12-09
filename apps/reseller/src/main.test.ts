@@ -55,6 +55,10 @@ function baseEnv(keyMode = 0o600, key = THROWAWAY_KEY): Record<string, string> {
     VOUCHER_WALLET_KEY_FILE: keyFile,
     VOUCHER_STORE_FILE: join(dir, "vouchers.json"),
     OPERATOR_TOKEN,
+    // Nothing listens there: the kit starts anyway and reports that it cannot read the node.
+    FIBER_RPC_URL: "http://127.0.0.1:1/",
+    SERVICE_NODE_PUBKEY: `02${"5e".repeat(32)}`,
+    FEE_LEDGER_FILE: join(dir, "fee-ledger.json"),
   };
 }
 
@@ -88,6 +92,20 @@ describe("reseller kit entry point", () => {
     const run = await runMain(env);
     expect(run.exitCode).toBe(1);
     expect(run.stderr).toContain("VOUCHER_FILE_CORRUPT");
+  });
+
+  it("refuses a corrupt fee ledger file instead of starting the fee count again", async () => {
+    const env = baseEnv();
+    writeFileSync(env.FEE_LEDGER_FILE ?? "", "{truncated");
+    const run = await runMain(env);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain("FEE_LEDGER_FILE_CORRUPT");
+  });
+
+  it("exits with code 1 naming SERVICE_NODE_PUBKEY when it is missing", async () => {
+    const run = await runMain({ ...baseEnv(), SERVICE_NODE_PUBKEY: "" });
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain("SERVICE_NODE_PUBKEY");
   });
 
   it("starts on testnet, rate marked simulated, logging neither key nor token", async () => {

@@ -1,3 +1,6 @@
+import { resolve } from "node:path";
+import { SHANNONS_PER_CKB } from "@payasyouask/core";
+
 export type CkbConfig = {
   readonly ckbRpcUrl?: string;
   readonly voucherWalletKeyFile: string;
@@ -13,6 +16,13 @@ export type ResellerConfig = CkbConfig & {
   readonly operatorToken: string;
   readonly redeemConfirmWaitMs: number;
   readonly appOrigin?: string;
+  readonly fiberRpcUrl: string;
+  readonly fiberRpcToken?: string;
+  /** Lowercase hex without 0x, as fnn reports a channel's counterparty. */
+  readonly serviceNodePubkey: string;
+  readonly lowFloatThresholdShannons: bigint;
+  readonly channelPollIntervalMs: number;
+  readonly feeLedgerFile: string;
   readonly secretValues: readonly string[];
 };
 
@@ -40,6 +50,12 @@ const DEFAULT_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 // A CKB transfer is usually committed within a minute; past this the answer is "can't confirm yet".
 const DEFAULT_REDEEM_CONFIRM_WAIT_SEC = 90;
 const REDEEM_CONFIRM_WAIT_SEC_RANGE = { min: 1, max: 600 };
+// A placeholder until resellers tell us what float they keep; see the README.
+const DEFAULT_LOW_FLOAT_THRESHOLD_CKB = 1000n;
+const LOW_FLOAT_THRESHOLD_CKB_MAX = 10_000_000n;
+const DEFAULT_CHANNEL_POLL_INTERVAL_SEC = 60;
+const CHANNEL_POLL_INTERVAL_SEC_RANGE = { min: 5, max: 3600 };
+const PUBKEY_PATTERN = /^(?:0x)?0[23][0-9a-f]{64}$/i;
 
 function optional(env: Env, variable: string): string | undefined {
   const value = env[variable];
@@ -132,6 +148,71 @@ function readAppOrigin(env: Env): string | undefined {
   return value;
 }
 
+function readFiberRpcUrl(env: Env, hasToken: boolean): string {
+  const value = required(env, "FIBER_RPC_URL");
+  const url = URL.parse(value);
+  if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) {
+    throw invalid("FIBER_RPC_URL", "an http or https URL");
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw invalid("FIBER_RPC_URL", "a URL without a username or password");
+  }
+  // A bearer token sent over plain http beyond loopback could be read on the way.
+  if (hasToken && url.protocol === "http:" && !isLoopbackHost(url.hostname)) {
+    throw invalid("FIBER_RPC_URL", "https, or a loopback address, when FIBER_RPC_TOKEN is set");
+  }
+  return value;
+}
+
+function readServicePubkey(env: Env): string {
+  const value = required(env, "SERVICE_NODE_PUBKEY");
+  if (!PUBKEY_PATTERN.test(value)) {
+    throw invalid(
+      "SERVICE_NODE_PUBKEY",
+      "a compressed public key: 66 hex digits starting 02 or 03",
+    );
+  }
+  return value.replace(/^0x/i, "").toLowerCase();
+}
+
+function readLowFloatThresholdShannons(env: Env): bigint {
+  const value = optional(env, "LOW_FLOAT_THRESHOLD_CKB");
+  if (value === undefined) return DEFAULT_LOW_FLOAT_THRESHOLD_CKB * SHANNONS_PER_CKB;
+  const thresholdCkb = /^\d{1,9}$/.test(value) ? BigInt(value) : -1n;
+  if (thresholdCkb < 0n || thresholdCkb > LOW_FLOAT_THRESHOLD_CKB_MAX) {
+    throw invalid(
+      "LOW_FLOAT_THRESHOLD_CKB",
+      `a whole number of CKB from 0 to ${LOW_FLOAT_THRESHOLD_CKB_MAX.toString()}`,
+    );
+  }
+  return thresholdCkb * SHANNONS_PER_CKB;
+}
+
+function readChannelPollIntervalMs(env: Env): number {
+  const value = optional(env, "CHANNEL_POLL_INTERVAL_SEC");
+  if (value === undefined) return DEFAULT_CHANNEL_POLL_INTERVAL_SEC * 1000;
+  const { min, max } = CHANNEL_POLL_INTERVAL_SEC_RANGE;
+  const seconds = /^\d{1,5}$/.test(value) ? Number(value) : 0;
+  if (seconds < min || seconds > max) {
+    throw invalid("CHANNEL_POLL_INTERVAL_SEC", `an integer from ${String(min)} to ${String(max)}`);
+  }
+  return seconds * 1000;
+}
+
+// The ledger is rewritten on every read of the node; on the voucher file or the key it would
+// destroy the records that keep used codes used, or the wallet's key.
+function readFeeLedgerFile(env: Env, ckb: CkbConfig): string {
+  const value = required(env, "FEE_LEDGER_FILE");
+  const path = resolve(value);
+  if (path === resolve(ckb.voucherStoreFile) || path === resolve(ckb.voucherWalletKeyFile)) {
+    throw invalid(
+      "FEE_LEDGER_FILE",
+      "a file of its own, not VOUCHER_STORE_FILE or VOUCHER_WALLET_KEY_FILE",
+    );
+  }
+  return value;
+}
+
 export function loadCkbConfig(env: Env): CkbConfig {
   readNetwork(env);
   const ckbRpcUrl = readRpcUrl(env);
@@ -148,9 +229,15 @@ export function loadResellerConfig(env: Env): ResellerConfig {
   const ckb = loadCkbConfig(env);
   const operatorToken = readOperatorToken(env);
   const appOrigin = readAppOrigin(env);
+  const fiberRpcToken = optional(env, "FIBER_RPC_TOKEN");
+  const fiberRpcUrl = readFiberRpcUrl(env, fiberRpcToken !== undefined);
   // An RPC URL may carry an API key, so it is redacted like a secret.
-  const secretValues =
-    ckb.ckbRpcUrl === undefined ? [operatorToken] : [operatorToken, ckb.ckbRpcUrl];
+  const secretValues = [
+    operatorToken,
+    fiberRpcUrl,
+    ...(ckb.ckbRpcUrl === undefined ? [] : [ckb.ckbRpcUrl]),
+    ...(fiberRpcToken === undefined ? [] : [fiberRpcToken]),
+  ];
   return {
     ...ckb,
     host: optional(env, "RESELLER_HOST") ?? DEFAULT_HOST,
@@ -158,6 +245,12 @@ export function loadResellerConfig(env: Env): ResellerConfig {
     operatorToken,
     redeemConfirmWaitMs: readConfirmWaitMs(env),
     ...(appOrigin === undefined ? {} : { appOrigin }),
+    fiberRpcUrl,
+    ...(fiberRpcToken === undefined ? {} : { fiberRpcToken }),
+    serviceNodePubkey: readServicePubkey(env),
+    lowFloatThresholdShannons: readLowFloatThresholdShannons(env),
+    channelPollIntervalMs: readChannelPollIntervalMs(env),
+    feeLedgerFile: readFeeLedgerFile(env, ckb),
     secretValues,
   };
 }

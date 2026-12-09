@@ -62,6 +62,8 @@ export type VoucherStore = {
   ) => Promise<SendingRecord>;
   readonly markRedeemed: (id: string, redeemedAtMs: number) => Promise<void>;
   readonly get: (id: string) => VoucherRecord | undefined;
+  /** A copy for reading: changing it changes nothing in the store. */
+  readonly list: () => readonly VoucherRecord[];
 };
 
 export type VoucherFileWriter = (path: string, body: string) => Promise<void>;
@@ -316,5 +318,6 @@ export function createVoucherStore(options: {
       await save();
     },
     get: (id) => records.get(id),
+    list: () => [...records.values()],
   };
 }
