@@ -23,6 +23,7 @@ three outcomes of a polled operation. Used by the user app, the service and the 
 | `src/price-conversion.ts`    | Converts US cents to shannons and adds the reseller's routing fee             |
 | `src/key-backup.ts`          | Encrypts and restores a password-protected backup of the in-page node's keys  |
 | `src/voucher-code.ts`        | Formats, generates and checks single-use voucher codes                        |
+| `src/voucher-redemption.ts`  | The amount a redeemed voucher pays, its record id and the refusal codes       |
 | `src/rate-quote.ts`          | Quotes a price from a rate reading: staleness, validity, invoice within quote |
 
 ## L402 tokens
@@ -205,6 +206,29 @@ What this does not guarantee:
 - Two or more typos, or a swap of characters that are not adjacent, are caught only most of the time.
 - A valid code proves nothing about the reseller's records. Single use, and whether the code was ever sold, is the
   reseller's record and not this package's. Until it is redeemed, anyone who reads the code can redeem it.
+
+## Voucher redemption
+
+`redemptionAmountShannons({ valueUsdCents, ckbRateMicroUsdCentsPerCkb })` is what the reseller pays on CKB to the
+user's node for a voucher: the value converted with `convertUsdCentsToShannons` (rounded up, so the user is never
+underpaid) plus `ONE_WAY_CHANNEL_RESERVE_SHANNONS`, the 100 CKB a one-way channel keeps on the opener's side and returns
+to it when the channel closes. A value of 10 US cents at 0.1 US cent per CKB is 100 + 100 CKB.
+
+`voucherRecordId(bytes)` is the SHA-256 of a code's 16 bytes as 64 lowercase hex characters, the key under which the
+reseller stores a voucher without storing its code. Bytes of another length throw a `VoucherInputError`.
+
+`VOUCHER_REDEEM_REFUSAL_CODES` are the refusals the reseller and the app share: `VOUCHER_FORMAT_INVALID`,
+`VOUCHER_CHECKSUM_INVALID`, `VOUCHER_UNKNOWN`, `VOUCHER_USED`, `ADDRESS_INVALID`, `ADDRESS_NETWORK_MISMATCH`.
+
+| Code                         | Refused when                                 |
+| ---------------------------- | -------------------------------------------- |
+| `VOUCHER_VALUE_NOT_INTEGER`  | the value is not a `bigint`                  |
+| `VOUCHER_VALUE_NOT_POSITIVE` | the value is zero or negative                |
+| `RATE_MISSING`               | the caller passes no rate                    |
+| `RATE_NOT_POSITIVE`          | the rate is zero, negative or not a `bigint` |
+
+Not guaranteed: the user's node pays the fee of its channel-funding transaction from what it received, so the
+spendable balance of the channel it opens can be slightly below the voucher's value.
 
 ## Rate quote
 

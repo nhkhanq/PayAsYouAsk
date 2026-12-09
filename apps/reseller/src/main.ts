@@ -1,0 +1,141 @@
+import { randomBytes } from "node:crypto";
+import {
+  createCccVoucherWallet,
+  openTestnetClient,
+  voucherWalletAddress,
+} from "#src/ccc-voucher-wallet.ts";
+import { loadResellerConfig, ResellerConfigError, type ResellerConfig } from "#src/config.ts";
+import { issueVouchers } from "#src/issue-vouchers.ts";
+import { KeyFileError, readVoucherWalletKey } from "#src/key-file.ts";
+import { createLogger } from "#src/logger.ts";
+import { createRedeemVoucher, reserveSendingInputs } from "#src/redeem-voucher.ts";
+import { createResellerServer } from "#src/server.ts";
+import {
+  createVoucherStore,
+  loadVoucherRecords,
+  VoucherStoreError,
+  type VoucherRecord,
+} from "#src/voucher-store.ts";
+import { createTransferQueue } from "#src/voucher-wallet.ts";
+
+const TRANSFER_POLL_INTERVAL_MS = 2000;
+// Redemptions already waiting for the chain get this long past their own wait at a stop.
+const SHUTDOWN_GRACE_MS = 5000;
+
+function fail(message: string): void {
+  process.stderr.write(`${message}\n`);
+  process.exitCode = 1;
+}
+
+function readConfig(): ResellerConfig | undefined {
+  try {
+    return loadResellerConfig(process.env);
+  } catch (error) {
+    if (!(error instanceof ResellerConfigError)) throw error;
+    fail(`Configuration error: ${error.message}`);
+    return undefined;
+  }
+}
+
+function readKey(config: ResellerConfig): string | undefined {
+  try {
+    return readVoucherWalletKey(config.voucherWalletKeyFile);
+  } catch (error) {
+    if (!(error instanceof KeyFileError)) throw error;
+    fail(`VOUCHER_WALLET_KEY_FILE error (${error.code}): ${error.message}`);
+    return undefined;
+  }
+}
+
+// A bad voucher file stops the start: carrying on empty would make used codes redeemable again.
+function readRecords(config: ResellerConfig): Map<string, VoucherRecord> | undefined {
+  try {
+    return loadVoucherRecords(config.voucherStoreFile);
+  } catch (error) {
+    if (!(error instanceof VoucherStoreError)) throw error;
+    fail(
+      `VOUCHER_STORE_FILE error (${error.code}): ${error.message}. ` +
+        `Check ${config.voucherStoreFile}`,
+    );
+    return undefined;
+  }
+}
+
+async function main(): Promise<void> {
+  const config = readConfig();
+  if (config === undefined) return;
+  const voucherWalletKey = readKey(config);
+  if (voucherWalletKey === undefined) return;
+  const records = readRecords(config);
+  if (records === undefined) return;
+  const logger = createLogger({
+    secrets: [...config.secretValues, voucherWalletKey, voucherWalletKey.slice(2)],
+    write: (line) => process.stdout.write(`${line}\n`),
+  });
+  const clientOwner = openTestnetClient(config.ckbRpcUrl);
+  const client = clientOwner.value;
+  const store = createVoucherStore({ path: config.voucherStoreFile, records });
+  const wallet = createCccVoucherWallet({ client, voucherWalletKey });
+  const reservedTransfers = await reserveSendingInputs(records.values(), wallet);
+  const redeem = createRedeemVoucher({
+    store,
+    wallet,
+    queue: createTransferQueue(),
+    rate: () => config.ckbRateMicroUsdCentsPerCkb,
+    logger,
+    confirmWaitMs: config.redeemConfirmWaitMs,
+    pollIntervalMs: TRANSFER_POLL_INTERVAL_MS,
+    now: () => Date.now(),
+  });
+  const server = createResellerServer({
+    logger,
+    redeem,
+    issue: ({ count, valueUsdCents }) =>
+      issueVouchers({
+        count,
+        valueUsdCents,
+        randomBytes: (size) => new Uint8Array(randomBytes(size)),
+        nowMs: Date.now(),
+        store,
+      }),
+    operatorToken: config.operatorToken,
+    ...(config.appOrigin === undefined ? {} : { appOrigin: config.appOrigin }),
+    isRateSimulated: config.isRateSimulated,
+  });
+  const walletAddress = await voucherWalletAddress(client, voucherWalletKey);
+  server.once("error", (error: NodeJS.ErrnoException) => {
+    const where = `${config.host}:${String(config.port)}`;
+    fail(`Cannot listen on RESELLER_HOST:RESELLER_PORT ${where}: ${error.code ?? error.message}`);
+    void clientOwner.dispose();
+  });
+  server.listen(config.port, config.host, () => {
+    logger.info("reseller kit started", {
+      host: config.host,
+      port: config.port,
+      network: "testnet",
+      voucherWalletAddress: walletAddress,
+      vouchers: records.size,
+      reservedTransfers,
+      ckbRateMicroUsdCentsPerCkb: config.ckbRateMicroUsdCentsPerCkb,
+      rateSimulated: config.isRateSimulated,
+    });
+  });
+  const stop = (): void => {
+    const closed = new Promise<void>((resolve) => {
+      server.close(() => {
+        resolve();
+      });
+      server.closeIdleConnections();
+    });
+    const grace = new Promise<void>((resolve) => {
+      setTimeout(resolve, config.redeemConfirmWaitMs + SHUTDOWN_GRACE_MS).unref();
+    });
+    void Promise.race([closed, grace])
+      .then(() => clientOwner.dispose())
+      .finally(() => process.exit());
+  };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+}
+
+await main();
