@@ -3,6 +3,7 @@ import { AppShell } from "#src/components/app-shell.tsx";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import type { RouteId } from "#src/routes.ts";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
+import { GiftScreen } from "#src/screens/gift-screen.tsx";
 import { HelpScreen } from "#src/screens/help-screen.tsx";
 import { ImagesScreen } from "#src/screens/images-screen.tsx";
 import { WalletScreen } from "#src/screens/wallet-screen.tsx";
@@ -13,6 +14,7 @@ const SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
   images: ImagesScreen,
   wallet: WalletScreen,
   help: HelpScreen,
+  gift: GiftScreen,
 };
 
 export function App(): JSX.Element {

@@ -8,10 +8,10 @@ import { classNames } from "#src/class-names.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
-import { ROUTES, routeHref } from "#src/routes.ts";
-import type { RouteId } from "#src/routes.ts";
+import { NAV_ROUTES, routeHref } from "#src/routes.ts";
+import type { NavRouteId, RouteId } from "#src/routes.ts";
 
-const NAV_KEYS: Readonly<Record<RouteId, MessageKey>> = {
+const NAV_KEYS: Readonly<Record<NavRouteId, MessageKey>> = {
   chat: "nav.chat",
   images: "nav.images",
   wallet: "nav.wallet",
@@ -57,7 +57,7 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
         </div>
         <nav className={styles.nav} aria-label={t("nav.label")}>
           <ul className={styles.navList}>
-            {ROUTES.map((id) => (
+            {NAV_ROUTES.map((id) => (
               <li key={id} className={styles.navItem}>
                 <a
                   className={classNames(styles.navLink, id === route && styles.current)}

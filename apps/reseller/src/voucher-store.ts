@@ -27,6 +27,20 @@ export type VoucherRecord = IssuedRecord | ClaimedRecord | SendingRecord | Redee
 
 export type NewVoucher = { readonly id: string } & IssuedFields;
 
+/** Keyed by the SHA-256 of the gift code's bytes; points at the voucher the gift spends. */
+export type GiftRecord = {
+  readonly voucherId: string;
+  readonly createdAtMs: number;
+  readonly expiresAtMs: number;
+};
+
+export type NewGift = { readonly id: string } & GiftRecord;
+
+export type VoucherFile = {
+  readonly vouchers: Map<string, VoucherRecord>;
+  readonly gifts: Map<string, GiftRecord>;
+};
+
 export type ClaimResult =
   | { readonly claimed: ClaimedRecord }
   | { readonly inProgress: ClaimedRecord }
@@ -64,6 +78,9 @@ export type VoucherStore = {
   readonly get: (id: string) => VoucherRecord | undefined;
   /** A copy for reading: changing it changes nothing in the store. */
   readonly list: () => readonly VoucherRecord[];
+  /** Only for a voucher still issued; resolves once the file holds the gift. */
+  readonly addGift: (gift: NewGift) => Promise<void>;
+  readonly getGift: (id: string) => GiftRecord | undefined;
 };
 
 export type VoucherFileWriter = (path: string, body: string) => Promise<void>;
@@ -135,13 +152,31 @@ function isMissing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
+function parseGift(value: unknown, vouchers: Map<string, VoucherRecord>): GiftRecord | undefined {
+  if (
+    !isRecord(value) ||
+    typeof value.voucherId !== "string" ||
+    !vouchers.has(value.voucherId) ||
+    !isTime(value.createdAtMs) ||
+    !isTime(value.expiresAtMs) ||
+    value.expiresAtMs < value.createdAtMs
+  ) {
+    return undefined;
+  }
+  return {
+    voucherId: value.voucherId,
+    createdAtMs: value.createdAtMs,
+    expiresAtMs: value.expiresAtMs,
+  };
+}
+
 /** A missing file is a first run; anything unreadable stops the start, so no used code is reset. */
-export function loadVoucherRecords(path: string): Map<string, VoucherRecord> {
+export function loadVoucherFile(path: string): VoucherFile {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    if (isMissing(error)) return new Map();
+    if (isMissing(error)) return { vouchers: new Map(), gifts: new Map() };
     throw corrupt("The voucher file cannot be read", error);
   }
   let parsed: unknown;
@@ -161,7 +196,38 @@ export function loadVoucherRecords(path: string): Map<string, VoucherRecord> {
     }
     records.set(id, record);
   }
-  return records;
+  // Files written before gift links have no `gifts` key.
+  const storedGifts: unknown = parsed.gifts ?? {};
+  if (!isRecord(storedGifts)) throw corrupt("The voucher file has an unexpected shape");
+  const gifts = new Map<string, GiftRecord>();
+  for (const [id, value] of Object.entries(storedGifts)) {
+    const gift = parseGift(value, records);
+    if (!ID_PATTERN.test(id) || records.has(id) || gift === undefined) {
+      throw corrupt("The voucher file has a gift with an unexpected shape");
+    }
+    gifts.set(id, gift);
+  }
+  return { vouchers: records, gifts };
+}
+
+/** Loads the file and builds the store on all of it, so no save can drop its gifts. */
+export function openVoucherStore(options: {
+  readonly path: string;
+  readonly write?: VoucherFileWriter;
+}): { readonly store: VoucherStore; readonly file: VoucherFile } {
+  const file = loadVoucherFile(options.path);
+  const store = createVoucherStore({
+    path: options.path,
+    records: file.vouchers,
+    gifts: file.gifts,
+    ...(options.write === undefined ? {} : { write: options.write }),
+  });
+  return { store, file };
+}
+
+/** Vouchers only: a store given these without the gifts drops every gift at its next save. */
+export function loadVoucherRecords(path: string): Map<string, VoucherRecord> {
+  return loadVoucherFile(path).vouchers;
 }
 
 function toStored(record: VoucherRecord): Record<string, unknown> {
@@ -211,10 +277,12 @@ export const writeVoucherFile: VoucherFileWriter = createVoucherFileWriter({
 export function createVoucherStore(options: {
   readonly path: string;
   readonly records?: Map<string, VoucherRecord>;
+  readonly gifts?: Map<string, GiftRecord>;
   readonly write?: VoucherFileWriter;
 }): VoucherStore {
   const { path } = options;
   const records = options.records ?? new Map<string, VoucherRecord>();
+  const gifts = options.gifts ?? new Map<string, GiftRecord>();
   const write = options.write ?? writeVoucherFile;
   let running: Promise<void> = Promise.resolve();
   let queued: Promise<void> | undefined;
@@ -228,7 +296,12 @@ export function createVoucherStore(options: {
       const vouchers = Object.fromEntries(
         [...records].map(([id, record]) => [id, toStored(record)]),
       );
-      const body = JSON.stringify({ version: FILE_VERSION, vouchers });
+      // Without gifts the file stays exactly as before gift links existed.
+      const body = JSON.stringify({
+        version: FILE_VERSION,
+        vouchers,
+        ...(gifts.size === 0 ? {} : { gifts: Object.fromEntries(gifts) }),
+      });
       try {
         await write(path, body);
       } catch (error) {
@@ -253,7 +326,7 @@ export function createVoucherStore(options: {
   return {
     add: async (vouchers) => {
       for (const { id } of vouchers) {
-        if (records.has(id)) {
+        if (records.has(id) || gifts.has(id)) {
           throw new VoucherStoreError("VOUCHER_ID_DUPLICATE", `voucher ${id.slice(0, 12)} exists`);
         }
       }
@@ -319,5 +392,21 @@ export function createVoucherStore(options: {
     },
     get: (id) => records.get(id),
     list: () => [...records.values()],
+    addGift: async ({ id, voucherId, createdAtMs, expiresAtMs }) => {
+      if (records.has(id) || gifts.has(id)) {
+        throw new VoucherStoreError("VOUCHER_ID_DUPLICATE", `gift ${id.slice(0, 12)} exists`);
+      }
+      if (records.get(voucherId)?.state !== "issued") throw stateError(voucherId, "issued");
+      const gift: GiftRecord = { voucherId, createdAtMs, expiresAtMs };
+      gifts.set(id, gift);
+      try {
+        await save();
+      } catch (error) {
+        // Recovered: the gift code was never handed out, so it is taken back out of memory.
+        if (gifts.get(id) === gift) gifts.delete(id);
+        throw error;
+      }
+    },
+    getGift: (id) => gifts.get(id),
   };
 }

@@ -176,9 +176,24 @@ export function createRedeemVoucher(options: RedeemVoucherOptions): RedeemVouche
     if ("refuse" in parsed) return { refuse: parsed.refuse };
     const addressCheck = await wallet.checkAddress(address);
     if ("refuse" in addressCheck) return { refuse: addressCheck.refuse };
-    const id = voucherRecordId(parsed.ok);
+    const codeId = voucherRecordId(parsed.ok);
+    // A gift code spends the voucher it was made from, so both codes share one single claim.
+    const gift = store.getGift(codeId);
+    const id = gift?.voucherId ?? codeId;
     for (;;) {
       const running = inFlight.get(id);
+      // Only an unclaimed voucher expires: a redemption begun in time still finishes after it.
+      if (
+        gift !== undefined &&
+        store.get(id)?.state === "issued" &&
+        options.now() >= gift.expiresAtMs
+      ) {
+        logger.info("redemption refused", {
+          voucherId: voucherIdOf(id),
+          refusal: "VOUCHER_EXPIRED",
+        });
+        return { refuse: "VOUCHER_EXPIRED" };
+      }
       const claim = store.claim(id, address);
       if ("refuse" in claim) {
         logger.info("redemption refused", { voucherId: voucherIdOf(id), refusal: claim.refuse });

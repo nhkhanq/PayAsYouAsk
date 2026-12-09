@@ -17,6 +17,41 @@ export const en = {
   "images.empty": "Images are charged only when they are delivered.",
   "wallet.title": "Wallet",
   "wallet.empty": "Your balance will show here, in your channel.",
+  "wallet.giftLink": "Give a voucher as a gift",
+  "gift.title": "Gift",
+  "gift.receive.lead": "You opened a gift link for AI uses.",
+  "gift.receive.ready":
+    "Gift link received. The reseller checks it only when you redeem it: it may have expired, or it may already have been redeemed.",
+  "gift.receive.redeem": "Go to redeem",
+  "gift.receive.note":
+    "Redeeming is coming soon. The gift stays on this page until you reload it; the link still holds it.",
+  "gift.invalid.VOUCHER_FORMAT_INVALID":
+    "This gift link is broken. Ask the person who sent it to send it again.",
+  "gift.invalid.VOUCHER_CHECKSUM_INVALID":
+    "A character in this gift link is wrong. Ask the person who sent it to send it again.",
+  "gift.give.lead":
+    "Turn a voucher you have not redeemed into a link for one friend. The link works once and expires after a set time.",
+  "gift.give.codeLabel": "Your voucher code",
+  "gift.give.submit": "Make a gift link",
+  "gift.give.sending": "Making the link…",
+  "gift.give.made": "Your gift link is ready. Send it to one person.",
+  "gift.give.linkLabel": "Gift link",
+  "gift.give.copy": "Copy link",
+  "gift.give.copied": "Copied",
+  "gift.give.copiedNotice": "Gift link copied.",
+  "gift.give.expires": "It expires on {date}.",
+  "gift.give.bearer":
+    "Until it is redeemed, anyone with the link can redeem it. Your own code still works, and whichever is redeemed first uses the voucher.",
+  "gift.give.VOUCHER_FORMAT_INVALID": "This is not a voucher code. Check what you typed.",
+  "gift.give.VOUCHER_CHECKSUM_INVALID": "A character in this code is wrong. Check what you typed.",
+  "gift.give.VOUCHER_UNKNOWN": "This code was not issued by this reseller.",
+  "gift.give.VOUCHER_USED":
+    "This voucher was already redeemed, or is being redeemed, so it cannot be given as a gift.",
+  "gift.give.GIFT_NOT_REGIFTABLE": "This is a gift code. Redeem it; it cannot be given again.",
+  "gift.give.notConfigured":
+    "This app is not connected to a reseller yet, so it cannot make gift links. Nothing was sent.",
+  "gift.give.unavailable":
+    "We could not get an answer from the reseller. Your voucher still works; try again shortly.",
   "help.title": "Help",
   "help.empty": "Answers about vouchers, channels and receipts will live here.",
 } as const;

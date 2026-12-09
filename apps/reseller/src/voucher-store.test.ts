@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   createVoucherFileWriter,
   createVoucherStore,
+  loadVoucherFile,
   loadVoucherRecords,
   VoucherStoreError,
   type VoucherFileSystem,
@@ -260,6 +261,131 @@ describe("writing the voucher file", () => {
     });
     await expect(store.add([{ id: ID, valueUsdCents: 10n, issuedAtMs: 1 }])).rejects.toMatchObject({
       code: "VOUCHER_FILE_UNWRITABLE",
+    });
+  });
+});
+
+describe("gift records", () => {
+  const GIFT_ID = "c3".repeat(32);
+  const GIFT = { id: GIFT_ID, voucherId: ID, createdAtMs: 1000, expiresAtMs: 9000 };
+  // The atomic writer flushes the directory, which some systems refuse; these tests are about
+  // the records, not the flush.
+  const plainWrite: VoucherFileWriter = (path, body) => {
+    writeFileSync(path, body);
+    return Promise.resolve();
+  };
+
+  async function storeWithGift(path = tempFile()) {
+    const store = createVoucherStore({ path, write: plainWrite });
+    await store.add([{ id: ID, valueUsdCents: 10n, issuedAtMs: 1000 }]);
+    await store.addGift(GIFT);
+    return { store, path };
+  }
+
+  async function storeErrorOf(run: () => Promise<unknown>): Promise<VoucherStoreError> {
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof VoucherStoreError) return error;
+      throw error;
+    }
+    throw new Error("expected a voucher store error");
+  }
+
+  it("returns a gift for an issued voucher with its voucher id and expiry", async () => {
+    const { store } = await storeWithGift();
+    expect(store.getGift(GIFT_ID)).toEqual({ voucherId: ID, createdAtMs: 1000, expiresAtMs: 9000 });
+    expect(store.getGift(OTHER_ID)).toBeUndefined();
+  });
+
+  it("keeps a gift after a reload, and does not count it as a voucher", async () => {
+    const { path } = await storeWithGift();
+    const file = loadVoucherFile(path);
+    expect(file.gifts.get(GIFT_ID)).toEqual({
+      voucherId: ID,
+      createdAtMs: 1000,
+      expiresAtMs: 9000,
+    });
+    expect(file.vouchers.size).toBe(1);
+    const reloaded = createVoucherStore({ path, ...{ records: file.vouchers, gifts: file.gifts } });
+    expect(reloaded.list()).toHaveLength(1);
+    expect(reloaded.getGift(GIFT_ID)?.voucherId).toBe(ID);
+  });
+
+  it("loads a file with no gifts key with no gifts", () => {
+    const path = tempFile();
+    writeFileSync(
+      path,
+      `{"version":1,"vouchers":{"${ID}":{"state":"issued","valueUsdCents":"10","issuedAtMs":1}}}`,
+    );
+    const file = loadVoucherFile(path);
+    expect(file.gifts.size).toBe(0);
+    expect(file.vouchers.size).toBe(1);
+  });
+
+  it.each([
+    ["gifts that are not an object", "[]"],
+    ["a gift with no expiry", `{"${"c3".repeat(32)}":{"voucherId":"${ID}","createdAtMs":1}}`],
+    [
+      "a gift for an unknown voucher",
+      `{"${"c3".repeat(32)}":{"voucherId":"${OTHER_ID}","createdAtMs":1,"expiresAtMs":2}}`,
+    ],
+    [
+      "a gift that expires before it was made",
+      `{"${"c3".repeat(32)}":{"voucherId":"${ID}","createdAtMs":5,"expiresAtMs":2}}`,
+    ],
+    [
+      "a gift under a voucher's id",
+      `{"${ID}":{"voucherId":"${ID}","createdAtMs":1,"expiresAtMs":2}}`,
+    ],
+    ["a gift with a bad id", `{"nope":{"voucherId":"${ID}","createdAtMs":1,"expiresAtMs":2}}`],
+  ])("refuses a file with %s with VOUCHER_FILE_CORRUPT", (_case, gifts) => {
+    const path = tempFile();
+    const voucher = `"${ID}":{"state":"issued","valueUsdCents":"10","issuedAtMs":1}`;
+    writeFileSync(path, `{"version":1,"vouchers":{${voucher}},"gifts":${gifts}}`);
+    expect(storeError(() => loadVoucherFile(path)).code).toBe("VOUCHER_FILE_CORRUPT");
+  });
+
+  it("refuses a gift id already used by a voucher or a gift with VOUCHER_ID_DUPLICATE", async () => {
+    const { store } = await storeWithGift();
+    expect((await storeErrorOf(() => store.addGift(GIFT))).code).toBe("VOUCHER_ID_DUPLICATE");
+    expect((await storeErrorOf(() => store.addGift({ ...GIFT, id: ID }))).code).toBe(
+      "VOUCHER_ID_DUPLICATE",
+    );
+    const voucherOnGiftId = () => store.add([{ id: GIFT_ID, valueUsdCents: 1n, issuedAtMs: 1 }]);
+    expect((await storeErrorOf(voucherOnGiftId)).code).toBe("VOUCHER_ID_DUPLICATE");
+  });
+
+  it("refuses a gift for a voucher that is not issued with VOUCHER_STATE_INVALID", async () => {
+    const store = createVoucherStore({ path: tempFile(), write: plainWrite });
+    await store.add([{ id: ID, valueUsdCents: 10n, issuedAtMs: 1000 }]);
+    store.claim(ID, ADDRESS_A);
+    expect((await storeErrorOf(() => store.addGift(GIFT))).code).toBe("VOUCHER_STATE_INVALID");
+    expect((await storeErrorOf(() => store.addGift({ ...GIFT, voucherId: OTHER_ID }))).code).toBe(
+      "VOUCHER_STATE_INVALID",
+    );
+    expect(store.getGift(GIFT_ID)).toBeUndefined();
+  });
+
+  it("keeps no gift in memory when saving it fails", async () => {
+    let shouldFail = false;
+    const write: VoucherFileWriter = () =>
+      shouldFail ? Promise.reject(new Error("disk full")) : Promise.resolve();
+    const store = createVoucherStore({ path: tempFile(), write });
+    await store.add([{ id: ID, valueUsdCents: 10n, issuedAtMs: 1000 }]);
+    shouldFail = true;
+    expect((await storeErrorOf(() => store.addGift(GIFT))).code).toBe("VOUCHER_FILE_UNWRITABLE");
+    expect(store.getGift(GIFT_ID)).toBeUndefined();
+  });
+
+  it("writes gifts by id only, never a code", async () => {
+    const { path } = await storeWithGift();
+    const text = readFileSync(path, "utf8");
+    expect(text).not.toMatch(/PAYA/i);
+    expect(JSON.parse(text)).toEqual({
+      version: 1,
+      vouchers: { [ID]: { state: "issued", valueUsdCents: "10", issuedAtMs: 1000 } },
+      gifts: { [GIFT_ID]: { voucherId: ID, createdAtMs: 1000, expiresAtMs: 9000 } },
     });
   });
 });

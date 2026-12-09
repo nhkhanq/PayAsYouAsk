@@ -28,3 +28,11 @@
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  color: var(--link);
+  font-weight: var(--weight-bold);
+}

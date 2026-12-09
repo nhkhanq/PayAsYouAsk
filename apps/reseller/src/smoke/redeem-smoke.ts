@@ -16,7 +16,7 @@ import {
   reserveSendingInputs,
   type RedeemResult,
 } from "#src/redeem-voucher.ts";
-import { createVoucherStore, loadVoucherRecords } from "#src/voucher-store.ts";
+import { openVoucherStore } from "#src/voucher-store.ts";
 import { createTransferQueue } from "#src/voucher-wallet.ts";
 
 const CONFIRM_WAIT_MS = 120_000;
@@ -43,10 +43,9 @@ async function main(): Promise<void> {
   const clientOwner = openTestnetClient(config.ckbRpcUrl);
   try {
     const client = clientOwner.value;
-    const records = loadVoucherRecords(config.voucherStoreFile);
-    const store = createVoucherStore({ path: config.voucherStoreFile, records });
+    const { store, file } = openVoucherStore({ path: config.voucherStoreFile });
     const wallet = createCccVoucherWallet({ client, voucherWalletKey });
-    await reserveSendingInputs(records.values(), wallet);
+    await reserveSendingInputs(file.vouchers.values(), wallet);
     logger.info("smoke start", {
       voucherWalletAddress: await voucherWalletAddress(client, voucherWalletKey),
       toAddress,

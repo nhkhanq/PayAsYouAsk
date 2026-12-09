@@ -70,6 +70,9 @@ importers:
       '@nervosnetwork/fiber-js':
         specifier: 0.10.1
         version: 0.10.1
+      '@payasyouask/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@payasyouask/fiber':
         specifier: workspace:*
         version: link:../../packages/fiber

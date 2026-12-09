@@ -5,12 +5,15 @@ import { dashboardJson, type DashboardView } from "#src/dashboard.ts";
 import { renderDashboardPage } from "#src/dashboard-page.ts";
 import type { IssueResult } from "#src/issue-vouchers.ts";
 import type { Logger } from "#src/logger.ts";
+import type { GiftRefusalCode, MakeGiftResult } from "#src/make-gift.ts";
 import type { RedeemedTransfer, RedeemVoucher } from "#src/redeem-voucher.ts";
 
 export type ResellerServerOptions = {
   readonly logger: Logger;
   readonly redeem: RedeemVoucher;
   readonly issue: (input: { count: number; valueUsdCents: bigint }) => Promise<IssueResult>;
+  /** Swaps the giver's own voucher code for a gift code; public, like redeeming. */
+  readonly gift: (input: { code: string }) => Promise<MakeGiftResult>;
   readonly operatorToken: string;
   /** Without it, no CORS headers are sent and only same-origin pages can call the kit. */
   readonly appOrigin?: string;
@@ -33,7 +36,7 @@ const UNCONFIRMED_RETRY_AFTER_SEC = 10;
 const CODE_MAX_LENGTH = 100;
 const ADDRESS_MAX_LENGTH = 1000;
 const VALUE_PATTERN = /^\d{1,7}$/;
-const PUBLIC_PATHS = new Set(["/health", "/v1/redeem"]);
+const PUBLIC_PATHS = new Set(["/health", "/v1/redeem", "/v1/gifts"]);
 const BASIC_REALM = 'Basic realm="reseller"';
 // The page has no script and loads nothing; its one style element is inline.
 const PAGE_HEADERS: Readonly<Record<string, string>> = {
@@ -52,6 +55,7 @@ const REFUSAL_STATUS: Readonly<Record<VoucherRedeemRefusalCode, number>> = {
   ADDRESS_NETWORK_MISMATCH: 400,
   VOUCHER_UNKNOWN: 404,
   VOUCHER_USED: 409,
+  VOUCHER_EXPIRED: 410,
 };
 
 const REFUSAL_MESSAGE: Readonly<Record<VoucherRedeemRefusalCode, string>> = {
@@ -61,6 +65,23 @@ const REFUSAL_MESSAGE: Readonly<Record<VoucherRedeemRefusalCode, string>> = {
   ADDRESS_NETWORK_MISMATCH: "This address is not a testnet address.",
   VOUCHER_UNKNOWN: "This code was not issued by this reseller.",
   VOUCHER_USED: "This code was already used.",
+  VOUCHER_EXPIRED: "This gift link has expired. Ask the person who sent it for a new one.",
+};
+
+const GIFT_REFUSAL_STATUS: Readonly<Record<GiftRefusalCode, number>> = {
+  VOUCHER_FORMAT_INVALID: 400,
+  VOUCHER_CHECKSUM_INVALID: 400,
+  VOUCHER_UNKNOWN: 404,
+  VOUCHER_USED: 409,
+  GIFT_NOT_REGIFTABLE: 409,
+};
+
+const GIFT_REFUSAL_MESSAGE: Readonly<Record<GiftRefusalCode, string>> = {
+  VOUCHER_FORMAT_INVALID: REFUSAL_MESSAGE.VOUCHER_FORMAT_INVALID,
+  VOUCHER_CHECKSUM_INVALID: REFUSAL_MESSAGE.VOUCHER_CHECKSUM_INVALID,
+  VOUCHER_UNKNOWN: REFUSAL_MESSAGE.VOUCHER_UNKNOWN,
+  VOUCHER_USED: "This code was already used, so it cannot be given as a gift.",
+  GIFT_NOT_REGIFTABLE: "This is a gift code. Redeem it; it cannot be given again.",
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -188,6 +209,29 @@ export function createResellerServer(options: ResellerServerOptions): Server {
     };
   };
 
+  const giftReply = async (json: unknown): Promise<Reply> => {
+    if (!isRecord(json)) return error(400, "BODY_INVALID");
+    const { code } = json;
+    if (typeof code !== "string" || code.length > CODE_MAX_LENGTH) {
+      return error(400, "BODY_INVALID");
+    }
+    const result = await options.gift({ code });
+    if ("refuse" in result) {
+      return {
+        status: GIFT_REFUSAL_STATUS[result.refuse],
+        body: { error: result.refuse, message: GIFT_REFUSAL_MESSAGE[result.refuse] },
+      };
+    }
+    logger.info("gift made", {
+      voucherId: result.ok.voucherId,
+      expiresAtMs: result.ok.expiresAtMs,
+    });
+    return {
+      status: 201,
+      body: { giftCode: result.ok.giftCode, expiresAtMs: result.ok.expiresAtMs },
+    };
+  };
+
   const route = async (request: IncomingMessage, path: string): Promise<Reply> => {
     const { method } = request;
     if (path === "/health") {
@@ -214,13 +258,14 @@ export function createResellerServer(options: ResellerServerOptions): Server {
       if (!isOperator(request, options.operatorToken)) return error(401, "UNAUTHORIZED");
       return { status: 200, body: dashboardJson(options.dashboard()) };
     }
-    if (path === "/v1/redeem" || path === "/v1/vouchers") {
+    if (path === "/v1/redeem" || path === "/v1/vouchers" || path === "/v1/gifts") {
       if (method !== "POST") return error(405, "METHOD_NOT_ALLOWED");
       if (path === "/v1/vouchers" && !isOperator(request, options.operatorToken)) {
         return error(401, "UNAUTHORIZED");
       }
       const body = await readJson(request);
       if (!("json" in body)) return body;
+      if (path === "/v1/gifts") return giftReply(body.json);
       return path === "/v1/redeem" ? redeemReply(body.json) : issueReply(body.json);
     }
     return error(404, "NOT_FOUND");

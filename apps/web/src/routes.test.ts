@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRoute, routeHref, ROUTES } from "#src/routes.ts";
+import { NAV_ROUTES, parseRoute, routeHref, ROUTES } from "#src/routes.ts";
 
 describe("parseRoute", () => {
   it.each(["", "#", "#/"])("opens chat for the empty hash %j", (hash) => {
@@ -16,5 +16,17 @@ describe("parseRoute", () => {
 
   it("ignores anything after the route name", () => {
     expect(parseRoute("#/wallet/extra?x=1")).toBe("wallet");
+  });
+
+  it("opens the gift screen for a gift link and for the bare gift route", () => {
+    expect(parseRoute("#/gift/PAYA-ABCD-EFGH")).toBe("gift");
+    expect(parseRoute("#/gift")).toBe("gift");
+  });
+});
+
+describe("NAV_ROUTES", () => {
+  it("lists the four screens of the navigation, without the gift screen", () => {
+    expect(NAV_ROUTES).toEqual(["chat", "images", "wallet", "help"]);
+    expect(ROUTES).toContain("gift");
   });
 });

@@ -1,0 +1,122 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-width: var(--measure);
+}
+
+.title {
+  font-size: var(--text-4xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+}
+
+.title:focus-visible {
+  outline: none;
+}
+
+.lead {
+  font-size: var(--text-xl);
+  line-height: var(--leading-snug);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.label {
+  font-weight: var(--weight-bold);
+}
+
+.input {
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+}
+
+.button {
+  align-self: flex-start;
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-5);
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--action);
+  color: var(--action-text);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--duration-quick) var(--ease-out);
+}
+
+.button:hover {
+  background: var(--action-hover);
+}
+
+.button:disabled {
+  cursor: progress;
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-left: var(--border-width-strong) solid currentColor;
+  border-radius: var(--radius-control);
+}
+
+.made {
+  background: var(--state-paid-bg);
+  color: var(--state-paid);
+}
+
+.refused {
+  background: var(--state-failed-bg);
+  color: var(--state-failed);
+}
+
+.unknown {
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+}
+
+.pending {
+  background: var(--state-pending-bg);
+  color: var(--state-pending);
+}
+
+.resultText {
+  color: var(--text);
+}
+
+.linkRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.linkRow .input {
+  flex: 1 1 16em;
+  text-transform: none;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.note {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}

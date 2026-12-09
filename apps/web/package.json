@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@nervosnetwork/fiber-js": "0.10.1",
+    "@payasyouask/core": "workspace:*",
     "@payasyouask/fiber": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1"
