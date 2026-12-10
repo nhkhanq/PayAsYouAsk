@@ -13,6 +13,7 @@ import type { Logger } from "#src/logger.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
 import { clientKeyFromHeader, clientKeyOf, isLocalAddress } from "#src/client-address.ts";
+import type { ChannelRoutesResult } from "#src/channel-routes.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
 import { hashDevice, type FreeTryRefusalCode, type UsageLedger } from "#src/usage-ledger.ts";
@@ -63,6 +64,8 @@ export type ServiceServerOptions = {
   readonly clientAddressHeader?: string;
   readonly now?: () => number;
   readonly healthProbeTimeoutMs?: number;
+  /** Without it, `GET /v1/routes` does not exist. */
+  readonly channelRoutes?: () => Promise<ChannelRoutesResult>;
 };
 
 const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 3000;
@@ -727,6 +730,13 @@ export function createServiceServer(options: ServiceServerOptions): Server {
         response.setHeader(name, value);
       }
       sendJson(response, reply.status, reply.body);
+      return;
+    }
+    if (options.channelRoutes !== undefined && request.method === "GET" && path === "/v1/routes") {
+      const result = await options.channelRoutes();
+      if ("wait" in result) response.setHeader("retry-after", String(RETRY_AFTER_SEC));
+      const body = "ok" in result ? { routes: result.ok } : { error: result.wait };
+      sendJson(response, "ok" in result ? 200 : 503, body);
       return;
     }
     if (operator !== undefined && request.method === "GET" && path === "/operator/spending") {

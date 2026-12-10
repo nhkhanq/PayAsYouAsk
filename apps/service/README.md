@@ -37,6 +37,7 @@ enforces free tries and daily budget caps.
 | `src/chat-gateway.ts`                    | Model to provider, retries before the first delta, the local output cap                 |
 | `src/chat-models.ts`                     | Chat models: provider, model id, price and output cap; which are offered                |
 | `src/image-generator.ts`                 | Image generator interface and the simulated generator                                   |
+| `src/channel-routes.ts`                  | Per reseller, which of its channels to the service carries chat and which carries holds |
 | `src/quote.ts`                           | Price in US cents and output cap per model (placeholder table, simulated prices)        |
 | `src/quote-book.ts`                      | Quotes each model from the cached rate: price, fee estimate, validity                   |
 | `src/rate-source.ts`                     | Rate source interface, fallback chain with the last good reading, a fake for tests      |
@@ -48,7 +49,7 @@ enforces free tries and daily budget caps.
 | `src/used-tokens.ts`                     | Tokens claimed or served, in memory                                                     |
 | `src/pending-challenges.ts`              | Challenges already issued per `Idempotency-Key`, in memory                              |
 | `src/smoke/l402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                               |
-| `src/smoke/image-hold-smoke.ts`          | Devnet test: a delivered image is charged, a failed one is not                          |
+| `src/smoke/image-hold-smoke.ts`          | Real-node test: holds pinned to the hold channel; delivered, failed and stuck images    |
 | `src/smoke/chat-provider-smoke.ts`       | Manual test against the real provider: a streamed answer and a cut at a small cap       |
 | `src/package-manifest.test.ts`           | Checks that dependencies are exact and stay server-side                                 |
 
@@ -322,7 +323,7 @@ Content errors: `401` with the L402 codes above or `TOKEN_JOB_MISMATCH` (token f
 
 Images are simulated (a fixed 1x1 PNG, marked `"simulated": true` in the status and `x-simulated: true` on the
 download) until the providers are connected; an image token is refused on `/v1/chat` (`TOKEN_MODEL_MISMATCH`); `test-image-model` is priced at a
-placeholder 2 CKB.
+placeholder 4 US cents (the CKB amount follows the rate).
 
 What is not guaranteed:
 
@@ -330,7 +331,46 @@ What is not guaranteed:
 - Jobs and preimages are kept in memory. **A restart during a hold leaves the payment held until it expires on the
   network** (hours), when it fails back to the payer; the service cannot settle or cancel it after the restart.
 - A crash between the settle and the download can leave an image paid but not downloadable.
-- Which channel carries a hold is chosen by the payer's route, not by the service.
+- Which channel carries a hold is chosen by the payer's route, not by the service: a hold uses the hold channel of
+  `GET /v1/routes` only when the payer pins it there. Whether a forwarding reseller always forwards on the channel the
+  route names, rather than another channel to the service, is checked by the test below, not promised.
+- A hold the service forgets is released by the network when its TLCs expire. A direct hold asks for a final expiry of
+  160 minutes, the shortest fnn accepts for a hold invoice. A hold routed through a reseller needs a final expiry of at
+  least the reseller's `tlc_expiry_delta` (240 minutes by default; measured on fnn 0.10.1, which refuses a shorter one
+  with "route hop incoming_tlc_expiry is too small"), and the payer's own TLC adds that delta again: the user's
+  worst-case hold is then about 8 hours (480 minutes) rather than 160 minutes. If fnn still refuses the route, it is
+  built with fnn's default final expiry, and a forgotten routed hold could last about 24 hours or more.
+
+## Routes: `GET /v1/routes`
+
+Which of the service's channels from each reseller should carry chat and which should carry image holds, so that held
+payments do not tie up the channel chat is paid over:
+
+```json
+{
+  "routes": [
+    {
+      "resellerPubkey": "<66 hex>",
+      "chatChannelOutpoint": "0x<72 hex>",
+      "holdChannelOutpoint": "0x<72 hex>",
+      "isShared": false
+    }
+  ]
+}
+```
+
+Only ready, enabled, public CKB channels are listed: a payer can name only a public channel in its route. Chat goes on
+the channel where the reseller has the most to send (ties broken by out point), holds on the next one, but only if
+the reseller has at least the largest image price on it, so it can forward one image. Otherwise, or with one channel,
+holds share the chat channel and the answer says `"isShared": true`. An image payer pins its last hop to
+`holdChannelOutpoint` with `build_router` (`hops_info` ending with the service's pubkey and that `channel_outpoint`)
+and pays with `send_payment_with_router`. The answer is cached for 10 s; `503 ROUTES_UNAVAILABLE` with `retry-after`
+when the node cannot list its channels.
+
+What is not guaranteed:
+
+- Chat payments are not pinned yet, so chat may still travel over the hold channel. Only holds are steered.
+- The assignment follows balances and can change between two requests; a hold already in flight is not moved.
 
 ## Devnet test
 
@@ -346,9 +386,36 @@ It checks: `402` with an invoice for the quoted amount; a wrong preimage refused
 `sha256(preimage)` equals the payment hash, the request is served (`200`) and the same token is refused `TOKEN_REUSED`;
 a cancelled, unpaid invoice never unlocks. Each line prints `PASS` or `FAIL`.
 
-`smoke:image-hold` (same variables) makes **two real hold payments** over a ready channel and changes no channel: the
-first image is delivered (payer `Success`, `sha256(preimage)` equals the hash, invoice `Paid`, image served); the
-second generation fails (payer `Failed`, invoice `Cancelled`, `not_charged`, channel balance unchanged, no TLC left).
+`smoke:image-hold` makes **three real hold payments**, each pinned to the hold channel `GET /v1/routes` names for the
+reseller, and opens or changes no channel. Only the delivered image moves funds: 4 CKB at the smoke's simulated rate of
+1 US cent per CKB (400000000 shannons), plus the reseller's routing fee (0.004 CKB) through a reseller.
+
+```sh
+# Direct: the payer node is the reseller, with a public channel to the service.
+FIBER_RPC_URL=http://127.0.0.1:<service port> PAYER_RPC_URL=http://127.0.0.1:<reseller port> \
+  FIBER_CURRENCY=Fibt pnpm --filter @payasyouask/service smoke:image-hold
+# Through a reseller: the payer node has a channel to the reseller, which has channels to the service.
+FIBER_RPC_URL=http://127.0.0.1:<service port> PAYER_RPC_URL=http://127.0.0.1:<payer port> \
+  PAYER_VIA_PUBKEY=<reseller pubkey> FIBER_CURRENCY=Fibt \
+  pnpm --filter @payasyouask/service smoke:image-hold
+```
+
+`FIBER_RPC_TOKEN`, if set, is sent to both nodes. Through a reseller, the final expiry is the larger of 160 minutes
+and the reseller's `tlc_expiry_delta` read from the payer's graph, or `PAYER_HOP_TLC_EXPIRY_DELTA_MS` (default
+14400000, 240 minutes) when the graph does not have it. A route refused as too short is rebuilt with fnn's default
+and the same invoice is sent again; nothing was sent the first time. For each case it prints the route, the final
+expiry used, the payer's worst-case hold (the first hop's TLC expiry), fnn's error text on a refusal, which service
+channel received the hold, the payer's final `get_payment` status, the invoice status, and the payer's and the
+service's channel balances before and after:
+
+- **delivered**: payer `Success`, `sha256(preimage)` equals the hash, invoice `Paid`, job `delivered`, image served;
+  the payer's channel paid the route's amount, the service's hold channel gained the price, its chat channel nothing.
+- **failed**: payer `Failed`, invoice `Cancelled`, `not_charged` / `GENERATION_FAILED`, no balance moved, no TLC left.
+- **stuck**: a generation that never ends, with a 20 s hold limit: payer `Failed` within 35 s of paying, invoice
+  `Cancelled`, `not_charged` / `HOLD_LIMIT_REACHED`, no balance moved.
+
+A payment with no final status within 60 s prints `FAIL` ("can't confirm") and is never sent again. With one channel
+from the reseller to the service it prints `NOT VERIFIED` for the separation of chat and holds and goes on.
 
 ## Provider test
 

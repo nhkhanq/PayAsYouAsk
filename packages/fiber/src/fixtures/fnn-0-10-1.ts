@@ -550,6 +550,34 @@ export const SEND_PAYMENT_NO_PATH = {
   },
 };
 
+export const BUILD_ROUTER = {
+  source: "recorded: testnet fnn 0.10.1, 2026-12-10",
+  reply: {
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      router_hops: [
+        {
+          target: "03fe92f9e7b9c0114cf5f9d81263475417ec3826f1ecf44c1fbf52c813edcd5145",
+          channel_outpoint:
+            "0x91982815fa15904378ed90ead554f220fc7e12c866ba20ac30bc68abb2568c7500000000",
+          amount_received: "0x5f5e100",
+          incoming_tlc_expiry: "0x5265c00",
+        },
+      ],
+    },
+  },
+};
+
+export const BUILD_ROUTER_NO_PATH = {
+  source: "recorded: testnet fnn 0.10.1, 2026-12-10 (unknown channel outpoint)",
+  reply: {
+    jsonrpc: "2.0",
+    id: 1,
+    error: { code: -32000, message: "Network Graph error: PathFind error: no path found" },
+  },
+};
+
 export const GET_PAYMENT_SUCCESS = {
   source: "recorded: devnet fnn 0.10.1, 2026-12-05",
   reply: {
