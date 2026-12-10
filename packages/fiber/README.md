@@ -86,8 +86,12 @@ const { status } = await client.getInvoice(invoice.data.payment_hash);
   cap is 5 per thousand, below a reseller's commission, so the caller always passes one. Pinned routes are not
   used: `send_payment_with_router` refuses fees above 0.5%. `no path found` is `wait: PAY_NO_ROUTE_YET` (not paid;
   retry the same invoice). A `timeout` is polled again with `waitForPayment(paymentHash)`, never sent twice.
-- `closeChannel` is cooperative only, with the `close_script` the user names (secp256k1 per the RPC reference);
-  `force` is never sent.
+- `closeChannel` is cooperative only, with the `close_script` the user names (secp256k1 per the RPC reference;
+  a JoyID lock was also paid on testnet); `force` is never sent. It is `reached` only on `Closed` with the
+  `COOPERATIVE` flag, the one close that pays the close script; any other `Closed` is `failed`, since the balance
+  did not go there. A lost `shutdown_channel` reply is polled, not sent again. A `timeout` is polled again with
+  `waitForClose(channelId)`, which never asks for a second close. Once the close is asked for, a failed
+  listing is "can't confirm yet", so `closeChannel` throws only when `shutdown_channel` itself was refused.
 
 ## Node lifecycle
 
@@ -141,13 +145,14 @@ const result = await pollUntil({
   `read: async () => (await client.listChannels({ include_closed: true })).find((c) => c.channel_id === id)`.
 - `intervalMs` must be finite and above 0, `timeoutMs` finite and 0 or more (`RangeError` otherwise).
 
-| Mapper                | `reached`          | `failed`                 | `pending`                               |
-| --------------------- | ------------------ | ------------------------ | --------------------------------------- |
-| `invoicePaidState`    | `Paid`             | `Cancelled`, `Expired`   | `Open`, `Received`                      |
-| `invoiceHeldState`    | `Received`, `Paid` | `Cancelled`, `Expired`   | `Open`                                  |
-| `paymentSettledState` | `Success`          | `Failed`                 | `Created`, `Inflight`                   |
-| `channelReadyState`   | `ChannelReady`     | `ShuttingDown`, `Closed` | funding states, `Stale`, not listed yet |
-| `channelClosedState`  | `Closed`           | none                     | every other state, not listed           |
+| Mapper                  | `reached`                | `failed`                 | `pending`                               |
+| ----------------------- | ------------------------ | ------------------------ | --------------------------------------- |
+| `invoicePaidState`      | `Paid`                   | `Cancelled`, `Expired`   | `Open`, `Received`                      |
+| `invoiceHeldState`      | `Received`, `Paid`       | `Cancelled`, `Expired`   | `Open`                                  |
+| `paymentSettledState`   | `Success`                | `Failed`                 | `Created`, `Inflight`                   |
+| `channelReadyState`     | `ChannelReady`           | `ShuttingDown`, `Closed` | funding states, `Stale`, not listed yet |
+| `channelClosedState`    | `Closed`                 | none                     | every other state, not listed           |
+| `channelWithdrawnState` | `Closed` + `COOPERATIVE` | `Closed` without it      | every other state, not listed           |
 
 ## Run
 

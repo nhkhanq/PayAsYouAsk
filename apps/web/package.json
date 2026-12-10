@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ckb-ccc/core": "1.23.0",
     "@nervosnetwork/fiber-js": "0.10.1",
     "@payasyouask/core": "workspace:*",
     "@payasyouask/fiber": "workspace:*",

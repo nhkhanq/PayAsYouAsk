@@ -58,3 +58,9 @@ export function channelReadyState(channel: Channel | undefined): PollState {
 export function channelClosedState(channel: Channel | undefined): PollState {
   return channel?.state.state_name === "Closed" ? "reached" : "pending";
 }
+
+// Closed flags: channel-lifecycle.mdx:113-120. Only COOPERATIVE paid the close_script.
+export function channelWithdrawnState(channel: Channel | undefined): PollState {
+  if (channel?.state.state_name !== "Closed") return "pending";
+  return channel.state.state_flags.includes("COOPERATIVE") ? "reached" : "failed";
+}

@@ -39,6 +39,7 @@ export {
 export {
   channelClosedState,
   channelReadyState,
+  channelWithdrawnState,
   invoiceHeldState,
   invoicePaidState,
   paymentSettledState,
@@ -62,6 +63,7 @@ export {
   createUserChannelOps,
   maxFeeShannons,
   type CloseChannelInput,
+  type ClosePollOptions,
   type OpenOneWayChannelInput,
   type OpenRefusalCode,
   type OpenResult,

@@ -19,6 +19,7 @@ import {
 import {
   createIndexedDbNodeStore,
   NODE_KEYS_DATABASE_NAME,
+  type PageNodeStore,
 } from "#src/node/indexed-db-node-store.ts";
 import { createPageVisibility } from "#src/node/page-visibility.ts";
 import { acquireSingleTabLock, nodeLockName } from "#src/node/single-tab-lock.ts";
@@ -56,6 +57,8 @@ export type NodeRuntime = {
   readonly getStatus: () => NodeStatus;
   readonly subscribe: (listener: () => void) => () => void;
   readonly lifecycle: () => NodeLifecycle | undefined;
+  /** Stops the node for good on this page; a reload starts it again. */
+  readonly stop: () => Promise<void>;
 };
 
 const STARTING: NodeStatus = { phase: "starting", channels: [] };
@@ -67,6 +70,8 @@ export function createNodeRuntime(options: NodeRuntimeOptions): NodeRuntime {
   let status: NodeStatus = "unsupported" in support ? support : STARTING;
   let lifecycle: NodeLifecycle | undefined;
   let startPromise: Promise<void> | undefined;
+  let loading: Promise<LoadedFiber> | undefined;
+  let isStopRequested = false;
 
   function setStatus(next: NodeStatus): void {
     status = next;
@@ -77,13 +82,15 @@ export function createNodeRuntime(options: NodeRuntimeOptions): NodeRuntime {
     if ("unsupported" in support) return;
     let loaded: LoadedFiber;
     try {
-      loaded = await options.loadFiber();
+      loading = options.loadFiber();
+      loaded = await loading;
     } catch (error) {
       // Converted to a stopped status: the page explains it and stays usable.
       options.logger?.(`load ${error instanceof Error ? error.name : "UNKNOWN"}`);
       setStatus(LOAD_FAILED);
       return;
     }
+    if (isStopRequested) return;
     const created = createNodeLifecycle({
       createFiber: () => loaded.fiber,
       config: loaded.config,
@@ -117,6 +124,12 @@ export function createNodeRuntime(options: NodeRuntimeOptions): NodeRuntime {
       };
     },
     lifecycle: () => lifecycle,
+    async stop() {
+      isStopRequested = true;
+      // Caught only to wait: a load failure is already shown by run().
+      await loading?.catch(() => undefined);
+      await lifecycle?.stop();
+    },
   };
 }
 
@@ -129,16 +142,29 @@ async function loadBrowserFiber(origin: string): Promise<LoadedFiber> {
 }
 
 let pageRuntime: NodeRuntime | undefined;
+let pageStore: PageNodeStore | undefined;
+
+export function getPageNodeStore(): PageNodeStore {
+  pageStore ??= createIndexedDbNodeStore(() => indexedDB);
+  return pageStore;
+}
+
+export function lockPageNodeStore(): Promise<NodeLockResult> {
+  return acquireSingleTabLock(navigator.locks, nodeLockName(NODE_KEYS_DATABASE_NAME), LOCK_WAIT_MS);
+}
+
+export function newPageDatabasePrefix(): string {
+  return `${DATABASE_PREFIX_BASE}${crypto.randomUUID()}`;
+}
 
 export function getNodeRuntime(): NodeRuntime {
   pageRuntime ??= createNodeRuntime({
     env: readBrowserEnv(globalThis),
     loadFiber: () => loadBrowserFiber(window.location.origin),
-    store: createIndexedDbNodeStore(() => indexedDB),
+    store: getPageNodeStore(),
     visibility: createPageVisibility(document),
-    lockStore: () =>
-      acquireSingleTabLock(navigator.locks, nodeLockName(NODE_KEYS_DATABASE_NAME), LOCK_WAIT_MS),
-    newDatabasePrefix: () => `${DATABASE_PREFIX_BASE}${crypto.randomUUID()}`,
+    lockStore: lockPageNodeStore,
+    newDatabasePrefix: newPageDatabasePrefix,
   });
   return pageRuntime;
 }

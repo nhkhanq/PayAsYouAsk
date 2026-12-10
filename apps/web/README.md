@@ -36,27 +36,37 @@ the app's origin in its `APP_ORIGIN`.
 
 ## Layout
 
-| Path                                | What                                                                          |
-| ----------------------------------- | ----------------------------------------------------------------------------- |
-| `src/main.tsx`                      | Entry point                                                                   |
-| `src/app.tsx`                       | Composes the language provider, the shell and the current screen              |
-| `src/routes.ts`                     | The routes: four in the navigation, and `#/gift`                              |
-| `src/screens/gift-screen.tsx`       | Makes a gift link from a voucher; opens one                                   |
-| `src/gift-link.ts`                  | Builds a gift link and reads its code from the fragment                       |
-| `src/pending-voucher.ts`            | Holds an opened gift code in memory until redemption takes it                 |
-| `src/reseller-client.ts`            | Calls the reseller kit (`POST /v1/gifts`)                                     |
-| `src/components/app-shell.tsx`      | Header, navigation, skip link, main landmark, preview notice                  |
-| `src/screens/`                      | One empty screen per route                                                    |
-| `src/i18n/`                         | Message catalogues, `t()` and the language provider                           |
-| `src/components/drop-mark.tsx`      | The PayAsYouAsk mark                                                          |
-| `src/node/node-runtime.ts`          | Checks browser support, loads fiber-js lazily, runs one node per page         |
-| `src/node/browser-support.ts`       | Isolation, shared memory, wasm, workers, IndexedDB and Web Locks              |
-| `src/node/indexed-db-node-store.ts` | The node keys and known channels in IndexedDB, validated on read              |
-| `src/node/single-tab-lock.ts`       | One node per storage prefix across tabs (Web Locks)                           |
-| `src/components/node-status.tsx`    | The node's state in words, or the credit-mode explanation                     |
-| `src/dev/node-smoke.ts`             | Development page `/node-smoke.html`: start, open, pay, list, close on testnet |
-| `src/styles/tokens.css`             | Design tokens: every color, space, radius and size comes from here            |
-| `src/styles/fonts.css`              | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)                    |
+| Path                                | What                                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `src/main.tsx`                      | Entry point                                                                                    |
+| `src/app.tsx`                       | Composes the language provider, the shell and the current screen                               |
+| `src/routes.ts`                     | The routes: four in the navigation, and `#/gift`                                               |
+| `src/screens/gift-screen.tsx`       | Makes a gift link from a voucher; opens one                                                    |
+| `src/gift-link.ts`                  | Builds a gift link and reads its code from the fragment                                        |
+| `src/pending-voucher.ts`            | Holds an opened gift code in memory until redemption takes it                                  |
+| `src/reseller-client.ts`            | Calls the reseller kit (`POST /v1/gifts`)                                                      |
+| `src/components/app-shell.tsx`      | Header, navigation, skip link, main landmark, preview notice                                   |
+| `src/screens/`                      | One empty screen per route                                                                     |
+| `src/i18n/`                         | Message catalogues, `t()` and the language provider                                            |
+| `src/components/drop-mark.tsx`      | The PayAsYouAsk mark                                                                           |
+| `src/node/node-runtime.ts`          | Checks browser support, loads fiber-js lazily, runs one node per page                          |
+| `src/node/browser-support.ts`       | Isolation, shared memory, wasm, workers, IndexedDB and Web Locks                               |
+| `src/node/indexed-db-node-store.ts` | The node keys and known channels in IndexedDB, validated on read                               |
+| `src/node/single-tab-lock.ts`       | One node per storage prefix across tabs (Web Locks)                                            |
+| `src/components/node-status.tsx`    | The node's state in words, or the credit-mode explanation                                      |
+| `src/dev/node-smoke.ts`             | Development page `/node-smoke.html` on testnet: the node, channel, backup and withdrawal steps |
+| `src/screens/wallet-screen.tsx`     | Key backup, withdraw, send on-chain money, restore, remove this node                           |
+| `src/components/backup-prompt.tsx`  | Asks for a key backup once a channel exists and none was saved                                 |
+| `src/wallet/key-backup-file.ts`     | The encrypted backup file and its password rules                                               |
+| `src/wallet/backup-mark.ts`         | Whether the current keys were backed up                                                        |
+| `src/wallet/restore-keys.ts`        | Restores keys only over keys that hold nothing                                                 |
+| `src/wallet/withdraw-address.ts`    | Checks a testnet address with CCC                                                              |
+| `src/wallet/withdraw.ts`            | Cooperative close to the named address, polled to three outcomes                               |
+| `src/wallet/sweep.ts`               | Sends the keys' on-chain money to the named address                                            |
+| `src/wallet/clear-data.ts`          | Removes the node's data from the browser, keys last                                            |
+| `src/wallet/ckb-client.ts`          | The page's CKB client, through `/ckb`                                                          |
+| `src/styles/tokens.css`             | Design tokens: every color, space, radius and size comes from here                             |
+| `src/styles/fonts.css`              | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)                                     |
 
 ## The in-page node
 
@@ -68,13 +78,42 @@ ready, or paused while the tab is in the background.
   loaded and the page explains credit mode.
 - The first visit creates the node keys and saves them in IndexedDB (database `payasyouask-node-keys`) before the
   node starts; later visits restore the same node and its channels. An unreadable record stops the node and is never
-  overwritten, since it may hold the keys of a funded channel. Keys are stored unencrypted until key backup exists.
+  overwritten, since it may hold the keys of a funded channel. The keys are stored unencrypted in the browser; the
+  key backup below is the encrypted copy the user keeps elsewhere.
 - The node's own storage prefix is `payasyouask:testnet:<random id>`. A Web Lock on the key store is taken before
   the keys are read, so a second tab waits about five seconds (a reload takes over) and then shows that the app is
   open in another tab; two tabs on a first visit never create two key pairs.
 - A payment interrupted by a hidden tab shows as not confirmed, never as failed; when the tab comes back, the same
   payment is polled again, never sent again.
 - Reloading does not stop the node first; uncommitted writes of the old page may be lost (fiber-js `stop()` notes).
+
+## Key backup, withdrawal and recovery
+
+The wallet screen (`#/wallet`) has four parts. Once a channel exists and no backup was saved, a banner on every
+screen links to it.
+
+- **Key backup.** The node's two keys, encrypted with a password the user types twice (at least 12 characters), are
+  saved as `payasyouask-keys-YYYY-MM-DD.backup`: a 125-byte versioned file (scrypt and XChaCha20-Poly1305, from
+  `@payasyouask/core`). The password is never stored or sent. Saving it records a backup mark for the current keys.
+- **Withdraw.** The user types an address (a JoyID address or an exchange deposit address, testnet `ckt1…`). The app
+  closes the channel cooperatively with that address as the close script and shows the closing transaction once the
+  channel is `Closed` with the `COOPERATIVE` flag. A forced close is shown as not paid to the address. "We can't
+  confirm yet" keeps polling and never asks for a second close; Withdraw and the on-chain send stay disabled while a
+  result is being checked. The channels are read at the click, not from the node's start. Money the keys hold on chain, outside the channel, is
+  sent to the same address with one transaction, polled until it is committed.
+- **Restore.** Opening a backup puts its keys in place only if the browser's own keys hold nothing: no channel, and
+  nothing on chain (read through `/ckb`); otherwise it refuses and replaces nothing. The restored node gets a new
+  storage prefix, knows no channels and dials no peer. It brings back the node and the money its keys hold on chain.
+  **It does not bring back the balance of a channel whose browser data was lost**: that balance is settled under a
+  per-channel key kept only in the node's own data. Withdraw before clearing the browser's data.
+- **Remove this node.** Refused while any channel is not closed, or closed by force with its on-chain settlement
+  still pending (only this node's data can settle the user's share). The channels are read again at the click, the
+  node is stopped and the key-store lock is held while the data is deleted. Warns when no backup was saved, and asks
+  for a confirmation. Deletes fiber-js's databases under the node's prefix first and the key database last; a delete
+  blocked by an open connection is waited for, never counted as done.
+
+`@ckb-ccc/core` 1.23.0 (the version `apps/reseller` pins) is a dependency for this: it checks the withdrawal address,
+reads the keys' on-chain balance, and builds, signs and sends the on-chain transfer from the node's CKB key.
 
 ## Gift links
 

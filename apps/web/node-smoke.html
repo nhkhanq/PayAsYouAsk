@@ -24,12 +24,22 @@
       ><br />
       <label>Close script (JSON) <textarea name="closeScript" rows="3" cols="70"></textarea></label
       ><br />
+      <label>Withdraw or sweep to address <input name="withdrawAddress" size="100" /></label><br />
+      <label>Backup password <input name="backupPassword" type="password" /></label><br />
+      <label>Backup file <input name="backupFile" type="file" accept=".backup" /></label><br />
       <button type="button" data-step="start">Start or restore</button>
       <button type="button" data-step="open">Open</button>
       <button type="button" data-step="pay">Pay invoices</button>
       <button type="button" data-step="list">List</button>
       <button type="button" data-step="close">Close</button>
       <button type="button" data-step="stop">Stop</button>
+      <br />
+      <button type="button" data-step="address">Address and on-chain balance</button>
+      <button type="button" data-step="backup">Back up keys</button>
+      <button type="button" data-step="wipe">Wipe</button>
+      <button type="button" data-step="restore">Restore</button>
+      <button type="button" data-step="withdraw">Withdraw</button>
+      <button type="button" data-step="sweep">Send on-chain money</button>
     </form>
     <p id="status" role="status">phase not started</p>
     <pre id="transcript"></pre>

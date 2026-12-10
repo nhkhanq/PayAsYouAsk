@@ -20,7 +20,7 @@
 | **Receipt**                 | The record of one paid use: price, fee, payment hash, time                                                                                                         |
 | **Credit**                  | Prepaid value held by the service, used where the browser cannot run a Fiber node (iPhone)                                                                         |
 | **Withdraw**                | Close the channel so that the unspent balance goes to an address the user chooses                                                                                  |
-| **Key backup**              | An encrypted copy of the browser node's keys, needed to recover the balance after losing the browser's data                                                        |
+| **Key backup**              | An encrypted copy of the browser node's keys; it restores the node and the money its keys hold on chain, not the balance of a channel whose data was lost          |
 | **Fiber node**              | Software that holds payment channels and sends or receives Fiber payments                                                                                          |
 | **In-page node**            | A Fiber node running inside the user app in the browser                                                                                                            |
 | **CKB**                     | The Nervos Common Knowledge Base, the layer-1 chain Fiber settles on; also its native token                                                                        |

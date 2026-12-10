@@ -1,4 +1,5 @@
-// Development page: start, open, pay, list, close on testnet. Prints hashes and statuses only.
+// Development page on testnet: start, open, pay, list, close, back up, wipe, restore, withdraw,
+// sweep. Prints hashes, codes and statuses only: never keys, passwords or backup bytes.
 import {
   createNodeLifecycle,
   type Channel,
@@ -16,12 +17,20 @@ import { CONNECT_TIMEOUT_MS, LOCK_WAIT_MS, PEER_POLL_INTERVAL_MS } from "#src/no
 import { createPageVisibility } from "#src/node/page-visibility.ts";
 import { acquireSingleTabLock, nodeLockName } from "#src/node/single-tab-lock.ts";
 import { bytesToHex } from "#src/node/stored-node.ts";
+import { openPageCkbClient } from "#src/wallet/ckb-client.ts";
+import { deleteFiberDatabases } from "#src/wallet/clear-data.ts";
+import { backupFileName, createBackupFile } from "#src/wallet/key-backup-file.ts";
+import { restoreFromBackupFile, type RestoreStore } from "#src/wallet/restore-keys.ts";
+import { createCccSweepPort, onChainAddress, sweepOnChain } from "#src/wallet/sweep.ts";
+import { parseWithdrawAddress } from "#src/wallet/withdraw-address.ts";
+import { withdrawChannel } from "#src/wallet/withdraw.ts";
 
 const KEYS_ITEM = "payasyouask-dev-node-keys";
 const CHANNELS_ITEM = "payasyouask-dev-channel-ids";
 const KNOWN_CHANNELS_ITEM = "payasyouask-dev-known-channels";
 const DATABASE_PREFIX = "/payasyouask/testnet";
 const MAX_FEE_RATE_PER_THOUSAND = 150n;
+const SWEEP_INTERVALS = { pollIntervalMs: 3000, timeoutMs: 180_000 };
 const INTERVALS = {
   pollIntervalMs: 1000,
   openTimeoutMs: 300_000,
@@ -34,6 +43,7 @@ const transcript = document.querySelector<HTMLPreElement>("#transcript");
 const statusLine = document.querySelector<HTMLParagraphElement>("#status");
 let lifecycle: NodeLifecycle | undefined;
 let openedChannelId: string | undefined;
+const ckbClient = openPageCkbClient(location.origin).value;
 
 function log(line: string): void {
   if (transcript !== null) transcript.textContent += `${new Date().toISOString()} ${line}\n`;
@@ -91,6 +101,41 @@ const localStore: NodeStore = {
     return Promise.resolve();
   },
 };
+
+// The dev store keeps one fixed prefix and no backup mark; the restored keys go to localStorage.
+const restoreStore: RestoreStore = {
+  load: () => localStore.load(),
+  replaceNode: (node) => localStore.save(node),
+  saveBackupMark: () => Promise.resolve(),
+};
+
+async function requireStored(): Promise<StoredNode> {
+  const stored = await localStore.load();
+  if (stored === undefined) throw new Error("no keys yet: start the node first");
+  return stored;
+}
+
+async function listDatabases(when: string): Promise<void> {
+  const names = (await indexedDB.databases()).map((database) => database.name ?? "");
+  log(`databases ${when}: ${names.join(", ")}`);
+}
+
+function download(bytes: Uint8Array, name: string): void {
+  const url = URL.createObjectURL(new Blob([bytes.slice()], { type: "application/octet-stream" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 0);
+}
+
+async function stopNode(): Promise<void> {
+  const running = lifecycle;
+  lifecycle = undefined;
+  await running?.stop();
+}
 
 function describeChannel(channel: Channel): string {
   const balance = `local=${String(channel.local_balance)} remote=${String(channel.remote_balance)}`;
@@ -237,10 +282,96 @@ const steps: Readonly<Record<string, () => Promise<void>>> = {
     log(`close ${result.outcome} ${channelId}`);
   },
   async stop() {
-    const running = lifecycle;
-    lifecycle = undefined;
-    await running?.stop();
+    await stopNode();
     log("stopped");
+  },
+  async address() {
+    const { ckbKey } = (await requireStored()).keys;
+    const port = createCccSweepPort(ckbClient, ckbKey);
+    log(`address ${await onChainAddress(ckbClient, ckbKey)}`);
+    log(`onChainShannons ${String(await port.onChainShannons())}`);
+  },
+  async backup() {
+    const password = field("backupPassword");
+    const made = await createBackupFile({
+      keys: (await requireStored()).keys,
+      password,
+      passwordAgain: password,
+    });
+    if ("refuse" in made) {
+      log(`backup refused ${made.refuse}`);
+      return;
+    }
+    download(made.ok, backupFileName(Date.now()));
+    log(`backup saved ${String(made.ok.length)} bytes`);
+  },
+  async wipe() {
+    await stopNode();
+    await listDatabases("before wipe");
+    for (const item of [KEYS_ITEM, CHANNELS_ITEM, KNOWN_CHANNELS_ITEM]) {
+      localStorage.removeItem(item);
+    }
+    const deleted = await deleteFiberDatabases(indexedDB, DATABASE_PREFIX);
+    log(`wiped ${deleted.join(", ")}`);
+    await listDatabases("after wipe");
+  },
+  async restore() {
+    const file = form === null ? null : new FormData(form).get("backupFile");
+    if (!(file instanceof File)) throw new Error("choose a backup file");
+    const result = await restoreFromBackupFile({
+      bytes: new Uint8Array(await file.arrayBuffer()),
+      password: field("backupPassword"),
+      store: restoreStore,
+      stopNode,
+      lockStore: () =>
+        acquireSingleTabLock(navigator.locks, nodeLockName(DATABASE_PREFIX), LOCK_WAIT_MS),
+      // Ignored by the dev store, which keeps its one prefix; its old node data is deleted below.
+      newDatabasePrefix: () => `dev-restore:${crypto.randomUUID()}`,
+      readOnChainShannons: (keys) => createCccSweepPort(ckbClient, keys.ckbKey).onChainShannons(),
+    });
+    log(`restore ${"ok" in result ? result.ok : result.refuse}`);
+    if ("ok" in result && result.ok === "RESTORED") {
+      const deleted = await deleteFiberDatabases(indexedDB, DATABASE_PREFIX);
+      log(`deleted the replaced node's data ${deleted.join(", ")}; reload, then start`);
+    }
+  },
+  async withdraw() {
+    const address = field("withdrawAddress");
+    const parsed = await parseWithdrawAddress(address, ckbClient);
+    if ("refuse" in parsed) {
+      log(`withdraw refused ${parsed.refuse}`);
+      return;
+    }
+    const result = await withdrawChannel({
+      ops: requireOps(),
+      snapshot: requireLifecycle().getSnapshot(),
+      closeScript: parsed.ok,
+    });
+    if ("refuse" in result) log(`withdraw refused ${result.refuse}`);
+    else if (result.outcome === "reached") {
+      log(`withdraw reached ${result.closingTxHash} to ${address}`);
+    } else log(`withdraw ${result.outcome} ${result.channelId}`);
+  },
+  async sweep() {
+    const address = field("withdrawAddress");
+    const parsed = await parseWithdrawAddress(address, ckbClient);
+    if ("refuse" in parsed) {
+      log(`sweep refused ${parsed.refuse}`);
+      return;
+    }
+    const ops = lifecycle?.channelOps();
+    const result = await sweepOnChain({
+      port: createCccSweepPort(ckbClient, (await requireStored()).keys.ckbKey),
+      to: parsed.ok,
+      channels: ops && (await ops.listChannels({ include_closed: true })),
+      intervals: SWEEP_INTERVALS,
+      logger: log,
+    });
+    log(
+      "refuse" in result
+        ? `sweep refused ${result.refuse}`
+        : `sweep ${result.outcome} ${result.txHash} to ${address}`,
+    );
   },
 };
 

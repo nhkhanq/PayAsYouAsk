@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 import type { JSX } from "react";
 import { AppShell } from "#src/components/app-shell.tsx";
+import { BackupPrompt, useBackupState } from "#src/components/backup-prompt.tsx";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
-import { getNodeRuntime } from "#src/node/node-runtime.ts";
+import { getNodeRuntime, getPageNodeStore } from "#src/node/node-runtime.ts";
 import type { RouteId } from "#src/routes.ts";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
 import { GiftScreen } from "#src/screens/gift-screen.tsx";
@@ -19,6 +20,11 @@ const SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
   gift: GiftScreen,
 };
 
+function PageBackupPrompt(): JSX.Element | null {
+  const state = useBackupState(getPageNodeStore(), getNodeRuntime().subscribe);
+  return <BackupPrompt state={state} />;
+}
+
 export function App(): JSX.Element {
   const route = useRoute();
   const Screen = SCREENS[route];
@@ -31,6 +37,7 @@ export function App(): JSX.Element {
   return (
     <I18nProvider>
       <AppShell route={route}>
+        <PageBackupPrompt />
         <Screen />
       </AppShell>
     </I18nProvider>
