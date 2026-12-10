@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   channelClosedState,
   channelReadyState,
+  channelWithdrawnState,
   invoiceHeldState,
   invoicePaidState,
   paymentSettledState,
@@ -14,7 +15,7 @@ import {
   type ChannelStateName,
 } from "#src/rpc-types.ts";
 
-function channelIn(stateName: ChannelStateName): Channel {
+function channelIn(stateName: ChannelStateName, stateFlags: readonly string[] = []): Channel {
   return {
     channel_id: "0x01",
     is_public: false,
@@ -23,7 +24,7 @@ function channelIn(stateName: ChannelStateName): Channel {
     channel_outpoint: undefined,
     pubkey: "0x02",
     funding_udt_type_script: undefined,
-    state: { state_name: stateName, state_flags: [] },
+    state: { state_name: stateName, state_flags: stateFlags },
     local_balance: 0n,
     offered_tlc_balance: 0n,
     remote_balance: 0n,
@@ -119,5 +120,29 @@ describe("channelClosedState", () => {
 
   it("keeps waiting when the channel is not listed", () => {
     expect(channelClosedState(undefined)).toBe("pending");
+  });
+});
+
+describe("channelWithdrawnState", () => {
+  it("reaches a cooperative close only", () => {
+    expect(channelWithdrawnState(channelIn("Closed", ["COOPERATIVE"]))).toBe("reached");
+  });
+
+  it.each([
+    [["UNCOOPERATIVE_REMOTE", "WAITING_ONCHAIN_SETTLEMENT"]],
+    [["UNCOOPERATIVE_LOCAL"]],
+    [["ABANDONED"]],
+    [["FUNDING_ABORTED"]],
+    [[]],
+  ])("fails a close with flags %j, as the balance did not go to the address", (flags) => {
+    expect(channelWithdrawnState(channelIn("Closed", flags))).toBe("failed");
+  });
+
+  it.each(["ShuttingDown", "ChannelReady", "Stale"] as const)("keeps waiting on %s", (name) => {
+    expect(channelWithdrawnState(channelIn(name))).toBe("pending");
+  });
+
+  it("keeps waiting when the channel is not listed", () => {
+    expect(channelWithdrawnState(undefined)).toBe("pending");
   });
 });

@@ -121,9 +121,12 @@ describe("app shell", () => {
     expect(container.querySelector("h1")?.textContent).toBe("Chat");
   });
 
-  it("shows the preview notice that nothing moves money", async () => {
+  it("shows the preview notice that it runs on testnet and takes no real funds", async () => {
     await render(<App />);
-    expect(container.querySelector("[role=note]")?.textContent).toContain("does not move money");
+    expect(container.querySelector("[role=note]")?.textContent).toBe(
+      "Preview build for the Fiber Network Product Hackathon. " +
+        "It runs on testnet: never use real funds.",
+    );
   });
 });
 

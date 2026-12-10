@@ -7,7 +7,7 @@ import {
 } from "@payasyouask/core";
 import { toDecodedInvoice } from "#src/decoded-invoice.ts";
 import type { FiberRpcClient } from "#src/fiber-rpc-client.ts";
-import { channelClosedState, channelReadyState, paymentSettledState } from "#src/poll-states.ts";
+import { channelReadyState, channelWithdrawnState, paymentSettledState } from "#src/poll-states.ts";
 import { pollUntil } from "#src/poll-until.ts";
 import { FiberRpcError, isOutcomeUnknown } from "#src/rpc-error.ts";
 import type {
@@ -71,6 +71,7 @@ export type PayResult =
   | PaymentOutcome;
 
 export type PaymentPollOptions = { readonly signal?: AbortSignal };
+export type ClosePollOptions = { readonly signal?: AbortSignal };
 
 export type CloseChannelInput = {
   readonly channelId: string;
@@ -87,6 +88,10 @@ export type UserChannelOps = {
   ) => Promise<PaymentOutcome>;
   readonly listChannels: (params?: ListChannelsParams) => Promise<readonly Channel[]>;
   readonly closeChannel: (input: CloseChannelInput) => Promise<PollOutcome<Channel | undefined>>;
+  readonly waitForClose: (
+    channelId: string,
+    options?: ClosePollOptions,
+  ) => Promise<PollOutcome<Channel | undefined>>;
 };
 
 export function maxFeeShannons(amountShannons: bigint, maxFeeRatePerThousand: bigint): bigint {
@@ -138,6 +143,27 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
     });
     logger?.(`payment ${paymentHash} ${outcome.outcome}`);
     return { ...outcome, paymentHash };
+  }
+
+  async function waitForClose(
+    channelId: string,
+    pollOptions: ClosePollOptions = {},
+  ): Promise<PollOutcome<Channel | undefined>> {
+    const { signal } = pollOptions;
+    const outcome = await pollUntil({
+      ...(signal === undefined ? {} : { signal }),
+      read: async () =>
+        (await client.listChannels({ include_closed: true })).find(
+          (channel) => channel.channel_id === channelId,
+        ),
+      observe: channelWithdrawnState,
+      intervalMs: intervals.pollIntervalMs,
+      timeoutMs: intervals.closeTimeoutMs,
+      // Once shutdown_channel was asked, any read error is "can't confirm yet", never a refusal.
+      isTransientError: () => true,
+    });
+    logger?.(`channel ${channelId} close ${outcome.outcome}`);
+    return outcome;
   }
 
   async function openChannelOnceReady(params: OpenChannelParams) {
@@ -241,23 +267,21 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
       if ((closeScript as Script | undefined) === undefined) {
         throw new RangeError("closeScript is required: the user names where the funds go");
       }
-      await client.shutdownChannel({
-        channel_id: channelId,
-        close_script: closeScript,
-        ...(feeRate === undefined ? {} : { fee_rate: feeRate }),
-      });
+      try {
+        await client.shutdownChannel({
+          channel_id: channelId,
+          close_script: closeScript,
+          ...(feeRate === undefined ? {} : { fee_rate: feeRate }),
+        });
+      } catch (error) {
+        // Caught only for a lost reply: the close may be under way, so poll; never ask twice.
+        if (!isOutcomeUnknown(error)) throw error;
+        logger?.(`shutdown_channel ${channelId} reply lost, polling`);
+      }
       logger?.(`shutdown_channel ${channelId}`);
-      const outcome = await pollUntil({
-        read: async () =>
-          (await client.listChannels({ include_closed: true })).find(
-            (channel) => channel.channel_id === channelId,
-          ),
-        observe: channelClosedState,
-        intervalMs: intervals.pollIntervalMs,
-        timeoutMs: intervals.closeTimeoutMs,
-      });
-      logger?.(`channel ${channelId} close ${outcome.outcome}`);
-      return outcome;
+      return waitForClose(channelId);
     },
+
+    waitForClose,
   };
 }

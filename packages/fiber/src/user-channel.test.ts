@@ -36,6 +36,17 @@ const CLOSE_SCRIPT = {
   hash_type: "type",
   args: "0xf949a9cc83edefcd580eb3f0f3bae187c4d008db",
 } as const;
+const CLOSING_TX = `0x${"e3".repeat(32)}`;
+const COOPERATIVE_CLOSE = {
+  state: { state_name: "Closed", state_flags: ["COOPERATIVE"] },
+  shutdown_transaction_hash: CLOSING_TX,
+};
+const FORCED_CLOSE = {
+  state: {
+    state_name: "Closed",
+    state_flags: ["UNCOOPERATIVE_REMOTE", "WAITING_ONCHAIN_SETTLEMENT"],
+  },
+};
 const INTERVALS = { pollIntervalMs: 1, openTimeoutMs: 30, payTimeoutMs: 30, closeTimeoutMs: 30 };
 
 function dryRun(feeShannons: bigint): unknown {
@@ -316,7 +327,11 @@ describe("closeChannel", () => {
     const { ops, node } = setup({
       ["shutdown_channel"]: () => null,
       ["list_channels"]: () => ({
-        channels: [channelJson(NEW_ID, ++lists > 2 ? "Closed" : "ShuttingDown")],
+        channels: [
+          ++lists > 2
+            ? channelJson(NEW_ID, "Closed", COOPERATIVE_CLOSE)
+            : channelJson(NEW_ID, "ShuttingDown"),
+        ],
       }),
     });
     const result = await ops.closeChannel({
@@ -325,11 +340,35 @@ describe("closeChannel", () => {
       feeRate: 1000n,
     });
     expect(result.outcome).toBe("reached");
+    expect(result.lastObserved?.shutdown_transaction_hash).toBe(CLOSING_TX);
     const shutdown = node.calls.find((call) => call.name === "shutdown_channel");
     expect(shutdown?.args).toEqual([
       { channel_id: NEW_ID, close_script: CLOSE_SCRIPT, fee_rate: "0x3e8" },
     ]);
     expect(JSON.stringify(node.calls)).not.toContain("force");
+  });
+
+  it("reports a forced close as failed: the balance did not go to the close script", async () => {
+    const { ops } = setup({
+      ["shutdown_channel"]: () => null,
+      ["list_channels"]: () => ({
+        channels: [channelJson(NEW_ID, "Closed", FORCED_CLOSE)],
+      }),
+    });
+    const result = await ops.closeChannel({ channelId: NEW_ID, closeScript: CLOSE_SCRIPT });
+    expect(result.outcome).toBe("failed");
+  });
+
+  it("polls after a lost shutdown reply instead of asking again", async () => {
+    const { ops, node } = setup({
+      ["shutdown_channel"]: () => {
+        throw new FiberRpcError("RPC_TIMEOUT", "shutdown_channel: no reply");
+      },
+      ["list_channels"]: () => ({ channels: [channelJson(NEW_ID, "Closed", COOPERATIVE_CLOSE)] }),
+    });
+    const result = await ops.closeChannel({ channelId: NEW_ID, closeScript: CLOSE_SCRIPT });
+    expect(result.outcome).toBe("reached");
+    expect(node.calls.filter((call) => call.name === "shutdown_channel")).toHaveLength(1);
   });
 
   it("reports a channel ShuttingDown forever as timeout", async () => {
@@ -339,6 +378,7 @@ describe("closeChannel", () => {
     });
     const result = await ops.closeChannel({ channelId: NEW_ID, closeScript: CLOSE_SCRIPT });
     expect(result.outcome).toBe("timeout");
+    expect(result.outcome).not.toMatch(/reached|failed/);
   });
 
   it("requires a close script", async () => {
@@ -346,6 +386,28 @@ describe("closeChannel", () => {
     const input = { channelId: NEW_ID } as Parameters<typeof ops.closeChannel>[0];
     await expect(ops.closeChannel(input)).rejects.toThrow(RangeError);
     expect(node.calls).toEqual([]);
+  });
+
+  it("waitForClose polls the close without asking for another shutdown", async () => {
+    const { ops, node } = setup({
+      ["list_channels"]: () => ({ channels: [channelJson(NEW_ID, "Closed", COOPERATIVE_CLOSE)] }),
+    });
+    const result = await ops.waitForClose(NEW_ID);
+    expect(result.outcome).toBe("reached");
+    expect(node.calls.map((call) => call.name)).not.toContain("shutdown_channel");
+  });
+
+  it("keeps polling the close through a failed channel listing", async () => {
+    let lists = 0;
+    const { ops } = setup({
+      ["shutdown_channel"]: () => null,
+      ["list_channels"]: () => {
+        if (++lists === 1) throw new Error("Channel actor busy");
+        return { channels: [channelJson(NEW_ID, "Closed", COOPERATIVE_CLOSE)] };
+      },
+    });
+    const result = await ops.closeChannel({ channelId: NEW_ID, closeScript: CLOSE_SCRIPT });
+    expect(result.outcome).toBe("reached");
   });
 
   it("surfaces a refused shutdown as RPC_ERROR", async () => {

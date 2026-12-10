@@ -1,0 +1,140 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-width: var(--measure);
+}
+
+.title {
+  font-size: var(--text-4xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+}
+
+.title:focus-visible {
+  outline: none;
+}
+
+.lead {
+  font-size: var(--text-xl);
+  line-height: var(--leading-snug);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  color: var(--link);
+  font-weight: var(--weight-bold);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-5);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.sectionTitle {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.label {
+  font-weight: var(--weight-bold);
+}
+
+.input {
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+}
+
+.button {
+  align-self: flex-start;
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-5);
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--action);
+  color: var(--action-text);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  transition: background var(--duration-quick) var(--ease-out);
+}
+
+.button:hover:enabled {
+  background: var(--action-hover);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+}
+
+.note {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-left: var(--border-width-strong) solid currentColor;
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+
+.made {
+  background: var(--state-paid-bg);
+  color: var(--state-paid);
+}
+
+.refused {
+  background: var(--state-failed-bg);
+  color: var(--state-failed);
+}
+
+.unknown {
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+}
+
+.pending {
+  background: var(--state-pending-bg);
+  color: var(--state-pending);
+}
+
+.resultText {
+  color: var(--text);
+}
+
+.prompt {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--state-unknown-bg);
+}
+
+.promptLink {
+  color: var(--link);
+  font-weight: var(--weight-bold);
+}

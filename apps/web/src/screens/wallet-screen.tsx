@@ -1,18 +1,811 @@
-import type { JSX } from "react";
+import type { ccc } from "@ckb-ccc/core";
+import { formatCkb } from "@payasyouask/core";
+import type {
+  Channel,
+  NodeLockResult,
+  NodeSnapshot,
+  Script,
+  UserChannelOps,
+} from "@payasyouask/fiber";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { JSX, ReactNode, SubmitEvent } from "react";
+import { classNames } from "#src/class-names.ts";
+import { useBackupState, type BackupState } from "#src/components/backup-prompt.tsx";
+import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
+import type { MessageKey } from "#src/i18n/messages.ts";
+import type { PageNodeStore } from "#src/node/indexed-db-node-store.ts";
+import {
+  getNodeRuntime,
+  getPageNodeStore,
+  lockPageNodeStore,
+  newPageDatabasePrefix,
+  type NodeRuntime,
+  type NodeStatus,
+} from "#src/node/node-runtime.ts";
 import { routeHref } from "#src/routes.ts";
-import { EmptyScreen } from "#src/screens/empty-screen.tsx";
-import styles from "#src/screens/empty-screen.module.css";
+import styles from "#src/screens/wallet-screen.module.css";
+import { hasBackupFor } from "#src/wallet/backup-mark.ts";
+import { openPageCkbClient } from "#src/wallet/ckb-client.ts";
+import {
+  checkClearData,
+  removeNode,
+  type DatabaseFactory,
+  type RemoveNodeResult,
+} from "#src/wallet/clear-data.ts";
+import {
+  BACKUP_FILE_TYPE,
+  BACKUP_PASSWORD_MIN_LENGTH,
+  backupFileName,
+  createBackupFile,
+  type BackupPasswordRefusalCode,
+} from "#src/wallet/key-backup-file.ts";
+import { restoreFromBackupFile, type RestoreFromFileResult } from "#src/wallet/restore-keys.ts";
+import {
+  createCccSweepPort,
+  sweepOnChain,
+  waitForSweep,
+  type SweepIntervals,
+  type SweepOutcome,
+  type SweepPort,
+  type SweepRefusalCode,
+} from "#src/wallet/sweep.ts";
+import { parseWithdrawAddress, type AddressRefusalCode } from "#src/wallet/withdraw-address.ts";
+import {
+  resumeWithdrawal,
+  withdrawChannel,
+  type WithdrawalResult,
+  type WithdrawRefusalCode,
+} from "#src/wallet/withdraw.ts";
 
-export function WalletScreen(): JSX.Element {
-  const { t } = useI18n();
+export type WalletServices = {
+  readonly runtime: Pick<NodeRuntime, "getStatus" | "subscribe" | "stop">;
+  readonly channelOps: () =>
+    Pick<UserChannelOps, "closeChannel" | "waitForClose" | "listChannels"> | undefined;
+  readonly store: Pick<
+    PageNodeStore,
+    "load" | "loadBackupMark" | "saveBackupMark" | "replaceNode" | "subscribeBackupMark"
+  >;
+  readonly ckbClient: () => ccc.Client;
+  readonly sweepPort: (ckbKey: Uint8Array) => SweepPort;
+  readonly lockStore: () => Promise<NodeLockResult>;
+  readonly newDatabasePrefix: () => string;
+  readonly databases: () => DatabaseFactory;
+  readonly saveFile: (bytes: Uint8Array, name: string) => void;
+  readonly reload: () => void;
+  readonly nowMs: () => number;
+  readonly intervals: WalletIntervals;
+};
+
+export type WalletIntervals = { readonly resumeDelayMs: number; readonly sweep: SweepIntervals };
+
+const PAGE_INTERVALS: WalletIntervals = {
+  resumeDelayMs: 3000,
+  sweep: { pollIntervalMs: 3000, timeoutMs: 180_000 },
+};
+// Phases in which the node has listed its channels; "starting" has not yet.
+const LISTED_PHASES = new Set(["connecting", "ready", "paused"]);
+
+const BACKUP_FILE_ACCEPT = `.backup,${BACKUP_FILE_TYPE}`;
+
+let pageCkbClient: ccc.Client | undefined;
+let pageWalletServices: WalletServices | undefined;
+
+function downloadFile(bytes: Uint8Array, name: string): void {
+  const url = URL.createObjectURL(new Blob([bytes.slice()], { type: BACKUP_FILE_TYPE }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 0);
+}
+
+// One object per page: effects depend on it, so a new one each render would rerun them.
+function pageServices(): WalletServices {
+  pageWalletServices ??= createPageServices();
+  return pageWalletServices;
+}
+
+function createPageServices(): WalletServices {
+  const runtime = getNodeRuntime();
+  const ckbClient = (): ccc.Client => {
+    pageCkbClient ??= openPageCkbClient(window.location.origin).value;
+    return pageCkbClient;
+  };
+  return {
+    runtime,
+    channelOps: () => runtime.lifecycle()?.channelOps(),
+    store: getPageNodeStore(),
+    ckbClient,
+    sweepPort: (ckbKey) => createCccSweepPort(ckbClient(), ckbKey),
+    lockStore: lockPageNodeStore,
+    newDatabasePrefix: newPageDatabasePrefix,
+    databases: () => indexedDB,
+    saveFile: downloadFile,
+    reload: () => {
+      window.location.reload();
+    },
+    nowMs: Date.now,
+    intervals: PAGE_INTERVALS,
+  };
+}
+
+function snapshotOf(status: NodeStatus): NodeSnapshot {
+  return "unsupported" in status ? { stopped: "NODE_STOPPED" } : status;
+}
+
+function listedChannels(status: NodeStatus): readonly Channel[] | undefined {
+  return "phase" in status && LISTED_PHASES.has(status.phase) ? status.channels : undefined;
+}
+
+function formField(form: HTMLFormElement, name: string): string {
+  const value = new FormData(form).get(name);
+  return typeof value === "string" ? value : "";
+}
+
+type Tone = "paid" | "refused" | "unknown" | "pending";
+
+const TONE_CLASSES: Readonly<Record<Tone, string | undefined>> = {
+  paid: styles.made,
+  refused: styles.refused,
+  unknown: styles.unknown,
+  pending: styles.pending,
+};
+
+function Result(props: {
+  readonly tone: Tone;
+  readonly "data-state": string;
+  readonly "data-code"?: string;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const isAlert = props.tone === "refused" || props.tone === "unknown";
   return (
-    <EmptyScreen titleKey="wallet.title" emptyKey="wallet.empty">
+    <div
+      className={classNames(styles.result, TONE_CLASSES[props.tone])}
+      data-state={props["data-state"]}
+      data-code={props["data-code"]}
+      role={isAlert ? "alert" : "status"}
+    >
+      <p className={styles.resultText}>{props.children}</p>
+    </div>
+  );
+}
+
+export function WalletScreen({
+  services = pageServices(),
+}: { readonly services?: WalletServices } = {}): JSX.Element {
+  const { t } = useI18n();
+  const { runtime } = services;
+  const status = useSyncExternalStore(runtime.subscribe, runtime.getStatus, runtime.getStatus);
+  const backup = useBackupState(services.store, services.runtime.subscribe);
+
+  useEffect(() => {
+    document.title = t("app.documentTitle", { screen: t("wallet.title"), brand: BRAND_NAME });
+  }, [t]);
+
+  return (
+    <section className={styles.screen}>
+      <h1 className={styles.title} tabIndex={-1}>
+        {t("wallet.title")}
+      </h1>
+      <p className={styles.lead}>{t("wallet.empty")}</p>
       <p>
         <a className={styles.link} href={routeHref("gift")}>
           {t("wallet.giftLink")}
         </a>
       </p>
-    </EmptyScreen>
+      {backup.node !== undefined && <BackupSection services={services} />}
+      <WithdrawSection services={services} status={status} />
+      <RestoreSection services={services} />
+      <ClearSection services={services} status={status} backup={backup} />
+    </section>
+  );
+}
+
+type BackupFormState =
+  | { readonly kind: "idle" | "saving" | "saved" | "error" }
+  | { readonly kind: "refused"; readonly code: BackupPasswordRefusalCode };
+
+function BackupSection({ services }: { readonly services: WalletServices }): JSX.Element {
+  const { t } = useI18n();
+  const [state, setState] = useState<BackupFormState>({ kind: "idle" });
+
+  async function save(form: HTMLFormElement): Promise<void> {
+    const password = formField(form, "password");
+    const passwordAgain = formField(form, "passwordAgain");
+    setState({ kind: "saving" });
+    try {
+      const stored = await services.store.load();
+      if (stored === undefined) {
+        setState({ kind: "error" });
+        return;
+      }
+      const made = await createBackupFile({ keys: stored.keys, password, passwordAgain });
+      if ("refuse" in made) {
+        setState({ kind: "refused", code: made.refuse });
+        return;
+      }
+      services.saveFile(made.ok, backupFileName(services.nowMs()));
+      await services.store.saveBackupMark({ databasePrefix: stored.databasePrefix });
+      form.reset();
+      setState({ kind: "saved" });
+    } catch {
+      // Converted to a message: nothing was sent, and the backup can be made again.
+      setState({ kind: "error" });
+    }
+  }
+
+  return (
+    <section className={styles.section} aria-labelledby="backup-title">
+      <h2 className={styles.sectionTitle} id="backup-title">
+        {t("backup.title")}
+      </h2>
+      <p>{t("backup.lead")}</p>
+      <form
+        className={styles.form}
+        onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          void save(event.currentTarget);
+        }}
+      >
+        <label className={styles.label} htmlFor="backup-password">
+          {t("backup.password")}
+        </label>
+        <input
+          className={styles.input}
+          id="backup-password"
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          aria-describedby="backup-password-note"
+          required
+        />
+        <label className={styles.label} htmlFor="backup-password-again">
+          {t("backup.passwordAgain")}
+        </label>
+        <input
+          className={styles.input}
+          id="backup-password-again"
+          name="passwordAgain"
+          type="password"
+          autoComplete="new-password"
+          required
+        />
+        <p className={styles.note} id="backup-password-note">
+          {t("backup.passwordNote")}
+        </p>
+        <button
+          className={styles.button}
+          type="submit"
+          disabled={state.kind === "saving"}
+          aria-busy={state.kind === "saving"}
+        >
+          {t("backup.save")}
+        </button>
+      </form>
+      {state.kind === "saving" && (
+        <Result tone="pending" data-state="saving">
+          {t("backup.saving")}
+        </Result>
+      )}
+      {state.kind === "saved" && (
+        <Result tone="paid" data-state="saved">
+          {t("backup.saved")}
+        </Result>
+      )}
+      {state.kind === "refused" && (
+        <Result tone="refused" data-state="refused" data-code={state.code}>
+          {t(`backup.${state.code}`, { min: String(BACKUP_PASSWORD_MIN_LENGTH) })}
+        </Result>
+      )}
+      {state.kind === "error" && (
+        <Result tone="unknown" data-state="error">
+          {t("wallet.error")}
+        </Result>
+      )}
+    </section>
+  );
+}
+
+type WithdrawState =
+  | { readonly kind: "idle" | "closing" | "error" }
+  | { readonly kind: "refused"; readonly code: WithdrawRefusalCode | AddressRefusalCode }
+  | { readonly kind: "result"; readonly result: WithdrawalResult; readonly address: string };
+
+type SweepState =
+  | { readonly kind: "idle" | "sending" | "error" }
+  | { readonly kind: "refused"; readonly code: SweepRefusalCode | AddressRefusalCode }
+  | { readonly kind: "outcome"; readonly outcome: SweepOutcome };
+
+// Read again after each withdrawal or sweep result.
+function useOnChainShannons(
+  services: WalletServices,
+  withdraw: WithdrawState,
+  sweep: SweepState,
+): bigint | undefined {
+  const [shannons, setShannons] = useState<bigint>();
+  useEffect(() => {
+    let isCurrent = true;
+    const read = async (): Promise<void> => {
+      try {
+        const stored = await services.store.load();
+        if (stored === undefined) return;
+        const shannonsRead = await services.sweepPort(stored.keys.ckbKey).onChainShannons();
+        if (isCurrent) setShannons(shannonsRead);
+      } catch {
+        // Left unknown: the amount is shown only once it could be read.
+      }
+    };
+    void read();
+    return () => {
+      isCurrent = false;
+    };
+  }, [services, withdraw, sweep]);
+  return shannons;
+}
+
+function WithdrawSection(props: {
+  readonly services: WalletServices;
+  readonly status: NodeStatus;
+}): JSX.Element {
+  const { services, status } = props;
+  const { t } = useI18n();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [withdraw, setWithdraw] = useState<WithdrawState>({ kind: "idle" });
+  const [sweep, setSweep] = useState<SweepState>({ kind: "idle" });
+  const onChainShannons = useOnChainShannons(services, withdraw, sweep);
+
+  // A timeout is polled again, never closed or sent a second time.
+  useEffect(() => {
+    if (withdraw.kind !== "result" || withdraw.result.outcome !== "timeout") return;
+    const ops = services.channelOps();
+    if (ops === undefined) return;
+    const controller = new AbortController();
+    const { channelId } = withdraw.result;
+    const delayMs = services.intervals.resumeDelayMs;
+    resumeWithdrawal({ ops, channelId, delayMs, signal: controller.signal })
+      .then((result) => {
+        setWithdraw({ ...withdraw, result });
+      })
+      .catch(() => {
+        // Ended by unmount, or a read that failed: the timeout message stays.
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [services, withdraw]);
+
+  useEffect(() => {
+    if (sweep.kind !== "outcome" || sweep.outcome.outcome !== "timeout") return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const stored = await services.store.load();
+        if (stored === undefined) return;
+        const outcome = await waitForSweep({
+          port: services.sweepPort(stored.keys.ckbKey),
+          txHash: sweep.outcome.txHash,
+          intervals: services.intervals.sweep,
+          signal: controller.signal,
+        });
+        setSweep({ kind: "outcome", outcome });
+      } catch {
+        // Ended by unmount, or a read that failed: the timeout message stays.
+      }
+    })();
+    return () => {
+      controller.abort();
+    };
+  }, [services, sweep]);
+
+  async function readAddress(): Promise<
+    { readonly ok: Script; readonly address: string } | { readonly refuse: AddressRefusalCode }
+  > {
+    const address = formRef.current === null ? "" : formField(formRef.current, "address").trim();
+    const parsed = await parseWithdrawAddress(address, services.ckbClient());
+    return "ok" in parsed ? { ok: parsed.ok, address } : parsed;
+  }
+
+  const isPolling =
+    (withdraw.kind === "result" && withdraw.result.outcome === "timeout") ||
+    (sweep.kind === "outcome" && sweep.outcome.outcome === "timeout");
+  const isBusy = withdraw.kind === "closing" || sweep.kind === "sending" || isPolling;
+  const canSweep = onChainShannons !== undefined && onChainShannons > 0n;
+
+  async function startWithdraw(): Promise<void> {
+    if (isBusy) return;
+    setWithdraw({ kind: "closing" });
+    try {
+      const parsed = await readAddress();
+      if ("refuse" in parsed) {
+        setWithdraw({ kind: "refused", code: parsed.refuse });
+        return;
+      }
+      const ops = services.channelOps();
+      if (ops === undefined) {
+        setWithdraw({ kind: "refused", code: "WITHDRAW_NO_CHANNEL" });
+        return;
+      }
+      const result = await withdrawChannel({
+        ops,
+        snapshot: snapshotOf(status),
+        closeScript: parsed.ok,
+      });
+      setWithdraw(
+        "refuse" in result
+          ? { kind: "refused", code: result.refuse }
+          : { kind: "result", result, address: parsed.address },
+      );
+    } catch {
+      // Converted to a message: a close that was asked for is polled, never thrown, so a throw
+      // means nothing was closed.
+      setWithdraw({ kind: "error" });
+    }
+  }
+
+  async function startSweep(): Promise<void> {
+    if (isBusy) return;
+    setSweep({ kind: "sending" });
+    try {
+      const parsed = await readAddress();
+      if ("refuse" in parsed) {
+        setSweep({ kind: "refused", code: parsed.refuse });
+        return;
+      }
+      const stored = await services.store.load();
+      if (stored === undefined) {
+        setSweep({ kind: "refused", code: "SWEEP_NOTHING_TO_SEND" });
+        return;
+      }
+      const ops = services.channelOps();
+      const result = await sweepOnChain({
+        port: services.sweepPort(stored.keys.ckbKey),
+        to: parsed.ok,
+        channels: ops && (await ops.listChannels({ include_closed: true })),
+        intervals: services.intervals.sweep,
+      });
+      setSweep(
+        "refuse" in result
+          ? { kind: "refused", code: result.refuse }
+          : { kind: "outcome", outcome: result },
+      );
+    } catch {
+      // Converted to a message: every throw comes before the transaction was sent.
+      setSweep({ kind: "error" });
+    }
+  }
+
+  return (
+    <section className={styles.section} aria-labelledby="withdraw-title">
+      <h2 className={styles.sectionTitle} id="withdraw-title">
+        {t("withdraw.title")}
+      </h2>
+      <p>{t("withdraw.lead")}</p>
+      <form
+        ref={formRef}
+        className={styles.form}
+        onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          void startWithdraw();
+        }}
+      >
+        <label className={styles.label} htmlFor="withdraw-address">
+          {t("withdraw.address")}
+        </label>
+        <input
+          className={styles.input}
+          id="withdraw-address"
+          name="address"
+          autoComplete="off"
+          spellCheck={false}
+          translate="no"
+          required
+        />
+        <button className={styles.button} type="submit" disabled={isBusy}>
+          {t("withdraw.submit")}
+        </button>
+        {canSweep && (
+          <>
+            <p data-on-chain-shannons={String(onChainShannons)}>
+              {t("sweep.lead", { amount: formatCkb(onChainShannons).replace(/ CKB$/, "") })}
+            </p>
+            <button
+              className={styles.button}
+              type="button"
+              disabled={isBusy}
+              onClick={() => {
+                void startSweep();
+              }}
+            >
+              {t("sweep.submit")}
+            </button>
+          </>
+        )}
+      </form>
+      <WithdrawResult state={withdraw} />
+      <SweepResult state={sweep} />
+    </section>
+  );
+}
+
+const WITHDRAW_TONES: Readonly<Record<WithdrawalResult["outcome"], Tone>> = {
+  reached: "paid",
+  failed: "refused",
+  timeout: "unknown",
+};
+
+function WithdrawResult({ state }: { readonly state: WithdrawState }): JSX.Element | null {
+  const { t } = useI18n();
+  switch (state.kind) {
+    case "idle":
+      return null;
+    case "closing":
+      return (
+        <Result tone="pending" data-state="closing">
+          {t("withdraw.closing")}
+        </Result>
+      );
+    case "error":
+      return (
+        <Result tone="unknown" data-state="error">
+          {t("wallet.error")}
+        </Result>
+      );
+    case "refused":
+      return (
+        <Result tone="refused" data-state="refused" data-code={state.code}>
+          {t(`withdraw.${state.code}`)}
+        </Result>
+      );
+    case "result": {
+      const { result } = state;
+      return (
+        <Result tone={WITHDRAW_TONES[result.outcome]} data-state={`withdraw-${result.outcome}`}>
+          {result.outcome === "reached"
+            ? t("withdraw.reached", { address: state.address, txHash: result.closingTxHash })
+            : t(`withdraw.${result.outcome}`)}
+        </Result>
+      );
+    }
+  }
+}
+
+const SWEEP_TONES: Readonly<Record<SweepOutcome["outcome"], Tone>> = {
+  reached: "paid",
+  failed: "refused",
+  timeout: "unknown",
+};
+
+function SweepResult({ state }: { readonly state: SweepState }): JSX.Element | null {
+  const { t } = useI18n();
+  switch (state.kind) {
+    case "idle":
+    case "sending":
+      return null;
+    case "error":
+      return (
+        <Result tone="unknown" data-state="error">
+          {t("wallet.error")}
+        </Result>
+      );
+    case "refused": {
+      const key: MessageKey = state.code.startsWith("SWEEP_")
+        ? `sweep.${state.code as SweepRefusalCode}`
+        : `withdraw.${state.code as AddressRefusalCode}`;
+      return (
+        <Result tone="refused" data-state="refused" data-code={state.code}>
+          {t(key)}
+        </Result>
+      );
+    }
+    case "outcome": {
+      const { outcome, txHash } = state.outcome;
+      return (
+        <Result tone={SWEEP_TONES[outcome]} data-state={`sweep-${outcome}`}>
+          {t(`sweep.${outcome}`, { txHash })}
+        </Result>
+      );
+    }
+  }
+}
+
+type RestoreState =
+  | { readonly kind: "idle" | "restoring" | "error" }
+  | { readonly kind: "result"; readonly result: RestoreFromFileResult };
+
+function restoreMessage(result: RestoreFromFileResult): MessageKey {
+  if ("ok" in result) return "restore.done";
+  return result.refuse === "NODE_IN_OTHER_TAB" ? "node.otherTab" : `restore.${result.refuse}`;
+}
+
+function RestoreSection({ services }: { readonly services: WalletServices }): JSX.Element {
+  const { t } = useI18n();
+  const [state, setState] = useState<RestoreState>({ kind: "idle" });
+
+  async function restore(form: HTMLFormElement): Promise<void> {
+    const file = new FormData(form).get("backupFile");
+    const password = formField(form, "password");
+    if (!(file instanceof File)) return;
+    setState({ kind: "restoring" });
+    try {
+      const result = await restoreFromBackupFile({
+        bytes: new Uint8Array(await file.arrayBuffer()),
+        password,
+        store: services.store,
+        stopNode: () => services.runtime.stop(),
+        lockStore: services.lockStore,
+        newDatabasePrefix: services.newDatabasePrefix,
+        readOnChainShannons: (keys) => services.sweepPort(keys.ckbKey).onChainShannons(),
+      });
+      form.reset();
+      setState({ kind: "result", result });
+      if ("ok" in result) services.reload();
+    } catch {
+      // Converted to a message: nothing was replaced unless the one write committed.
+      setState({ kind: "error" });
+    }
+  }
+
+  return (
+    <section className={styles.section} aria-labelledby="restore-title">
+      <h2 className={styles.sectionTitle} id="restore-title">
+        {t("restore.title")}
+      </h2>
+      <p>{t("restore.channelNote")}</p>
+      <form
+        className={styles.form}
+        onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          void restore(event.currentTarget);
+        }}
+      >
+        <label className={styles.label} htmlFor="restore-file">
+          {t("restore.file")}
+        </label>
+        <input
+          className={styles.input}
+          id="restore-file"
+          name="backupFile"
+          type="file"
+          accept={BACKUP_FILE_ACCEPT}
+          required
+        />
+        <label className={styles.label} htmlFor="restore-password">
+          {t("backup.password")}
+        </label>
+        <input
+          className={styles.input}
+          id="restore-password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+        />
+        <button
+          className={styles.button}
+          type="submit"
+          disabled={state.kind === "restoring"}
+          aria-busy={state.kind === "restoring"}
+        >
+          {t("restore.submit")}
+        </button>
+      </form>
+      {state.kind === "result" && (
+        <Result
+          tone={"ok" in state.result ? "paid" : "refused"}
+          data-state="restore"
+          data-code={"ok" in state.result ? state.result.ok : state.result.refuse}
+        >
+          {t(restoreMessage(state.result), { brand: BRAND_NAME })}
+        </Result>
+      )}
+      {state.kind === "error" && (
+        <Result tone="unknown" data-state="error">
+          {t("wallet.error")}
+        </Result>
+      )}
+    </section>
+  );
+}
+
+type ClearState =
+  | { readonly kind: "idle" | "removing" | "error" }
+  | { readonly kind: "refused"; readonly result: Extract<RemoveNodeResult, { refuse: string }> };
+
+function ClearSection(props: {
+  readonly services: WalletServices;
+  readonly status: NodeStatus;
+  readonly backup: BackupState;
+}): JSX.Element | null {
+  const { services, status, backup } = props;
+  const { t } = useI18n();
+  const [isConfirmed, setIsConfirmed] = useState(false);
+  const [state, setState] = useState<ClearState>({ kind: "idle" });
+  const channels = listedChannels(status);
+  const { node } = backup;
+  // Kept once removal has started: stopping the node turns the status to stopped.
+  if (node === undefined || (channels === undefined && state.kind === "idle")) return null;
+  const check = checkClearData({
+    channels: channels ?? [],
+    hasBackup: hasBackupFor(backup.mark, node),
+  });
+
+  async function remove(databasePrefix: string): Promise<void> {
+    const ops = services.channelOps();
+    if (ops === undefined) return;
+    setState({ kind: "removing" });
+    try {
+      const result = await removeNode({
+        listChannels: () => ops.listChannels({ include_closed: true }),
+        stopNode: () => services.runtime.stop(),
+        lockStore: services.lockStore,
+        factory: services.databases(),
+        databasePrefix,
+      });
+      if ("refuse" in result) setState({ kind: "refused", result });
+      else services.reload();
+    } catch {
+      // Converted to a message: the keys are deleted last, so a failure leaves them in place.
+      setState({ kind: "error" });
+    }
+  }
+
+  return (
+    <section className={styles.section} aria-labelledby="clear-title">
+      <h2 className={styles.sectionTitle} id="clear-title">
+        {t("clear.title")}
+      </h2>
+      <p>{t("clear.lead")}</p>
+      {"refuse" in check ? (
+        <Result tone="refused" data-state="clear-refused" data-code={check.refuse}>
+          {t(`clear.${check.refuse}`)}
+        </Result>
+      ) : (
+        <>
+          {check.warn !== undefined && (
+            <Result tone="unknown" data-state="clear-warning" data-code={check.warn}>
+              {t(`clear.${check.warn}`)}
+            </Result>
+          )}
+          <label className={styles.checkbox}>
+            <input
+              type="checkbox"
+              name="confirmClear"
+              checked={isConfirmed}
+              onChange={(event) => {
+                setIsConfirmed(event.currentTarget.checked);
+              }}
+            />
+            {t("clear.confirm")}
+          </label>
+          <button
+            className={styles.button}
+            type="button"
+            data-action="clear"
+            disabled={!isConfirmed || state.kind === "removing"}
+            aria-busy={state.kind === "removing"}
+            onClick={() => {
+              void remove(node.databasePrefix);
+            }}
+          >
+            {t("clear.submit")}
+          </button>
+        </>
+      )}
+      {state.kind === "refused" && (
+        <Result tone="refused" data-state="clear-refused" data-code={state.result.refuse}>
+          {state.result.refuse === "NODE_IN_OTHER_TAB"
+            ? t("node.otherTab", { brand: BRAND_NAME })
+            : t("clear.CLEAR_CHANNEL_OPEN")}
+        </Result>
+      )}
+      {state.kind === "error" && (
+        <Result tone="unknown" data-state="error">
+          {t("wallet.error")}
+        </Result>
+      )}
+    </section>
   );
 }
