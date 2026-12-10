@@ -20,6 +20,7 @@ export type ServiceConfig = {
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
   readonly usageFile: string;
+  readonly usedTokensFile: string;
   readonly usageLimits: LedgerLimits;
   readonly operatorToken?: string;
   /**
@@ -70,6 +71,7 @@ const RATE_SOURCE_VARIABLES = [
 ] as const;
 const FIBER_CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
 const DEFAULT_USAGE_FILE = "data/usage.json";
+const DEFAULT_USED_TOKENS_FILE = "data/used-tokens.json";
 const OPERATOR_TOKEN_MIN_LENGTH = 32;
 const MAX_CAP = 1_000_000;
 // The default of five free tries is the product promise but can be set by environment; the caps
@@ -367,6 +369,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     rateSources,
     providerApiKeys,
     usageFile: optional(env, "USAGE_FILE") ?? DEFAULT_USAGE_FILE,
+    usedTokensFile: optional(env, "USED_TOKENS_FILE") ?? DEFAULT_USED_TOKENS_FILE,
     usageLimits,
     ...(operatorToken === undefined ? {} : { operatorToken }),
     ...(clientAddressHeader === undefined ? {} : { clientAddressHeader }),

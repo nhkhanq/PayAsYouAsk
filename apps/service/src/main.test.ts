@@ -1,5 +1,11 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mintL402Token } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 
 const MAIN_PATH = new URL("main.ts", import.meta.url).pathname;
@@ -33,6 +39,76 @@ async function freePort(): Promise<number> {
   );
   if (address === null || typeof address === "string") throw new Error("no port");
   return address.port;
+}
+
+// A token this service's root key signs, for an invoice the fake node below reports Paid.
+function paidToken(seed: number): { readonly tokenIdHex: string; readonly authorization: string } {
+  const preimage = new Uint8Array(32).fill(seed);
+  const tokenId = new Uint8Array(16).fill(seed);
+  const token = mintL402Token({
+    tokenId,
+    l402RootKey: new Uint8Array(Buffer.from(TEST_ROOT_KEY_HEX, "hex")),
+    paymentHash: new Uint8Array(createHash("sha256").update(preimage).digest()),
+    model: "test-model",
+    outputCapTokens: 1024,
+    priceShannons: 100_000_000n,
+    expiresAtMs: Date.now() + 3_600_000,
+  });
+  const preimageHex = Buffer.from(preimage).toString("hex");
+  return {
+    tokenIdHex: Buffer.from(tokenId).toString("hex"),
+    authorization: `L402 ${token}:${preimageHex}`,
+  };
+}
+
+// Fake fnn 0.10.1 JSON-RPC: get_invoice answers Paid in the shape of the recorded GET_INVOICE_OPEN
+// fixture (packages/fiber/src/fixtures/fnn-0-10-1.ts); any other method gets an empty result.
+async function startPaidInvoiceNode(): Promise<{
+  readonly url: string;
+  readonly server: Server;
+  readonly invoiceReads: number;
+}> {
+  const state = { invoiceReads: 0 };
+  const server = createHttpServer((request, response) => {
+    let body = "";
+    request.setEncoding("utf8").on("data", (chunk: string) => (body += chunk));
+    request.on("end", () => {
+      const call = JSON.parse(body) as {
+        id: number;
+        method: string;
+        params: [{ payment_hash?: string }];
+      };
+      const isInvoiceRead = call.method === "get_invoice";
+      if (isInvoiceRead) state.invoiceReads += 1;
+      const result = isInvoiceRead
+        ? {
+            invoice_address: "fibd1000000001testinvoice",
+            invoice: {
+              currency: "Fibd",
+              amount: "0x5f5e100",
+              data: {
+                timestamp: "0x1a242cbe930",
+                payment_hash: call.params[0].payment_hash,
+                attrs: [{ expiry_time: "0x258" }, { hash_algorithm: "sha256" }],
+              },
+            },
+            status: "Paid",
+          }
+        : {};
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: call.id, result }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("no port");
+  return {
+    url: `http://127.0.0.1:${String(address.port)}`,
+    server,
+    get invoiceReads() {
+      return state.invoiceReads;
+    },
+  };
 }
 
 describe("service entry point", () => {
@@ -111,6 +187,88 @@ describe("service entry point", () => {
       expect(stdout).not.toContain(TEST_ROOT_KEY_HEX);
     } finally {
       child.kill();
+    }
+  });
+
+  it("exits with code 1 naming a malformed USED_TOKENS_FILE, never echoing it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "service-main-"));
+    const usedTokensFile = join(dir, "used-tokens.json");
+    writeFileSync(usedTokensFile, "private-looking-content");
+    const run = await runMain({
+      FIBER_RPC_URL: "http://127.0.0.1:1",
+      FIBER_CURRENCY: "Fibd",
+      L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+      USAGE_FILE: join(dir, "usage.json"),
+      USED_TOKENS_FILE: usedTokensFile,
+    });
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain("USED_TOKENS_FILE_CORRUPT");
+    expect(run.stderr).toContain("USED_TOKENS_FILE");
+    expect(run.stderr).not.toContain("private-looking-content");
+    expect(run.stderr).not.toMatch(/\bat /);
+  });
+
+  it("refuses a token the last run saved, and saves one served just before a stop", async () => {
+    const node = await startPaidInvoiceNode();
+    const dir = mkdtempSync(join(tmpdir(), "service-main-"));
+    const usedTokensFile = join(dir, "used-tokens.json");
+    const saved = paidToken(1);
+    const fresh = paidToken(2);
+    writeFileSync(
+      usedTokensFile,
+      JSON.stringify({ served: { [saved.tokenIdHex]: Date.now() + 3_600_000 } }),
+    );
+    const port = await freePort();
+    const child = spawn(process.execPath, [MAIN_PATH], {
+      env: {
+        FIBER_RPC_URL: node.url,
+        FIBER_CURRENCY: "Fibd",
+        L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+        SERVICE_PORT: String(port),
+        USAGE_FILE: join(dir, "usage.json"),
+        USED_TOKENS_FILE: usedTokensFile,
+      },
+      stdio: "pipe",
+    });
+    try {
+      const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+      await new Promise<void>((resolve, reject) => {
+        void exited.then(() => {
+          reject(new Error("service exited"));
+        });
+        let stdout = "";
+        child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+          stdout += chunk;
+          if (stdout.includes("service started")) resolve();
+        });
+      });
+      const chat = (authorization: string) =>
+        fetch(`http://127.0.0.1:${String(port)}/v1/chat`, {
+          method: "POST",
+          headers: { authorization },
+          body: JSON.stringify({ model: "test-model", prompt: "hi" }),
+        });
+      const refused = await chat(saved.authorization);
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({ error: "TOKEN_REUSED" });
+      const served = await chat(fresh.authorization);
+      expect(served.status).toBe(200);
+      await served.text();
+      const servedAtMs = Date.now();
+      child.kill("SIGTERM");
+      expect(await exited).toBe(0);
+      // Exited before the 1 s background write was due: only the write at stop can have saved it.
+      expect(Date.now() - servedAtMs).toBeLessThan(1000);
+      expect(node.invoiceReads).toBe(1);
+      const file = JSON.parse(readFileSync(usedTokensFile, "utf8")) as { served: object };
+      expect(Object.keys(file.served).sort()).toEqual([saved.tokenIdHex, fresh.tokenIdHex].sort());
+    } finally {
+      child.kill();
+      await new Promise<void>((resolve) =>
+        node.server.close(() => {
+          resolve();
+        }),
+      );
     }
   });
 });

@@ -46,7 +46,7 @@ enforces free tries and daily budget caps.
 | `src/usage-store.ts`                     | Saves and loads the usage counts as one JSON file, written atomically                   |
 | `src/usage-writer.ts`                    | Saves the counts in the background: changes within a second in one write, one at a time |
 | `src/operator-view.ts`                   | The operator's report of uses per model per day                                         |
-| `src/used-tokens.ts`                     | Tokens claimed or served, in memory                                                     |
+| `src/used-tokens.ts`                     | Tokens claimed or served; served ones saved to a JSON file until they expire            |
 | `src/pending-challenges.ts`              | Challenges already issued per `Idempotency-Key`, in memory                              |
 | `src/smoke/l402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                               |
 | `src/smoke/image-hold-smoke.ts`          | Real-node test: holds pinned to the hold channel; delivered, failed and stuck images    |
@@ -82,6 +82,7 @@ the variable, never its value.
 | `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                     |
 | `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                         |
 | `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                                        |
+| `USED_TOKENS_FILE`                                        | No       | Where served tokens are saved until they expire, default `data/used-tokens.json`                                   |
 | `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                               |
 | `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                                     |
 | `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For` or `Forwarded`; unset, the TCP peer |
@@ -93,6 +94,9 @@ Counts and caps are whole numbers from 0 to 1,000,000; `0` refuses everything fo
 message or one image), not money.
 
 `L402_ROOT_KEY`, `OPERATOR_TOKEN`, `FIBER_RPC_TOKEN` and every provider key are secrets: they are redacted from every log line.
+
+Every response carries `X-Content-Type-Options: nosniff` and no CORS header: a browser page on another origin cannot
+read any answer, and a preflight (`OPTIONS`) gets `404`.
 
 ## Health
 
@@ -212,8 +216,12 @@ a new invoice. A refusal never comes with a new invoice.
 
 What is not guaranteed:
 
-- Used tokens are kept in memory. **A restart forgets them, so a token served before the restart can be served again
-  until it expires** (at most 3,600 s after it was issued).
+- Served tokens are saved to `USED_TOKENS_FILE` in the background (within one second, a temp file then a rename) and
+  written once more on `SIGTERM` or `SIGINT`, so a token served before a restart is refused `TOKEN_REUSED` after it.
+  **A crash (not a normal stop) can lose about the last second: a token served then can be served once more until it
+  expires** (at most 3,600 s after it was issued). A missing file starts empty; an unreadable or malformed one stops
+  the start with `USED_TOKENS_FILE_CORRUPT`. If the file cannot be written, paid uses are still served, the failure
+  is logged once and the write retried every second; a stop whose last write fails exits with code 1.
 - If serving fails after the payment, the token is released and stays retryable until it expires. A crash between the
   answer and its delivery can therefore serve one payment twice.
 - The token binds the model, output cap, price and payment hash, not the prompt.

@@ -151,6 +151,23 @@ describe("redeeming a voucher", () => {
     expect(wallet.prepared).toHaveLength(0);
   });
 
+  it("refuses 1,000 random well-formed codes with VOUCHER_UNKNOWN, changing nothing", async () => {
+    const { wallet, store, redeem, issue } = setup();
+    const code = await issue();
+    const before = structuredClone(store.list());
+    for (let attempt = 0; attempt < 1000; attempt += 1) {
+      const guess = formatVoucherCode(new Uint8Array(randomBytes(VOUCHER_BYTES)));
+      expect(await redeem({ code: guess, address: ADDRESS_A })).toEqual({
+        refuse: "VOUCHER_UNKNOWN",
+      });
+    }
+    expect(wallet.prepared).toHaveLength(0);
+    expect(wallet.broadcasts).toHaveLength(0);
+    expect(store.list()).toEqual(before);
+    expect(await redeem({ code, address: ADDRESS_A })).toHaveProperty("confirmed");
+    expect(await redeem({ code, address: ADDRESS_B })).toEqual({ refuse: "VOUCHER_USED" });
+  });
+
   it("refuses a mainnet or malformed address without using the code", async () => {
     const { redeem, issue } = setup();
     const code = await issue();
@@ -450,7 +467,7 @@ describe("redeeming a gift code", () => {
     expect(wallet.prepared).toHaveLength(1);
   });
 
-  it("refuses an expired gift with VOUCHER_EXPIRED, sends nothing, and leaves the voucher issued", async () => {
+  it("refuses an expired gift with VOUCHER_EXPIRED, sends nothing, leaves it issued", async () => {
     const { wallet, store, redeem, code, giftCode, setNow } = await giftSetup();
     setNow(EXPIRES_AT_MS);
     expect(await redeem({ code: giftCode, address: ADDRESS_A })).toEqual({
