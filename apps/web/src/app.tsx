@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import type { JSX } from "react";
 import { AppShell } from "#src/components/app-shell.tsx";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
+import { getNodeRuntime } from "#src/node/node-runtime.ts";
 import type { RouteId } from "#src/routes.ts";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
 import { GiftScreen } from "#src/screens/gift-screen.tsx";
@@ -20,6 +22,12 @@ const SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
 export function App(): JSX.Element {
   const route = useRoute();
   const Screen = SCREENS[route];
+
+  // The runtime is a page singleton: unmounting never stops the node, a second start is a no-op.
+  useEffect(() => {
+    void getNodeRuntime().start();
+  }, []);
+
   return (
     <I18nProvider>
       <AppShell route={route}>

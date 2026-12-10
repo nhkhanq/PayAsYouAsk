@@ -27,28 +27,54 @@ the app's origin in its `APP_ORIGIN`.
   `Cross-Origin-Opener-Policy` would also isolate it, but it cuts a wallet popup (JoyID) off from the page, so the
   wallet could no longer return a signature. The dev and preview servers send the header; a production host must
   send it too. Browsers without `Document-Isolation-Policy` support (today, Chromium-based browsers have it) load
-  the page without isolation, and the in-browser node cannot start there.
+  the page without isolation, and the in-browser node cannot start there: the app detects this before it loads
+  fiber-js and explains credit mode instead. A host that forgets the header gets the same credit-mode page in every
+  browser.
 
 - A CKB RPC reachable from the page: a same-origin proxy at `/ckb`, or an RPC that sends CORS headers.
 - Every Fiber node the page connects to is reachable over `wss`.
 
 ## Layout
 
-| Path                           | What                                                               |
-| ------------------------------ | ------------------------------------------------------------------ |
-| `src/main.tsx`                 | Entry point                                                        |
-| `src/app.tsx`                  | Composes the language provider, the shell and the current screen   |
-| `src/routes.ts`                | The routes: four in the navigation, and `#/gift`                   |
-| `src/screens/gift-screen.tsx`  | Makes a gift link from a voucher; opens one                        |
-| `src/gift-link.ts`             | Builds a gift link and reads its code from the fragment            |
-| `src/pending-voucher.ts`       | Holds an opened gift code in memory until redemption takes it      |
-| `src/reseller-client.ts`       | Calls the reseller kit (`POST /v1/gifts`)                          |
-| `src/components/app-shell.tsx` | Header, navigation, skip link, main landmark, preview notice       |
-| `src/screens/`                 | One empty screen per route                                         |
-| `src/i18n/`                    | Message catalogues, `t()` and the language provider                |
-| `src/components/drop-mark.tsx` | The PayAsYouAsk mark                                               |
-| `src/styles/tokens.css`        | Design tokens: every color, space, radius and size comes from here |
-| `src/styles/fonts.css`         | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)         |
+| Path                                | What                                                                          |
+| ----------------------------------- | ----------------------------------------------------------------------------- |
+| `src/main.tsx`                      | Entry point                                                                   |
+| `src/app.tsx`                       | Composes the language provider, the shell and the current screen              |
+| `src/routes.ts`                     | The routes: four in the navigation, and `#/gift`                              |
+| `src/screens/gift-screen.tsx`       | Makes a gift link from a voucher; opens one                                   |
+| `src/gift-link.ts`                  | Builds a gift link and reads its code from the fragment                       |
+| `src/pending-voucher.ts`            | Holds an opened gift code in memory until redemption takes it                 |
+| `src/reseller-client.ts`            | Calls the reseller kit (`POST /v1/gifts`)                                     |
+| `src/components/app-shell.tsx`      | Header, navigation, skip link, main landmark, preview notice                  |
+| `src/screens/`                      | One empty screen per route                                                    |
+| `src/i18n/`                         | Message catalogues, `t()` and the language provider                           |
+| `src/components/drop-mark.tsx`      | The PayAsYouAsk mark                                                          |
+| `src/node/node-runtime.ts`          | Checks browser support, loads fiber-js lazily, runs one node per page         |
+| `src/node/browser-support.ts`       | Isolation, shared memory, wasm, workers, IndexedDB and Web Locks              |
+| `src/node/indexed-db-node-store.ts` | The node keys and known channels in IndexedDB, validated on read              |
+| `src/node/single-tab-lock.ts`       | One node per storage prefix across tabs (Web Locks)                           |
+| `src/components/node-status.tsx`    | The node's state in words, or the credit-mode explanation                     |
+| `src/dev/node-smoke.ts`             | Development page `/node-smoke.html`: start, open, pay, list, close on testnet |
+| `src/styles/tokens.css`             | Design tokens: every color, space, radius and size comes from here            |
+| `src/styles/fonts.css`              | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)                    |
+
+## The in-page node
+
+The app shell starts one in-page Fiber node per page and shows its state: starting, connecting to the reseller,
+ready, or paused while the tab is in the background.
+
+- Before anything loads, the page checks `crossOriginIsolated`, `SharedArrayBuffer`, WebAssembly, Workers,
+  IndexedDB and Web Locks. If one is missing (an iPhone, or a host without the isolation header), fiber-js is never
+  loaded and the page explains credit mode.
+- The first visit creates the node keys and saves them in IndexedDB (database `payasyouask-node-keys`) before the
+  node starts; later visits restore the same node and its channels. An unreadable record stops the node and is never
+  overwritten, since it may hold the keys of a funded channel. Keys are stored unencrypted until key backup exists.
+- The node's own storage prefix is `payasyouask:testnet:<random id>`. A Web Lock on the key store is taken before
+  the keys are read, so a second tab waits about five seconds (a reload takes over) and then shows that the app is
+  open in another tab; two tabs on a first visit never create two key pairs.
+- A payment interrupted by a hidden tab shows as not confirmed, never as failed; when the tab comes back, the same
+  payment is polled again, never sent again.
+- Reloading does not stop the node first; uncommitted writes of the old page may be lost (fiber-js `stop()` notes).
 
 ## Gift links
 

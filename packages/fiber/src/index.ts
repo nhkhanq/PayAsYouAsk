@@ -22,6 +22,21 @@ export {
   type StopResult,
 } from "#src/in-page-node.ts";
 export {
+  createNodeLifecycle,
+  type KnownChannel,
+  type LifecyclePayResult,
+  type NodeLifecycle,
+  type NodeLifecycleOptions,
+  type NodePhase,
+  type NodeSnapshot,
+  type NodeStoppedCode,
+  type NodeStore,
+  type NodeLockResult,
+  type StoredNode,
+  type TrackedPayment,
+  type VisibilitySource,
+} from "#src/node-lifecycle.ts";
+export {
   channelClosedState,
   channelReadyState,
   invoiceHeldState,
@@ -51,6 +66,7 @@ export {
   type OpenRefusalCode,
   type OpenResult,
   type PaymentOutcome,
+  type PaymentPollOptions,
   type PayInput,
   type PayQuote,
   type PayRefusalCode,

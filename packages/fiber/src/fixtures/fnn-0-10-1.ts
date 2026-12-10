@@ -499,6 +499,22 @@ export const CONNECT_PEER_OK = {
   reply: { jsonrpc: "2.0", id: 1, result: null },
 };
 
+export const LIST_PEERS = {
+  source: "constructed from README:1059 and 1649 (PeerInfo) with the recorded NODE_INFO peer",
+  reply: {
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      peers: [
+        {
+          pubkey: NODE_INFO.reply.result.pubkey,
+          address: "/ip4/127.0.0.1/tcp/8228/ws/p2p/QmXgH1FQRcmNPLDeUucqgxHy1BzULEo7Am4mgCwqzjZL4H",
+        },
+      ],
+    },
+  },
+};
+
 export const PARSE_INVOICE_SHA256 = {
   source: "constructed from README:710 and the recorded NEW_INVOICE_SHA256 invoice",
   reply: { jsonrpc: "2.0", id: 1, result: { invoice: NEW_INVOICE_SHA256.reply.result.invoice } },

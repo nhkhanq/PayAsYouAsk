@@ -36,6 +36,7 @@ the route), list and close channels cooperatively, and poll every operation to o
 | `src/fiber-js-transport.ts`       | The same transport over fiber-js `invokeCommand`, errors coded and redacted |
 | `src/in-page-node.ts`             | `startInPageNode`: start or restore, refuse a node whose storage was lost   |
 | `src/user-channel.ts`             | `createUserChannelOps`: open one-way, pay with a fee cap, list, close       |
+| `src/node-lifecycle.ts`           | `createNodeLifecycle`: keys, restore, reconnect, pause, one tracked payment |
 | `src/smoke/user-channel-smoke.ts` | Open, pay three invoices, list and close against a real `fnn`               |
 | `src/package-manifest.test.ts`    | Checks that dependencies are exact and know no UI or provider               |
 
@@ -53,7 +54,8 @@ const { status } = await client.getInvoice(invoice.data.payment_hash);
 ```
 
 - Methods: `newInvoice` (normal and hold), `getInvoice`, `cancelInvoice`, `settleInvoice`, `listChannels`,
-  `openChannel`, `updateChannel`, `shutdownChannel`, `nodeInfo`, `graphChannels`.
+  `openChannel`, `updateChannel`, `shutdownChannel`, `nodeInfo`, `graphChannels`, `connectPeer`, `listPeers`
+  (connected peers only), `parseInvoice`, `sendPayment`, `getPayment`.
 - Every reply is validated before it is returned; an unexpected shape throws `RPC_INVALID_RESPONSE` naming the field.
 - `authToken` is a Biscuit token sent as `Authorization: Bearer`. It is refused over plain `http` to a host that is
   not loopback (`RPC_INSECURE_TRANSPORT`).
@@ -86,6 +88,35 @@ const { status } = await client.getInvoice(invoice.data.payment_hash);
   retry the same invoice). A `timeout` is polled again with `waitForPayment(paymentHash)`, never sent twice.
 - `closeChannel` is cooperative only, with the `close_script` the user names (secp256k1 per the RPC reference);
   `force` is never sent.
+
+## Node lifecycle
+
+`createNodeLifecycle({ createFiber, config, store, visibility, newDatabasePrefix, lockStore, ... })` runs the
+in-page node for one page. The app passes in the `Fiber` factory, a key store, a visibility source and an optional
+prefix lock; this package touches no browser API.
+
+- First start: two 32-byte keys and a new storage prefix are created and **saved before the node starts**. If the
+  save fails, the node never starts (`NODE_STORE_FAILED`).
+- Later starts restore the same keys and prefix, so the node keeps its identity and channels. Every listed channel
+  that is not `Closed` is remembered, so a wiped node is refused with `NODE_STORAGE_LOST` and never reconnects.
+- With `lockStore`, the lock is taken before the keys are read, so two pages on a first visit never save two key
+  pairs; a lock held by another page stops with `NODE_IN_OTHER_TAB`. It is released on `stop()` and whenever the
+  start fails, times out or is refused.
+- Phases: `starting`, then `connecting` (`connect_peer` to each channel peer, by its stored address or else by
+  pubkey, until `list_peers` lists them all; a slow peer is dialled again, never an error), then `ready`. A node
+  with no open channel goes straight to `ready`. While the page is hidden the phase is `paused`, and the connecting
+  loop stops; on return it reconnects only the peers that are missing.
+- Stopped outcomes: `NODE_STORE_FAILED`, `NODE_IN_OTHER_TAB`, `NODE_START_TIMEOUT`, `NODE_START_FAILED`,
+  `NODE_STORAGE_LOST` (with `missingChannelIds`), and `NODE_STOPPED` after `stop()`.
+- `pay` waits `NODE_NOT_READY` unless the phase is `ready`, and `PAYMENT_IN_FLIGHT` while the last payment has
+  no outcome (it then polls that payment again). Neither sends anything. If `pay` throws, the payment stays
+  `not-confirmed` (the send may have gone out); only the same invoice may be tried again. `stop()` ends every
+  payment poll. The tracked payment is `confirming`,
+  `not-confirmed`, `reached` or `failed`. A hidden page shows `not-confirmed` at once; on return the **same
+  payment hash** is polled again, never paid again. Only a `get_payment` status `Failed` shows `failed`; a
+  timeout, a hidden page or a read error stays `not-confirmed`.
+- `getSnapshot()` returns the same object until something changes, for `useSyncExternalStore`. `start()` is
+  idempotent: it starts one node however often it is called.
 
 ## Polling
 

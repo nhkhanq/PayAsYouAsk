@@ -4,10 +4,12 @@ import styles from "#src/components/app-shell.module.css";
 import { DropMark } from "#src/components/drop-mark.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
 import { NavIcon } from "#src/components/nav-icons.tsx";
+import { NodeStatus } from "#src/components/node-status.tsx";
 import { classNames } from "#src/class-names.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
+import { useNodeStatus } from "#src/node/use-node-status.ts";
 import { NAV_ROUTES, routeHref } from "#src/routes.ts";
 import type { NavRouteId, RouteId } from "#src/routes.ts";
 
@@ -25,6 +27,7 @@ type AppShellProps = {
 
 export function AppShell({ route, children }: AppShellProps): JSX.Element {
   const { t, locales, names } = useI18n();
+  const nodeStatus = useNodeStatus();
   const mainRef = useRef<HTMLElement>(null);
   const previousRoute = useRef(route);
 
@@ -76,6 +79,7 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
         </div>
       </header>
       <main className={styles.main} id="main" ref={mainRef} tabIndex={-1}>
+        <NodeStatus status={nodeStatus} />
         {children}
         <p className={styles.notice} role="note">
           {t("app.notice")}

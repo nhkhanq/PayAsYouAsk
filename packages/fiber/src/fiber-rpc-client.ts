@@ -45,6 +45,7 @@ import {
   type InvoiceAttribute,
   type InvoiceResult,
   type ListChannelsParams,
+  type ListPeersResult,
   type NewInvoiceParams,
   type NewInvoiceResult,
   type NodeInfo,
@@ -52,6 +53,7 @@ import {
   type OpenChannelResult,
   type ParseInvoiceResult,
   type PaymentResult,
+  type PeerInfo,
   type Script,
   type SendPaymentParams,
   type SettleInvoiceParams,
@@ -76,6 +78,8 @@ export type FiberRpcClient = {
   readonly nodeInfo: () => Promise<NodeInfo>;
   readonly graphChannels: (params?: GraphChannelsParams) => Promise<GraphChannelsResult>;
   readonly connectPeer: (params: ConnectPeerParams) => Promise<undefined>;
+  /** Connected peers only. */
+  readonly listPeers: () => Promise<ListPeersResult>;
   readonly parseInvoice: (invoice: string) => Promise<ParseInvoiceResult>;
   readonly sendPayment: (params: SendPaymentParams) => Promise<PaymentResult>;
   readonly getPayment: (paymentHash: string) => Promise<PaymentResult>;
@@ -327,6 +331,19 @@ function readGraphChannels(value: unknown, path: string): GraphChannelsResult {
   };
 }
 
+function readPeerInfo(value: unknown, path: string): PeerInfo {
+  const record = readRecord(value, path);
+  return {
+    pubkey: readField(record, "pubkey", path, readPubkey),
+    address: readField(record, "address", path, readString),
+  };
+}
+
+function readListPeers(value: unknown, path: string): ListPeersResult {
+  const record = readRecord(value, path);
+  return { peers: readField(record, "peers", path, (e, at) => readArray(e, at, readPeerInfo)) };
+}
+
 function readPayment(value: unknown, path: string): PaymentResult {
   const record = readRecord(value, path);
   return {
@@ -478,6 +495,9 @@ export function createFiberClient(transport: FiberRpcTransport): FiberRpcClient 
       );
       if (params.pubkey !== undefined) assertPubkey(params.pubkey, "pubkey");
       return call("connect_peer", toWire(params, {}), readNull);
+    },
+    async listPeers() {
+      return call("list_peers", {}, readListPeers);
     },
     async parseInvoice(invoice) {
       assertParam(invoice.length > 0, "invoice: expected an encoded invoice");
