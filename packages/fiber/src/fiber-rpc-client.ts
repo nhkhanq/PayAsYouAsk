@@ -33,6 +33,8 @@ import {
   OUTBOUND_TLC_STATUSES,
   PAYMENT_STATUSES,
   SCRIPT_HASH_TYPES,
+  type BuildRouterParams,
+  type BuildRouterResult,
   type Channel,
   type ChannelInfo,
   type ChannelState,
@@ -54,8 +56,10 @@ import {
   type ParseInvoiceResult,
   type PaymentResult,
   type PeerInfo,
+  type RouterHop,
   type Script,
   type SendPaymentParams,
+  type SendPaymentWithRouterParams,
   type SettleInvoiceParams,
   type ShutdownChannelParams,
   type TlcStatus,
@@ -83,11 +87,14 @@ export type FiberRpcClient = {
   readonly parseInvoice: (invoice: string) => Promise<ParseInvoiceResult>;
   readonly sendPayment: (params: SendPaymentParams) => Promise<PaymentResult>;
   readonly getPayment: (paymentHash: string) => Promise<PaymentResult>;
+  readonly buildRouter: (params: BuildRouterParams) => Promise<BuildRouterResult>;
+  readonly sendPaymentWithRouter: (params: SendPaymentWithRouterParams) => Promise<PaymentResult>;
 };
 
 const CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
 const HASH256_PARAM_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 const PUBKEY_PARAM_PATTERN = /^(?:0x)?0[23][0-9a-fA-F]{64}$/;
+const OUTPOINT_PARAM_PATTERN = /^0x[0-9a-fA-F]{72}$/;
 
 function readScript(value: unknown, path: string): Script {
   const record = readRecord(value, path);
@@ -357,6 +364,23 @@ function readPayment(value: unknown, path: string): PaymentResult {
   };
 }
 
+function readRouterHop(value: unknown, path: string): RouterHop {
+  const record = readRecord(value, path);
+  return {
+    target: readField(record, "target", path, readPubkey),
+    channel_outpoint: readField(record, "channel_outpoint", path, readHexBytes),
+    amount_received: readField(record, "amount_received", path, readU128),
+    incoming_tlc_expiry: readField(record, "incoming_tlc_expiry", path, readU64),
+  };
+}
+
+function readBuildRouterResult(value: unknown, path: string): BuildRouterResult {
+  const record = readRecord(value, path);
+  return {
+    router_hops: readField(record, "router_hops", path, (e, at) => readArray(e, at, readRouterHop)),
+  };
+}
+
 type Quantities = Readonly<Record<string, QuantityWidth>>;
 
 function toWire(params: object, quantities: Quantities): JsonRecord {
@@ -384,6 +408,13 @@ function assertPubkey(value: unknown, name: string): void {
   assertParam(
     typeof value === "string" && PUBKEY_PARAM_PATTERN.test(value),
     `${name}: expected a compressed public key in hex`,
+  );
+}
+
+function assertOutpoint(value: unknown, name: string): void {
+  assertParam(
+    typeof value === "string" && OUTPOINT_PARAM_PATTERN.test(value),
+    `${name}: expected 0x and a 36-byte out point in hex`,
   );
 }
 
@@ -518,6 +549,29 @@ export function createFiberClient(transport: FiberRpcTransport): FiberRpcClient 
     async getPayment(paymentHash) {
       assertHash256(paymentHash, "payment_hash");
       return call("get_payment", { payment_hash: paymentHash }, readPayment);
+    },
+    async buildRouter(params) {
+      assertParam(params.hops_info.length > 0, "build_router: give at least one hop");
+      params.hops_info.forEach((hop, index) => {
+        assertPubkey(hop.pubkey, `hops_info[${String(index)}].pubkey`);
+        if (hop.channel_outpoint !== undefined) {
+          assertOutpoint(hop.channel_outpoint, `hops_info[${String(index)}].channel_outpoint`);
+        }
+      });
+      const wire = toWire(
+        { ...params, hops_info: params.hops_info.map((hop) => toWire(hop, {})) },
+        { amount: "u128", final_tlc_expiry_delta: "u64" },
+      );
+      return call("build_router", wire, readBuildRouterResult);
+    },
+    async sendPaymentWithRouter(params) {
+      assertParam(params.invoice.length > 0, "invoice: expected an encoded invoice");
+      assertParam(params.router.length > 0, "send_payment_with_router: give at least one hop");
+      const router = params.router.map((hop) =>
+        toWire(hop, { amount_received: "u128", incoming_tlc_expiry: "u64" }),
+      );
+      const wire = toWire({ ...params, router }, {});
+      return call("send_payment_with_router", wire, readPayment, [params.invoice]);
     },
   };
 }

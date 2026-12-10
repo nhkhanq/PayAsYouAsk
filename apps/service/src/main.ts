@@ -32,6 +32,7 @@ import { createUsageLedger, type UsageState } from "#src/usage-ledger.ts";
 import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 import { createUsageWriter } from "#src/usage-writer.ts";
+import { createChannelRoutes } from "#src/channel-routes.ts";
 
 const NODE_PROBE_TIMEOUT_MS = 2000;
 const RATE_FETCH_TIMEOUT_MS = 5000;
@@ -225,6 +226,21 @@ function main(): void {
       logger.error("image job error", { paymentHash, error });
     },
   });
+  const imageQuotes = bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE);
+  const channelRoutes = createChannelRoutes({
+    listChannels: () => client.listChannels(),
+    now: () => Date.now(),
+    maxAgeMs: 10_000,
+    // With no rate no image is quoted, so no hold can arrive: no minimum is needed.
+    minHoldBalanceShannons: () => {
+      const listed = imageQuotes.list();
+      if (!("ok" in listed)) return 0n;
+      return listed.ok.reduce(
+        (max, { priceShannons }) => (priceShannons > max ? priceShannons : max),
+        0n,
+      );
+    },
+  });
   const server = createServiceServer({
     logger,
     probeNode,
@@ -249,6 +265,7 @@ function main(): void {
               buildOperatorView(ledger.snapshot(nowMs, days), { simulated: true }),
           },
         }),
+    channelRoutes,
   });
   server.once("error", (error: NodeJS.ErrnoException) => {
     const where = `${config.host}:${String(config.port)}`;

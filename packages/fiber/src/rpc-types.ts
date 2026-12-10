@@ -300,3 +300,35 @@ export type PaymentResult = {
   readonly failed_error: string | undefined;
   readonly fee: bigint;
 };
+
+/** With `channel_outpoint` the route must use that channel to reach `pubkey` (README:1515). */
+export type HopRequire = {
+  readonly pubkey: string;
+  readonly channel_outpoint?: string;
+};
+
+/** `hops_info` excludes the payer and ends at the payee (README:910). */
+export type BuildRouterParams = {
+  readonly hops_info: readonly HopRequire[];
+  readonly amount?: bigint;
+  /** Milliseconds. */
+  readonly final_tlc_expiry_delta?: bigint;
+};
+
+/** `target` receives `amount_received` over `channel_outpoint` (README:1714). */
+export type RouterHop = {
+  readonly target: string;
+  readonly channel_outpoint: string;
+  readonly amount_received: bigint;
+  /** Milliseconds; fnn 0.10.1 returns a delta here (24 h by default), not an epoch time. */
+  readonly incoming_tlc_expiry: bigint;
+};
+
+export type BuildRouterResult = { readonly router_hops: readonly RouterHop[] };
+
+/** No `max_fee_rate`: the router already fixes the fee. */
+export type SendPaymentWithRouterParams = {
+  readonly invoice: string;
+  readonly router: readonly RouterHop[];
+  readonly dry_run?: boolean;
+};

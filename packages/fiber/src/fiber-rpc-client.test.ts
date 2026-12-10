@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { createFiberRpcClient, type FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import {
+  BUILD_ROUTER,
+  BUILD_ROUTER_NO_PATH,
   CANCEL_INVOICE_CANCELLED,
   CONNECT_PEER_OK,
   CANCEL_INVOICE_NOT_OPEN,
@@ -696,5 +698,92 @@ describe("payment methods", () => {
     await client.connectPeer({ address: "/ip4/127.0.0.1/tcp/8228/ws" });
     expect(stub.requests[0]?.body.params).toEqual([{ address: "/ip4/127.0.0.1/tcp/8228/ws" }]);
     expect((await rejection(client.connectPeer({}))).code).toBe("RPC_INVALID_PARAMS");
+  });
+});
+
+describe("routes", () => {
+  const invoice = NEW_INVOICE_SHA256.reply.result.invoice_address;
+  const [hop] = BUILD_ROUTER.reply.result.router_hops;
+  const target = hop?.target ?? "";
+  const outpoint = hop?.channel_outpoint ?? "";
+  const hopsInfo = [{ pubkey: target, channel_outpoint: outpoint }];
+
+  it("sends build_router with hex quantities and decodes the recorded hops", async () => {
+    const { client, stub } = clientWith(BUILD_ROUTER.reply);
+    const result = await client.buildRouter({
+      amount: 100_000_000n,
+      hops_info: hopsInfo,
+      final_tlc_expiry_delta: 9_600_000n,
+    });
+    expect(stub.requests[0]?.body.method).toBe("build_router");
+    expect(stub.requests[0]?.body.params).toEqual([
+      { amount: "0x5f5e100", hops_info: hopsInfo, final_tlc_expiry_delta: "0x927c00" },
+    ]);
+    expect(result.router_hops).toEqual([
+      {
+        target,
+        channel_outpoint: outpoint,
+        amount_received: 100_000_000n,
+        incoming_tlc_expiry: 86_400_000n,
+      },
+    ]);
+  });
+
+  it("omits final_tlc_expiry_delta when it is not given", async () => {
+    const { client, stub } = clientWith(BUILD_ROUTER.reply);
+    await client.buildRouter({ amount: 100_000_000n, hops_info: [{ pubkey: target }] });
+    expect(stub.requests[0]?.body.params).toEqual([
+      { amount: "0x5f5e100", hops_info: [{ pubkey: target }] },
+    ]);
+  });
+
+  it("refuses a malformed pubkey or outpoint before sending", async () => {
+    const { client, stub } = clientWith(BUILD_ROUTER.reply);
+    const badPubkey = client.buildRouter({ hops_info: [{ pubkey: "0xnope" }] });
+    const badOutpoint = client.buildRouter({
+      hops_info: [{ pubkey: target, channel_outpoint: "0x1234" }],
+    });
+    const noHops = client.buildRouter({ hops_info: [] });
+    expect((await rejection(badPubkey)).code).toBe("RPC_INVALID_PARAMS");
+    expect((await rejection(badOutpoint)).code).toBe("RPC_INVALID_PARAMS");
+    expect((await rejection(noHops)).code).toBe("RPC_INVALID_PARAMS");
+    expect(stub.requests).toHaveLength(0);
+  });
+
+  it("throws RPC_ERROR for the recorded no path reply", async () => {
+    const { client } = clientWith(BUILD_ROUTER_NO_PATH.reply);
+    const error = await rejection(client.buildRouter({ hops_info: hopsInfo }));
+    expect(error.code).toBe("RPC_ERROR");
+    expect(error.message).toContain("no path found");
+  });
+
+  it("sends the router back with the quantities fnn returned and reads the payment", async () => {
+    const { client, stub } = clientWith(BUILD_ROUTER.reply, SEND_PAYMENT_DRY_RUN.reply);
+    const { router_hops: router } = await client.buildRouter({ hops_info: hopsInfo });
+    const result = await client.sendPaymentWithRouter({ invoice, router, dry_run: true });
+    expect(stub.requests[1]?.body.method).toBe("send_payment_with_router");
+    expect(stub.requests[1]?.body.params).toEqual([
+      { invoice, router: BUILD_ROUTER.reply.result.router_hops, dry_run: true },
+    ]);
+    expect(result).toMatchObject({ status: "Created", fee: 20_000_000n });
+  });
+
+  it("redacts the invoice from a send_payment_with_router error", async () => {
+    const reply = { ...BUILD_ROUTER_NO_PATH.reply, error: { code: -32000, message: invoice } };
+    const router = [
+      { target, channel_outpoint: outpoint, amount_received: 1n, incoming_tlc_expiry: 2n },
+    ];
+    const error = await rejection(
+      clientWith(reply).client.sendPaymentWithRouter({ invoice, router }),
+    );
+    expect(error.code).toBe("RPC_ERROR");
+    expect(error.message).not.toContain(invoice.slice(0, 24));
+  });
+
+  it("refuses an empty router before sending", async () => {
+    const { client, stub } = clientWith(SEND_PAYMENT_DRY_RUN.reply);
+    const error = await rejection(client.sendPaymentWithRouter({ invoice, router: [] }));
+    expect(error.code).toBe("RPC_INVALID_PARAMS");
+    expect(stub.requests).toHaveLength(0);
   });
 });

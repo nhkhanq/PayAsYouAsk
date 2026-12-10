@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { FiberRpcError, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ChannelRoutesResult } from "#src/channel-routes.ts";
 import { createChatGateway, type ChatRoute } from "#src/chat-gateway.ts";
 import { CHAT_MODELS, chatQuoteTable, offeredChatModels } from "#src/chat-models.ts";
 import { ChatProviderError, type ChatProvider } from "#src/chat-provider.ts";
@@ -1426,5 +1427,49 @@ describe("free tries and daily caps", () => {
       headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
     });
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("GET /v1/routes", () => {
+  const ROUTE = {
+    resellerPubkey: "029d9e867269d6ea0643b035c7e82778c816661aa4a71626547584543b1f18c981",
+    chatChannelOutpoint: `0x${"1".repeat(64)}00000000`,
+    holdChannelOutpoint: `0x${"2".repeat(64)}00000000`,
+    isShared: false,
+  };
+
+  async function startRoutes(channelRoutes?: () => Promise<ChannelRoutesResult>) {
+    return listen(
+      createServiceServer({
+        logger: captureLogger().logger,
+        probeNode: () => Promise.resolve("reachable"),
+        gate: testGate(fakeInvoiceNode().node),
+        serveUse: echoUse,
+        ...(channelRoutes === undefined ? {} : { channelRoutes }),
+      }),
+    );
+  }
+
+  it("lists the chat and hold channel of each reseller, never cached", async () => {
+    const url = await startRoutes(() => Promise.resolve({ ok: [ROUTE] }));
+    const response = await fetch(`${url}/v1/routes`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ routes: [ROUTE] });
+  });
+
+  it("answers 503 with retry-after when the node cannot list its channels", async () => {
+    const url = await startRoutes(() => Promise.resolve({ wait: "ROUTES_UNAVAILABLE" }));
+    const response = await fetch(`${url}/v1/routes`);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("2");
+    expect(await response.json()).toEqual({ error: "ROUTES_UNAVAILABLE" });
+  });
+
+  it("does not exist without channel routes, and only answers GET", async () => {
+    const withoutRoutes = await startRoutes();
+    expect((await fetch(`${withoutRoutes}/v1/routes`)).status).toBe(404);
+    const withRoutes = await startRoutes(() => Promise.resolve({ ok: [] }));
+    expect((await fetch(`${withRoutes}/v1/routes`, { method: "POST" })).status).toBe(404);
   });
 });
