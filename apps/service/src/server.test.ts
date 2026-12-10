@@ -3,16 +3,29 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { FiberRpcError, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import { afterEach, describe, expect, it } from "vitest";
+import { createChatGateway, type ChatRoute } from "#src/chat-gateway.ts";
+import { CHAT_MODELS, chatQuoteTable, offeredChatModels } from "#src/chat-models.ts";
+import { ChatProviderError, type ChatProvider } from "#src/chat-provider.ts";
 import { loadServiceConfig } from "#src/config.ts";
 import { createImageJobs } from "#src/image-jobs.ts";
 import type { HoldInvoiceNode, InvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate, type L402Gate } from "#src/l402-gate.ts";
 import { createLogger, type Logger } from "#src/logger.ts";
 import { createNodeInfoProbe, type NodeProbe } from "#src/node-probe.ts";
+import { createOpenAiCompatibleChatProvider } from "#src/openai-compatible-chat-provider.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
-import { PLACEHOLDER_IMAGE_QUOTE_TABLE, PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
+import {
+  PLACEHOLDER_IMAGE_QUOTE_TABLE,
+  PLACEHOLDER_QUOTE_TABLE,
+  type QuoteTable,
+} from "#src/quote.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
-import { createServiceServer, type ServeUse } from "#src/server.ts";
+import {
+  createServiceServer,
+  serveFromGateway,
+  type ServeFreeTry,
+  type ServeUse,
+} from "#src/server.ts";
 import { createUsageLedger, type LedgerLimits, type UsageLedger } from "#src/usage-ledger.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
@@ -83,28 +96,71 @@ function fakeInvoiceNode() {
   return { node, preimages, statuses, statusErrors };
 }
 
-function testGate(node: InvoiceNode): L402Gate {
+function testGate(
+  node: InvoiceNode,
+  prices: QuoteTable = PLACEHOLDER_QUOTE_TABLE,
+  now: () => number = Date.now,
+): L402Gate {
   return createL402Gate({
     l402RootKey: new Uint8Array(32).fill(0xcd),
     node,
     usedTokens: createMemoryUsedTokenStore(),
     // 1 US cent per CKB, observed now.
     quotes: createQuoteBook({
-      prices: PLACEHOLDER_QUOTE_TABLE,
-      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() }),
+      prices,
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: now() }),
       feeRatePpm: 100_000n,
-      now: () => Date.now(),
+      now,
       maxRateAgeMs: 120_000,
       validitySec: 60,
       isSimulated: true,
     }),
-    now: () => Date.now(),
+    now,
     randomBytes: (size) => crypto.getRandomValues(new Uint8Array(size)),
   });
 }
 
-const echoUse: ServeUse = (grant, request) =>
-  Promise.resolve({ model: grant.model, reply: `echo ${request.prompt}` });
+// A stub provider standing in for a real one: it answers "echo <prompt>" in two deltas.
+const echoProvider: ChatProvider = async function* echo(request) {
+  await Promise.resolve();
+  yield { delta: "echo " };
+  yield { delta: request.prompt };
+  yield { finishReason: "stop" };
+};
+
+function gatewayOf(
+  provider: ChatProvider,
+  models: readonly string[] = ["test-model"],
+  isSimulated = false,
+) {
+  const routes = new Map(
+    models.map((model): [string, ChatRoute] => [
+      model,
+      { provider, providerModelId: `vendor/${model}`, simulated: isSimulated },
+    ]),
+  );
+  return createChatGateway({ routes, sleep: () => Promise.resolve() });
+}
+
+const useOf = (provider: ChatProvider, models?: readonly string[]): ServeUse =>
+  serveFromGateway(gatewayOf(provider, models));
+
+const echoUse = useOf(echoProvider);
+
+type AnswerLines = {
+  readonly text: string;
+  readonly deltas: number;
+  readonly last: Record<string, unknown> | undefined;
+};
+
+async function readAnswer(response: Response): Promise<AnswerLines> {
+  const lines = (await response.text())
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const deltas = lines.flatMap((line) => (typeof line.delta === "string" ? [line.delta] : []));
+  return { text: deltas.join(""), deltas: deltas.length, last: lines.at(-1) };
+}
 
 async function startService(
   probeNode: NodeProbe,
@@ -297,7 +353,12 @@ describe("POST /v1/chat", () => {
     const authorization = `L402 ${token}:${chat.pay(invoice)}`;
     const served = await chat.post({ authorization });
     expect(served.status).toBe(200);
-    expect(await served.json()).toEqual({ model: "test-model", reply: "echo a private prompt" });
+    expect(served.headers.get("content-type")).toBe("application/x-ndjson; charset=utf-8");
+    expect(served.headers.get("x-simulated")).toBeNull();
+    const answer = await readAnswer(served);
+    expect(answer.text).toBe("echo a private prompt");
+    expect(answer.deltas).toBeGreaterThanOrEqual(2);
+    expect(answer.last).toEqual({ done: true, model: "test-model", finishReason: "stop" });
     const again = await chat.post({ authorization });
     expect(again.status).toBe(401);
     expect(await again.json()).toEqual({ error: "TOKEN_REUSED" });
@@ -325,16 +386,241 @@ describe("POST /v1/chat", () => {
     expect((await chat.post({ authorization })).status).toBe(200);
   });
 
-  it("answers 500 when serving fails and serves the same token on its retry", async () => {
-    let failures = 1;
-    const chat = await startChat((grant, request) =>
-      failures-- > 0 ? Promise.reject(new Error("provider down")) : echoUse(grant, request),
+  it("answers 503 ANSWER_UNAVAILABLE when no attempt answers, then serves the token", async () => {
+    const provider = { isDown: true };
+    const chat = await startChat(
+      useOf(async function* flaky(request, signal) {
+        if (provider.isDown)
+          throw new ChatProviderError("PROVIDER_UNAVAILABLE", { httpStatus: 503 });
+        yield* echoProvider(request, signal);
+      }),
     );
     const { token, invoice } = await chat.challenge();
     const authorization = `L402 ${token}:${chat.pay(invoice)}`;
-    expect((await chat.post({ authorization })).status).toBe(500);
-    expect((await chat.post({ authorization })).status).toBe(200);
+    const unavailable = await chat.post({ authorization });
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("retry-after")).toBe("2");
+    expect(await unavailable.json()).toMatchObject({ error: "ANSWER_UNAVAILABLE" });
+    provider.isDown = false;
+    const served = await chat.post({ authorization });
+    expect(served.status).toBe(200);
+    expect((await readAnswer(served)).text).toBe("echo a private prompt");
     expect((await chat.post({ authorization })).status).toBe(401);
+  });
+
+  it("ends a cut answer with ANSWER_INTERRUPTED, then serves it in full", async () => {
+    let attempts = 0;
+    const chat = await startChat(
+      useOf(async function* breaksOnce(request, signal) {
+        attempts += 1;
+        if (attempts > 1) {
+          yield* echoProvider(request, signal);
+          return;
+        }
+        yield { delta: "echo " };
+        throw new ChatProviderError("PROVIDER_UNAVAILABLE");
+      }),
+    );
+    const { token, invoice } = await chat.challenge();
+    const authorization = `L402 ${token}:${chat.pay(invoice)}`;
+    const cut = await chat.post({ authorization });
+    expect(cut.status).toBe(200);
+    const partial = await readAnswer(cut);
+    expect(partial.text).toBe("echo ");
+    expect(partial.last).toEqual({ error: "ANSWER_INTERRUPTED" });
+    const served = await chat.post({ authorization });
+    const answer = await readAnswer(served);
+    expect(answer.text).toBe("echo a private prompt");
+    expect(answer.last).toMatchObject({ done: true, finishReason: "stop" });
+    expect((await chat.post({ authorization })).status).toBe(401);
+  });
+
+  it("refuses a retry after the token expired with TOKEN_EXPIRED", async () => {
+    const clock = { nowMs: Date.now() };
+    const fake = fakeInvoiceNode();
+    const service = await startService(
+      () => Promise.resolve("reachable"),
+      captureLogger().logger,
+      undefined,
+      {
+        gate: testGate(fake.node, PLACEHOLDER_QUOTE_TABLE, () => clock.nowMs),
+        serveUse: useOf(() => {
+          throw new ChatProviderError("PROVIDER_UNAVAILABLE");
+        }),
+      },
+    );
+    const post = (headers: Record<string, string> = {}) =>
+      fetch(`${service}/v1/chat`, { method: "POST", headers, body: CHAT_BODY });
+    const header = (await post()).headers.get("www-authenticate") ?? "";
+    const token = /token="([0-9a-f]+)"/.exec(header)?.[1] ?? "";
+    const [hash, preimage] = [...fake.preimages][0] ?? ["", new Uint8Array()];
+    fake.statuses.set(hash, "Paid");
+    const authorization = `L402 ${token}:${Buffer.from(preimage).toString("hex")}`;
+    expect((await post({ authorization })).status).toBe(503);
+    clock.nowMs += 24 * 3600 * 1000;
+    const expired = await post({ authorization });
+    expect(expired.status).toBe(401);
+    expect(await expired.json()).toEqual({ error: "TOKEN_EXPIRED" });
+  });
+
+  it("never sends more than the token's output cap when a provider ignores it", async () => {
+    const chat = await startChat(
+      useOf(async function* endless() {
+        await Promise.resolve();
+        for (let index = 0; index < 100; index += 1) yield { delta: "x".repeat(1000) };
+        yield { finishReason: "stop" };
+      }),
+    );
+    const { token, invoice } = await chat.challenge();
+    const served = await chat.post({ authorization: `L402 ${token}:${chat.pay(invoice)}` });
+    const answer = await readAnswer(served);
+    const capTokens = PLACEHOLDER_QUOTE_TABLE.get("test-model")?.outputCapTokens ?? 0;
+    expect(answer.text.length).toBe(capTokens * 8);
+    expect(answer.last).toMatchObject({ done: true, finishReason: "length" });
+  });
+
+  it("answers each offered chat model with a stream", async () => {
+    const offered = offeredChatModels(CHAT_MODELS, { openrouter: "test-openrouter-key" });
+    const models = offered.map((model) => model.name);
+    const fake = fakeInvoiceNode();
+    const service = await startService(
+      () => Promise.resolve("reachable"),
+      captureLogger().logger,
+      undefined,
+      {
+        gate: testGate(fake.node, chatQuoteTable(offered)),
+        serveUse: useOf(echoProvider, models),
+      },
+    );
+    expect(models.length).toBeGreaterThan(1);
+    for (const model of models) {
+      const body = JSON.stringify({ model, prompt: "hello" });
+      const post = (headers: Record<string, string> = {}) =>
+        fetch(`${service}/v1/chat`, { method: "POST", headers, body });
+      const header = (await post()).headers.get("www-authenticate") ?? "";
+      const token = /token="([0-9a-f]+)"/.exec(header)?.[1] ?? "";
+      const paid = [...fake.statuses].find(([, status]) => status === "Open")?.[0] ?? "";
+      fake.statuses.set(paid, "Paid");
+      const preimage = Buffer.from(fake.preimages.get(paid) ?? new Uint8Array()).toString("hex");
+      const served = await post({ authorization: `L402 ${token}:${preimage}` });
+      expect(served.status).toBe(200);
+      const answer = await readAnswer(served);
+      expect(answer.text).toBe("echo hello");
+      expect(answer.last).toEqual({ done: true, model, finishReason: "stop" });
+    }
+  });
+
+  it("labels a simulated answer in its header and its last line", async () => {
+    const chat = await startChat(serveFromGateway(gatewayOf(echoProvider, ["test-model"], true)));
+    const { token, invoice } = await chat.challenge();
+    const served = await chat.post({ authorization: `L402 ${token}:${chat.pay(invoice)}` });
+    expect(served.headers.get("x-simulated")).toBe("true");
+    expect((await readAnswer(served)).last).toMatchObject({ simulated: true });
+  });
+
+  it("never sends the provider key to the client, whatever the outcome", async () => {
+    const mode = { status: 200 };
+    const encoder = new TextEncoder();
+    // Assumes an OpenAI-format endpoint; its error body echoes the key, never to be relayed.
+    const fakeFetch = ((_input: string | URL | Request, init?: RequestInit) => {
+      const key = new Headers(init?.headers).get("authorization") ?? "";
+      if (mode.status !== 200) return Promise.resolve(new Response(`bad ${key}`, mode));
+      const sse = [
+        'data: {"choices":[{"delta":{"content":"hi"}}]}',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+        "data: [DONE]",
+        "",
+      ].join("\n\n");
+      return Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode(sse));
+              controller.close();
+            },
+          }),
+        ),
+      );
+    }) as typeof fetch;
+    const provider = createOpenAiCompatibleChatProvider({
+      baseUrl: "https://provider.example/api/v1",
+      providerApiKey: TEST_PROVIDER_API_KEY,
+      fetch: fakeFetch,
+      maxTokensField: "max_tokens",
+      timeouts: { firstDeltaTimeoutMs: 1000, idleTimeoutMs: 1000, answerTimeoutMs: 5000 },
+    });
+    const chat = await startChat(useOf(provider));
+    const seen: string[] = [];
+    const record = async (response: Response) => {
+      seen.push(JSON.stringify([...response.headers]), await response.text());
+      return response.status;
+    };
+    const first = await chat.challenge();
+    seen.push(first.header, JSON.stringify(await first.response.json()));
+    const authorization = `L402 ${first.token}:${chat.pay(first.invoice)}`;
+    mode.status = 503;
+    expect(await record(await chat.post({ authorization }))).toBe(503);
+    mode.status = 200;
+    expect(await record(await chat.post({ authorization }))).toBe(200);
+    expect(await record(await chat.post({ authorization }))).toBe(401);
+    for (const part of seen) expect(part).not.toContain(TEST_PROVIDER_API_KEY);
+  });
+
+  it("logs ids and payment hashes only: no prompt, no answer and no provider key", async () => {
+    let attempts = 0;
+    const fake = fakeInvoiceNode();
+    const { lines, logger } = captureLogger([TEST_PROVIDER_API_KEY]);
+    const service = await startService(() => Promise.resolve("reachable"), logger, undefined, {
+      gate: testGate(fake.node),
+      serveUse: useOf(async function* scripted(request) {
+        attempts += 1;
+        await Promise.resolve();
+        // Attempts 1-3: unavailable before any delta; 4: cut after one delta; 5: a whole answer.
+        if (attempts <= 3) throw new ChatProviderError("PROVIDER_UNAVAILABLE", { httpStatus: 502 });
+        yield { delta: "secret answer " };
+        if (attempts === 4) throw new ChatProviderError("PROVIDER_UNAVAILABLE");
+        yield { delta: request.prompt };
+        yield { finishReason: "stop" };
+      }),
+    });
+    const post = (headers: Record<string, string> = {}) =>
+      fetch(`${service}/v1/chat`, { method: "POST", headers, body: CHAT_BODY });
+    const header = (await post()).headers.get("www-authenticate") ?? "";
+    const token = /token="([0-9a-f]+)"/.exec(header)?.[1] ?? "";
+    const [hash, preimage] = [...fake.preimages][0] ?? ["", new Uint8Array()];
+    fake.statuses.set(hash, "Paid");
+    const authorization = `L402 ${token}:${Buffer.from(preimage).toString("hex")}`;
+    expect((await post({ authorization })).status).toBe(503);
+    await (await post({ authorization })).text();
+    await (await post({ authorization })).text();
+    const parsed = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    const allowed = new Set([
+      "time",
+      "level",
+      "msg",
+      "requestId",
+      "paymentHash",
+      "code",
+      "attempt",
+      "httpStatus",
+      "method",
+      "path",
+      "status",
+      "durationMs",
+      "remaining",
+    ]);
+    for (const line of parsed) {
+      for (const field of Object.keys(line)) expect(allowed).toContain(field);
+      expect(line.requestId).toEqual(expect.any(String));
+    }
+    const log = lines.join("\n");
+    for (const kept of ["a private prompt", "secret answer", TEST_PROVIDER_API_KEY]) {
+      expect(log).not.toContain(kept);
+    }
+    const paymentHash = hash.slice(2);
+    for (const msg of ["answer unavailable", "answer interrupted", "use served"]) {
+      expect(parsed).toContainEqual(expect.objectContaining({ msg, paymentHash }));
+    }
   });
 
   it("returns the identical challenge for a retry with the same Idempotency-Key", async () => {
@@ -630,7 +916,7 @@ describe("GET /v1/quotes", () => {
   const prices = new Map([...PLACEHOLDER_QUOTE_TABLE, ...PLACEHOLDER_IMAGE_QUOTE_TABLE]);
   const NOW_MS = 1_800_000_000_000;
 
-  // Assumption of the fake: the clock only moves when a test moves it, and the rate is a plain value.
+  // Assumption of the fake: the clock moves only when a test moves it; the rate is a plain value.
   async function startQuotes() {
     const state = { rate: 1_000_000n, ageMs: 0 };
     const quotes = createQuoteBook({
@@ -662,7 +948,7 @@ describe("GET /v1/quotes", () => {
     return { state, service };
   }
 
-  it("lists each model with its price in US cents and CKB, the fee and the validity, as strings", async () => {
+  it("lists each model's price in US cents and CKB, fee and validity, as strings", async () => {
     const { service } = await startQuotes();
     const response = await fetch(`${service}/v1/quotes`);
     expect(response.status).toBe(200);
@@ -757,7 +1043,21 @@ describe("free tries and daily caps", () => {
   ) {
     const ledger = createUsageLedger({ limits: limits(override) });
     const clock = { nowMs: NOW_MS };
-    const provider = { isDown: false };
+    const provider = { isDown: false, breaksAfterDelta: false };
+    const freeGateway = gatewayOf(
+      async function* flaky(request, signal) {
+        if (provider.isDown) throw new ChatProviderError("PROVIDER_UNAVAILABLE");
+        if (provider.breaksAfterDelta) {
+          yield { delta: "echo " };
+          throw new ChatProviderError("PROVIDER_UNAVAILABLE");
+        }
+        yield* echoProvider(request, signal);
+      },
+      ["test-model"],
+      true,
+    );
+    const freeServe: ServeFreeTry = (request, sink, signal) =>
+      freeGateway.answer({ ...request, outputCapTokens: 1024 }, sink, signal);
     const fake = fakeInvoiceNode();
     const { lines, logger } = captureLogger([OPERATOR_TOKEN]);
     const url = await listen(
@@ -786,10 +1086,7 @@ describe("free tries and daily caps", () => {
         freeTries: {
           ledger,
           deviceKey: new Uint8Array(32).fill(9),
-          serve: (request) =>
-            provider.isDown
-              ? Promise.reject(new Error("provider down"))
-              : Promise.resolve({ reply: `echo ${request.prompt}`, simulated: true }),
+          serve: freeServe,
         },
         ...(hasOperator
           ? {
@@ -813,13 +1110,13 @@ describe("free tries and daily caps", () => {
       body: JSON.stringify({ model, prompt: "hi" }),
     });
 
-  it("serves five free tries, then refuses the sixth with a clear message, holding nothing", async () => {
+  it("serves five free tries, then refuses the sixth with a message, holding nothing", async () => {
     const { url, fake, ledger, clock } = await start();
     for (const remaining of ["4", "3", "2", "1", "0"]) {
       const served = await chat(url, { "free-try-device": DEVICE });
       expect(served.status).toBe(200);
       expect(served.headers.get("x-free-tries-remaining")).toBe(remaining);
-      expect(await served.json()).toMatchObject({ simulated: true });
+      expect((await readAnswer(served)).last).toMatchObject({ done: true, simulated: true });
     }
     const refused = await chat(url, { "free-try-device": DEVICE });
     expect(refused.status).toBe(429);
@@ -844,7 +1141,7 @@ describe("free tries and daily caps", () => {
     expect(await paid.json()).toMatchObject({ error: "PAYMENT_REQUIRED" });
   });
 
-  it("refuses a model that is not free with 400, or answers a paid challenge when asked to", async () => {
+  it("refuses a model that is not free with 400, or gives a paid challenge if asked", async () => {
     const { url } = await start({ freeTryModel: "another-model" });
     const refused = await chat(url, { "free-try-device": DEVICE });
     expect(refused.status).toBe(400);
@@ -888,16 +1185,20 @@ describe("free tries and daily caps", () => {
     expect(paid.status).toBe(402);
   });
 
-  it("replays a served free try for a retry with the same Idempotency-Key, without a second try", async () => {
+  it("answers a served free try's retry with 409 FREE_TRY_ALREADY_SERVED, no answer", async () => {
     const { url, ledger, clock } = await start();
     const headers = { "free-try-device": DEVICE, "idempotency-key": "free-k1" };
     const first = await chat(url, headers);
-    const retry = await chat(url, headers);
     expect(first.status).toBe(200);
-    expect(retry.status).toBe(200);
-    expect(retry.headers.get("x-free-tries-remaining")).toBe("4");
-    expect(await retry.json()).toEqual(await first.json());
+    expect((await readAnswer(first)).text).toBe("echo hi");
+    const retry = await chat(url, headers);
+    expect(retry.status).toBe(409);
+    const text = await retry.text();
+    expect(JSON.parse(text)).toMatchObject({ error: "FREE_TRY_ALREADY_SERVED" });
+    expect(text).not.toContain("echo");
     expect(ledger.snapshot(clock.nowMs, 1).days[0]?.freeUses).toBe(1);
+    const next = await chat(url, { "free-try-device": DEVICE });
+    expect(next.headers.get("x-free-tries-remaining")).toBe("3");
     const other = await fetch(`${url}/v1/chat`, {
       method: "POST",
       headers,
@@ -911,7 +1212,7 @@ describe("free tries and daily caps", () => {
     const { url, ledger, clock, provider } = await start();
     const headers = { "free-try-device": DEVICE, "idempotency-key": "free-k2" };
     provider.isDown = true;
-    expect((await chat(url, headers)).status).toBe(500);
+    expect((await chat(url, headers)).status).toBe(503);
     provider.isDown = false;
     const retry = await chat(url, headers);
     expect(retry.status).toBe(200);
@@ -942,7 +1243,7 @@ describe("free tries and daily caps", () => {
     expect((await from("203.0.113.2")).status).toBe(402);
   });
 
-  it("keys the unpaid limit by the for= of a Forwarded header, whatever port it carries", async () => {
+  it("keys the unpaid limit by the for= of a Forwarded header, whatever its port", async () => {
     const { url } = await start({ unpaidChallengesPerClient: 1 }, true, "forwarded");
     const from = (value: string) => chat(url, { forwarded: value });
     expect((await from('for="[2001:db8:aa:1::1]:4711";proto=https')).status).toBe(402);
@@ -952,7 +1253,7 @@ describe("free tries and daily caps", () => {
     expect((await from("for=198.51.100.9, For=192.0.2.60:42000")).status).toBe(429);
   });
 
-  it("warns once when the client header holds no IP address, without logging its value", async () => {
+  it("warns once when the client header holds no IP address, never logging it", async () => {
     const { url, lines } = await start({}, true, "forwarded");
     await chat(url, { forwarded: "for=unknown" });
     await chat(url, { forwarded: 'for="_hidden-proxy"' });
@@ -982,13 +1283,26 @@ describe("free tries and daily caps", () => {
     const { url, ledger, clock, provider } = await start();
     provider.isDown = true;
     const failed = await chat(url, { "free-try-device": DEVICE });
-    expect(failed.status).toBe(500);
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ error: "ANSWER_UNAVAILABLE" });
     expect(ledger.snapshot(clock.nowMs, 1).days[0]?.freeUses).toBe(0);
     provider.isDown = false;
     for (let i = 0; i < 5; i += 1) {
       expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(200);
     }
     expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(429);
+  });
+
+  it("counts a free try cut after part of its answer was sent", async () => {
+    const { url, ledger, clock, provider } = await start();
+    provider.breaksAfterDelta = true;
+    const cut = await chat(url, { "free-try-device": DEVICE });
+    expect(cut.status).toBe(200);
+    expect((await readAnswer(cut)).last).toEqual({ error: "ANSWER_INTERRUPTED" });
+    expect(ledger.snapshot(clock.nowMs, 1).days[0]?.freeUses).toBe(1);
+    provider.breaksAfterDelta = false;
+    const next = await chat(url, { "free-try-device": DEVICE });
+    expect(next.headers.get("x-free-tries-remaining")).toBe("3");
   });
 
   it("refuses a malformed device id", async () => {
@@ -1020,7 +1334,7 @@ describe("free tries and daily caps", () => {
     expect((await chat(url, { "free-try-device": DEVICE })).status).toBe(200);
   });
 
-  it("refuses a chat request over the cap before any invoice, with the full 503 reply", async () => {
+  it("refuses a chat request over the cap before any invoice, with a full 503", async () => {
     const { url, fake } = await start({ defaultModelDailyCap: 0 });
     const refused = await chat(url, {});
     expect(refused.status).toBe(503);
@@ -1034,7 +1348,7 @@ describe("free tries and daily caps", () => {
     expect(fake.preimages.size).toBe(0);
   });
 
-  it("refuses an image request over the cap before any hold invoice, with the full 503 reply", async () => {
+  it("refuses an image request over the cap before any hold invoice, with a full 503", async () => {
     const ledger = createUsageLedger({ limits: limits({ defaultModelDailyCap: 0 }) });
     const images = await startImages(ledger);
     const { response, body } = await images.create();
@@ -1064,7 +1378,7 @@ describe("free tries and daily caps", () => {
       body: JSON.stringify({ model: "test-model", prompt: "hi" }),
     });
     expect(served.status).toBe(200);
-    expect(await served.json()).toEqual({ model: "test-model", reply: "echo hi" });
+    expect((await readAnswer(served)).text).toBe("echo hi");
     expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(1);
   });
 

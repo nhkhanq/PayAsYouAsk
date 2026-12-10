@@ -13,12 +13,14 @@ import {
   type FiberRpcClient,
   type PaymentStatus,
 } from "@payasyouask/fiber";
+import { createChatGateway } from "#src/chat-gateway.ts";
+import { createSimulatedChatProvider } from "#src/chat-provider.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { createQuoteBook, type QuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_QUOTE_TABLE, type QuoteTable } from "#src/quote.ts";
-import { createServiceServer } from "#src/server.ts";
+import { createServiceServer, serveFromGateway } from "#src/server.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
 const CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
@@ -107,7 +109,16 @@ async function main(): Promise<void> {
       now: () => Date.now(),
       randomBytes: (size) => new Uint8Array(randomBytes(size)),
     }),
-    serveUse: (grant) => Promise.resolve({ model: grant.model, reply: "Simulated reply." }),
+    serveUse: serveFromGateway(
+      createChatGateway({
+        routes: new Map([
+          [
+            MODEL,
+            { provider: createSimulatedChatProvider(), providerModelId: MODEL, simulated: true },
+          ],
+        ]),
+      }),
+    ),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
@@ -181,7 +192,12 @@ async function main(): Promise<void> {
         );
         const authorization = `L402 ${first.token}:${preimageHex}`;
         const served = await post({ authorization });
-        check(served.status === 200, `paid request -> ${String(served.status)}`);
+        const lastLine = (await served.text()).trimEnd().split("\n").at(-1) ?? "";
+        const isDone = (JSON.parse(lastLine === "" ? "{}" : lastLine) as { done?: unknown }).done;
+        check(
+          served.status === 200 && isDone === true,
+          `paid request -> ${String(served.status)}, stream ends with a done line`,
+        );
         const again = await refusalOf(authorization);
         check(again === '401 {"error":"TOKEN_REUSED"}', `same token again -> ${again}`);
         const paid = await serviceClient.getInvoice(first.paymentHash);

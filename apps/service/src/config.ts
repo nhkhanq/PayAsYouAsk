@@ -1,5 +1,5 @@
 import { L402_ROOT_KEY_MIN_BYTES, type FiberCurrency } from "@payasyouask/core";
-import { PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
+import { CHAT_MODELS, offeredChatModels } from "#src/chat-models.ts";
 import type { LedgerLimits } from "#src/usage-ledger.ts";
 
 export type ServiceConfig = {
@@ -242,13 +242,17 @@ function readModelCaps(env: Env): Map<string, number> {
   return caps;
 }
 
-function readUsageLimits(env: Env): LedgerLimits {
+function readUsageLimits(
+  env: Env,
+  providerApiKeys: Readonly<Record<string, string>>,
+): LedgerLimits {
   const freeTryModel = optional(env, "FREE_TRY_MODEL") ?? DEFAULT_FREE_TRY_MODEL;
-  // A free try is served without a quote, so its model must be one that has a price.
-  if (!MODEL_NAME_PATTERN.test(freeTryModel) || !PLACEHOLDER_QUOTE_TABLE.has(freeTryModel)) {
+  // A free try is served without a quote, so its model must be one that is priced and answered.
+  const offered = offeredChatModels(CHAT_MODELS, providerApiKeys).map((model) => model.name);
+  if (!MODEL_NAME_PATTERN.test(freeTryModel) || !offered.includes(freeTryModel)) {
     throw invalid(
       "FREE_TRY_MODEL",
-      `a priced chat model: ${[...PLACEHOLDER_QUOTE_TABLE.keys()].join(", ")}`,
+      `an offered chat model (a provider model needs its provider key): ${offered.join(", ")}`,
     );
   }
   const unpaidChallengesPerClient = readCount(
@@ -330,14 +334,14 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     DEFAULT_QUOTE_VALID_SEC,
     QUOTE_VALID_SEC_RANGE,
   );
-  // A refresh no more often than the staleness limit would let every rate go stale before the next read.
+  // A refresh no more often than the staleness limit lets every rate go stale before the next read.
   if (rateRefreshSec >= rateStaleAfterSec) {
     throw invalid("RATE_REFRESH_SEC", "smaller than RATE_STALE_AFTER_SEC");
   }
   const resellerFeePpm = readResellerFeePpm(env);
   const rateSources = readRateSources(env);
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
-  const usageLimits = readUsageLimits(env);
+  const usageLimits = readUsageLimits(env, providerApiKeys);
   const operatorToken = readOperatorToken(env);
   const clientAddressHeader = readClientAddressHeader(env);
   // A rate URL may carry an API key, so it is redacted like a secret.
