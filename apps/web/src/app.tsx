@@ -4,8 +4,13 @@ import { AppShell } from "#src/components/app-shell.tsx";
 import { BackupPrompt, useBackupState } from "#src/components/backup-prompt.tsx";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { getNodeRuntime, getPageNodeStore } from "#src/node/node-runtime.ts";
+import { useNodeStatus } from "#src/node/use-node-status.ts";
 import type { RouteId } from "#src/routes.ts";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
+import { CreditChatScreen } from "#src/screens/credit-chat-screen.tsx";
+import { CreditImagesScreen } from "#src/screens/credit-images-screen.tsx";
+import { CreditScreen } from "#src/screens/credit-screen.tsx";
+import { CreditWalletScreen } from "#src/screens/credit-wallet-screen.tsx";
 import { GiftScreen } from "#src/screens/gift-screen.tsx";
 import { HelpScreen } from "#src/screens/help-screen.tsx";
 import { getPageRedeemSetup } from "#src/redeem/use-redeem-setup.ts";
@@ -21,6 +26,16 @@ const SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
   help: HelpScreen,
   gift: GiftScreen,
   redeem: RedeemScreen,
+  credit: CreditScreen,
+};
+
+// Where the browser cannot run the node, every use is paid from credit held by the service.
+const CREDIT_SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
+  ...SCREENS,
+  chat: CreditChatScreen,
+  images: CreditImagesScreen,
+  wallet: CreditWalletScreen,
+  redeem: CreditWalletScreen,
 };
 
 function PageBackupPrompt(): JSX.Element | null {
@@ -30,7 +45,8 @@ function PageBackupPrompt(): JSX.Element | null {
 
 export function App(): JSX.Element {
   const route = useRoute();
-  const Screen = SCREENS[route];
+  const isCreditMode = "unsupported" in useNodeStatus();
+  const Screen = (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
 
   // The runtime is a page singleton: unmounting never stops the node, a second start is a no-op.
   useEffect(() => {

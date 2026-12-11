@@ -1,8 +1,8 @@
 export const NAV_ROUTES = ["chat", "images", "wallet", "help"] as const;
 export type NavRouteId = (typeof NAV_ROUTES)[number];
 
-// Reached by a link (a gift link, the wallet), never from the navigation.
-export const ROUTES = [...NAV_ROUTES, "gift", "redeem"] as const;
+// Reached by a link (a gift link, the wallet, credit mode), never from the navigation.
+export const ROUTES = [...NAV_ROUTES, "gift", "redeem", "credit"] as const;
 export type RouteId = (typeof ROUTES)[number];
 
 export const DEFAULT_ROUTE: RouteId = "chat";

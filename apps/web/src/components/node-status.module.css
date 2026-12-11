@@ -98,3 +98,8 @@
     transform: rotate(1turn);
   }
 }
+
+.link {
+  color: var(--link);
+  font-weight: var(--weight-bold);
+}

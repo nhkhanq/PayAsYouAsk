@@ -20,7 +20,8 @@ the app's origin in its `APP_ORIGIN`. `VITE_RESELLER_NODE_PUBKEY` and `VITE_RESE
 Fiber node that the user's node opens its channel to: its public key and its `wss` multiaddr. `VITE_RESELLER_MIN_FUNDING_CKB`
 with the other two enables funding from JoyID (below).
 `SERVICE_URL` (read by the dev and preview servers only) lets the page reach the paid AI service at `/service`, and
-`VITE_SERVICE_NODE_PUBKEY` names the service's Fiber node, which every chat invoice must pay.
+`VITE_SERVICE_NODE_PUBKEY` names the service's Fiber node, which every chat invoice must pay. Credit mode (below)
+uses the same proxy.
 
 ## Hosting requirements
 
@@ -45,7 +46,7 @@ with the other two enables funding from JoyID (below).
 | ----------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `src/main.tsx`                      | Entry point                                                                                    |
 | `src/app.tsx`                       | Composes the language provider, the shell and the current screen                               |
-| `src/routes.ts`                     | The routes: four in the navigation, `#/gift` and `#/redeem`                                    |
+| `src/routes.ts`                     | The routes: four in the navigation, `#/gift`, `#/redeem` and `#/credit`                        |
 | `src/screens/redeem-screen.tsx`     | Redeems a voucher and shows the four setup steps                                               |
 | `src/redeem/redeem-setup.ts`        | Runs a redemption step by step: the kit's transfer, then the user's channel                    |
 | `src/redeem/use-redeem-setup.ts`    | The page's one redemption, and the hook that reads its state                                   |
@@ -54,7 +55,11 @@ with the other two enables funding from JoyID (below).
 | `src/screens/gift-screen.tsx`       | Makes a gift link from a voucher; opens one                                                    |
 | `src/gift-link.ts`                  | Builds a gift link and reads its code from the fragment                                        |
 | `src/pending-voucher.ts`            | Holds an opened gift code in memory until redemption takes it                                  |
-| `src/reseller-client.ts`            | Calls the reseller kit (`POST /v1/gifts`, `POST /v1/redeem`)                                   |
+| `src/reseller-client.ts`            | Calls the reseller kit (`POST /v1/gifts`, `/v1/redeem`, `/v1/redeem-credit`)                   |
+| `src/credit/credit-key-store.ts`    | The credit key in `localStorage`: made on the first redemption to credit, never replaced       |
+| `src/credit/credit-client.ts`       | Credit balance, prices, chat and images paid from credit, through `/service`                   |
+| `src/chat/service-config.ts`        | The `/service` path the page reaches the AI service through                                    |
+| `src/screens/credit-*.tsx`          | Credit mode: the explainer, the credit wallet, chat and images paid from credit                |
 | `src/components/app-shell.tsx`      | Header, navigation, skip link, main landmark, preview notice                                   |
 | `src/screens/`                      | One empty screen per route                                                                     |
 | `src/i18n/`                         | Message catalogues, `t()` and the language provider                                            |
@@ -270,6 +275,32 @@ price is simulated (testnet), the page says so.
 
 Not yet: scanning a code with the camera (the code is typed or arrives from a gift link). The 1 CKB kept for the
 funding fee is still to be confirmed on testnet.
+
+## Credit mode
+
+Where the browser cannot run the in-page node (iPhone browsers, or any browser without
+`Document-Isolation-Policy`), the app runs in credit mode. Chat, Images and Wallet become their
+credit versions, and `#/credit` explains in one screen why: a redeemed voucher becomes **credit
+held by PayAsYouAsk**, bought explicitly, shown as credit and capped at one large voucher, and
+Chrome or Edge on Android or a computer can hold a channel instead. Every credit screen says that
+PayAsYouAsk holds the credit.
+
+1. On the first redemption to credit the page makes a random 32-byte credit key and keeps it in
+   `localStorage` (`payasyouask-credit-key`). A stored key is never replaced, not even an
+   unreadable one; "I have a credit key" is offered only on a browser that has none. The wallet
+   can show and copy the key.
+2. The voucher code and the key's account id (its SHA-256) go in the body of
+   `POST <VITE_RESELLER_URL>/v1/redeem-credit`. `202 unconfirmed` shows "We can't confirm yet" and
+   **Check again** sends the same code and account again, which never pays twice.
+3. Chat and images send `Authorization: Credit <creditKey>` to `/service/v1/chat` and
+   `/service/v1/images`, with the price from `/service/v1/quotes` shown before sending. A use is
+   **paid from credit** only on the chat's last line with `chargedUsdCents`, or an image `200`
+   with `X-Credit-Charged-Usd-Cents`. A refused, failed or cut-off use is **not charged**. An
+   answer that never ends, or a request with no reply, is "We can't confirm yet": the page points
+   to the credit history and never sends the use again by itself.
+
+What is not guaranteed: the credit rests on the service's records, not on a channel. Losing the
+credit key or this site's data loses the credit, and credit cannot be turned back into CKB.
 
 ## Translating
 

@@ -1,4 +1,5 @@
 import {
+  CREDIT_HELD_BY,
   parseVoucherCode,
   VOUCHER_REDEEM_REFUSAL_CODES,
   type VoucherRedeemRefusalCode,
@@ -83,7 +84,7 @@ export type RedeemedTransfer = {
 
 export type RedeemVoucherResult =
   | { readonly confirmed: RedeemedTransfer }
-  /** "We can't confirm yet"; asking again with the same code and address gives the same transfer. */
+  /** "We can't confirm yet"; the same code and address again give the same transfer. */
   | { readonly unconfirmed: RedeemedTransfer; readonly isRejected: boolean }
   | { readonly refuse: VoucherRedeemRefusalCode }
   /** The kit's codes: nothing was sent. RESELLER_UNAVAILABLE: no readable answer, so unknown. */
@@ -153,5 +154,78 @@ export async function redeemVoucher(
     return { unavailable: body.error };
   }
   if (isRedeemRefusalCode(body.error)) return { refuse: body.error };
+  return UNAVAILABLE;
+}
+
+export const REDEEM_CREDIT_REFUSAL_CODES = [
+  "VOUCHER_FORMAT_INVALID",
+  "VOUCHER_CHECKSUM_INVALID",
+  "ACCOUNT_INVALID",
+  "BODY_INVALID",
+  "BODY_TOO_LARGE",
+  "VOUCHER_UNKNOWN",
+  "VOUCHER_USED",
+  "CREDIT_CAP_REACHED",
+  "CREDIT_VALUE_INVALID",
+  "CREDIT_PAYMENT_FAILED",
+  "VOUCHER_EXPIRED",
+] as const;
+export type RedeemCreditRefusalCode = (typeof REDEEM_CREDIT_REFUSAL_CODES)[number];
+
+export type RedeemToCreditResult =
+  | { readonly credited: { readonly valueUsdCents: bigint; readonly balanceUsdCents: bigint } }
+  /** "We can't confirm yet"; the same code and account again never pay twice. */
+  | { readonly unconfirmed: { readonly valueUsdCents: bigint } }
+  | { readonly refuse: RedeemCreditRefusalCode }
+  | { readonly unavailable: "RESELLER_UNAVAILABLE" };
+
+function isRedeemCreditRefusalCode(value: unknown): value is RedeemCreditRefusalCode {
+  return (REDEEM_CREDIT_REFUSAL_CODES as readonly unknown[]).includes(value);
+}
+
+function readCreditReply(
+  status: number,
+  body: Record<string, unknown>,
+): RedeemToCreditResult | undefined {
+  if (body.heldBy !== CREDIT_HELD_BY) return undefined;
+  const valueUsdCents = readUnsignedInteger(body.valueUsdCents);
+  if (valueUsdCents === undefined) return undefined;
+  if (status === 202 && body.status === "unconfirmed") return { unconfirmed: { valueUsdCents } };
+  const balanceUsdCents = readUnsignedInteger(body.balanceUsdCents);
+  if (status !== 200 || body.status !== "credited" || balanceUsdCents === undefined) {
+    return undefined;
+  }
+  return { credited: { valueUsdCents, balanceUsdCents } };
+}
+
+// The code goes in the body only, never in the URL, so no proxy or access log keeps it.
+export async function redeemToCredit(
+  fetchFn: FetchFn,
+  resellerUrl: string,
+  input: { readonly code: string; readonly accountId: string },
+): Promise<RedeemToCreditResult> {
+  let response: Response;
+  let body: unknown;
+  try {
+    response = await fetchFn(`${resellerUrl.replace(/\/+$/, "")}/v1/redeem-credit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: input.code, accountId: input.accountId }),
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+    body = await response.json();
+  } catch {
+    // Converted to an outcome: no answer, or an answer that is not JSON.
+    return UNAVAILABLE;
+  }
+  if (!isRecord(body)) return UNAVAILABLE;
+  if (response.status === 200 || response.status === 202) {
+    return readCreditReply(response.status, body) ?? UNAVAILABLE;
+  }
+  if (response.status !== 503 && isRedeemCreditRefusalCode(body.error)) {
+    return { refuse: body.error };
+  }
   return UNAVAILABLE;
 }
