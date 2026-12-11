@@ -24,6 +24,20 @@ import { restoreFromBackupFile, type RestoreStore } from "#src/wallet/restore-ke
 import { createCccSweepPort, onChainAddress, sweepOnChain } from "#src/wallet/sweep.ts";
 import { parseWithdrawAddress } from "#src/wallet/withdraw-address.ts";
 import { withdrawChannel } from "#src/wallet/withdraw.ts";
+import {
+  createCccFundingChain,
+  prepareFunding,
+  type FundFromJoyIdDeps,
+  type FundingSession,
+  type FundOutcome,
+} from "#src/wallet/fund-from-joyid.ts";
+import {
+  connectJoyId,
+  isInstalledApp,
+  JOYID_TESTNET_APP_URL,
+  openSigningPopup,
+  signUrl,
+} from "#src/wallet/joyid-popup.ts";
 
 const KEYS_ITEM = "payasyouask-dev-node-keys";
 const CHANNELS_ITEM = "payasyouask-dev-channel-ids";
@@ -43,6 +57,7 @@ const transcript = document.querySelector<HTMLPreElement>("#transcript");
 const statusLine = document.querySelector<HTMLParagraphElement>("#status");
 let lifecycle: NodeLifecycle | undefined;
 let openedChannelId: string | undefined;
+let fundingSession: FundingSession | undefined;
 const ckbClient = openPageCkbClient(location.origin).value;
 
 function log(line: string): void {
@@ -213,7 +228,73 @@ function createLifecycle(): NodeLifecycle {
   });
 }
 
+function joyIdFundingDeps(): FundFromJoyIdDeps {
+  return {
+    joyId: {
+      isInstalledApp,
+      connect: () =>
+        connectJoyId({
+          joyidAppUrl: JOYID_TESTNET_APP_URL,
+          redirectUrl: location.href,
+          name: "PayAsYouAsk dev",
+        }),
+      openSigning: (request, deadlineMs) =>
+        openSigningPopup({
+          host: window,
+          url: signUrl(request, JOYID_TESTNET_APP_URL),
+          joyidOrigin: new URL(JOYID_TESTNET_APP_URL).origin,
+          deadlineMs,
+        }),
+    },
+    chain: createCccFundingChain(ckbClient),
+    ops: () => lifecycle?.channelOps(),
+    rememberChannel: (known) => requireLifecycle().rememberChannel(known),
+    reseller: {
+      pubkey: field("resellerPubkey"),
+      address: field("resellerAddress"),
+      minFundingShannons: 0n,
+    },
+    appName: "PayAsYouAsk dev",
+    redirectUrl: location.href,
+    nowMs: Date.now,
+    logger: log,
+  };
+}
+
+function describeFunding(funding: FundOutcome): string {
+  switch (funding.kind) {
+    case "funded":
+      return `funded ${describeChannel(funding.channel)}`;
+    case "refused":
+      return `refused ${funding.code}`;
+    case "unconfirmed":
+      return `unconfirmed ${funding.stage} ${funding.channelId}`;
+    default:
+      return funding.kind;
+  }
+}
+
 const steps: Readonly<Record<string, () => Promise<void>>> = {
+  // The connect popup opens inside this tap; signing is a second tap, as JoyID needs.
+  async joyidFund() {
+    const prepared = await prepareFunding(joyIdFundingDeps(), BigInt(field("fundingShannons")));
+    if (prepared.kind !== "awaiting-signature") {
+      log(`joyid fund ${describeFunding(prepared)}`);
+      return;
+    }
+    fundingSession = prepared.session;
+    log(`joyid fund opened ${prepared.session.channelId}: tap Sign in JoyID within 4 minutes`);
+  },
+  async joyidSign() {
+    if (fundingSession === undefined) throw new Error("fund from JoyID first");
+    const funding = await fundingSession.sign();
+    if (funding.kind === "funded") openedChannelId = funding.channel.channel_id;
+    log(`joyid sign ${describeFunding(funding)}`);
+  },
+  async joyidCancel() {
+    if (fundingSession === undefined) throw new Error("fund from JoyID first");
+    log(`joyid cancel ${describeFunding(await fundingSession.cancel())}`);
+  },
   async start() {
     // One node per IndexedDB prefix: a second instance on the same store is not supported.
     if (lifecycle !== undefined) {

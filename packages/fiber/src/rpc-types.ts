@@ -332,3 +332,55 @@ export type SendPaymentWithRouterParams = {
   readonly router: readonly RouterHop[];
   readonly dry_run?: boolean;
 };
+
+export const DEP_TYPES = ["code", "dep_group"] as const;
+export type DepType = (typeof DEP_TYPES)[number];
+
+/** CKB JSON-RPC shapes: every number is a hex string, kept exactly as fnn sent it. */
+export type CkbOutPoint = { readonly tx_hash: string; readonly index: string };
+
+export type CellDep = { readonly out_point: CkbOutPoint; readonly dep_type: DepType };
+
+export type CkbCellInput = { readonly previous_output: CkbOutPoint; readonly since: string };
+
+export type CkbCellOutput = {
+  readonly capacity: string;
+  readonly lock: Script;
+  readonly type?: Script | null;
+};
+
+export type CkbJsonRpcTransaction = {
+  readonly version: string;
+  readonly cell_deps: readonly CellDep[];
+  readonly header_deps: readonly string[];
+  readonly inputs: readonly CkbCellInput[];
+  readonly outputs: readonly CkbCellOutput[];
+  readonly outputs_data: readonly string[];
+  readonly witnesses: readonly string[];
+};
+
+/** No `one_way`: an externally funded channel is bidirectional (README:390-439). */
+export type OpenChannelWithExternalFundingParams = Omit<
+  OpenChannelParams,
+  "one_way" | "shutdown_script"
+> & {
+  readonly shutdown_script: Script;
+  readonly funding_lock_script: Script;
+  readonly funding_lock_script_cell_deps?: readonly CellDep[];
+};
+
+/** `channel_id` is the final id; the structure of the transaction is frozen. */
+export type OpenChannelWithExternalFundingResult = {
+  readonly channel_id: string;
+  readonly unsigned_funding_tx: CkbJsonRpcTransaction;
+};
+
+export type SubmitSignedFundingTxParams = {
+  readonly channel_id: string;
+  readonly signed_funding_tx: CkbJsonRpcTransaction;
+};
+
+export type SubmitSignedFundingTxResult = {
+  readonly channel_id: string;
+  readonly funding_tx_hash: string;
+};

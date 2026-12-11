@@ -11,6 +11,7 @@ import type { NodeStatus } from "#src/node/node-runtime.ts";
 import { WalletScreen, type WalletServices } from "#src/screens/wallet-screen.tsx";
 import type { SetupRecord } from "#src/redeem/setup-record.ts";
 import type { BackupMark } from "#src/wallet/backup-mark.ts";
+import type { FundFromJoyIdDeps } from "#src/wallet/fund-from-joyid.ts";
 
 const PREFIX = "payasyouask:testnet:one";
 const CHANNEL_ID = `0x${"22".repeat(32)}`;
@@ -432,5 +433,125 @@ describe("wallet screen: send on-chain money", () => {
     expect(buttonNamed("Send it to this address")?.disabled).toBe(true);
     await sendOnChain();
     expect(calls.filter((call) => call === "signSweep")).toHaveLength(1);
+  });
+});
+
+const UNSIGNED_FAKE = {
+  version: "0x0",
+  cell_deps: [],
+  header_deps: [],
+  inputs: [],
+  outputs: [],
+  outputs_data: [],
+  witnesses: [],
+};
+
+function fundingFake(calls: string[], signedTx?: FundFromJoyIdDeps["chain"]["signedTx"]) {
+  let signNow: (signed: unknown) => void = () => undefined;
+  const wallet = { code_hash: `0x${"d2".repeat(32)}`, hash_type: "type", args: "0x00" } as const;
+  const funding: FundFromJoyIdDeps = {
+    joyId: {
+      isInstalledApp: () => false,
+      connect: () => Promise.resolve({ ok: { address: "ckt1q", keyType: "main_key" } }),
+      openSigning: () => ({
+        outcome: new Promise((resolve) => {
+          signNow = (signed) => {
+            resolve({ signed });
+          };
+        }),
+        cancel: () => undefined,
+      }),
+    },
+    chain: {
+      lockOf: () => Promise.resolve(wallet),
+      joyIdCellDeps: () => Promise.resolve([]),
+      balanceShannons: () => Promise.resolve(1_000_000_000_000n),
+      inputCells: () => Promise.resolve([{ lock: wallet, capacityShannons: 20_000_000_000n }]),
+      signRequestTx: () => Promise.resolve({ tx: {} as never, witnessIndexes: [0] }),
+      signedTx: signedTx ?? (() => undefined),
+    },
+    ops: () => ({
+      openForExternalFunding: () =>
+        Promise.resolve({ opened: { channelId: CHANNEL_ID, unsignedFundingTx: UNSIGNED_FAKE } }),
+      submitFunding: () => {
+        calls.push("submit");
+        return Promise.resolve({ submitted: { fundingTxHash: undefined } });
+      },
+      waitForFunding: () => {
+        calls.push("waitForFunding");
+        return Promise.resolve({ outcome: "failed", lastObserved: undefined });
+      },
+      abandonOpening: (channelId) => {
+        calls.push(`abandon ${channelId}`);
+        return Promise.resolve({ outcome: "reached", lastObserved: undefined });
+      },
+    }),
+    rememberChannel: () => Promise.reject(new Error("never remembered")),
+    reseller: { pubkey: `03${"e2".repeat(32)}`, address: "/x", minFundingShannons: 1n },
+    appName: "app",
+    redirectUrl: "https://app.example/",
+    nowMs: () => 0,
+  };
+  return {
+    funding,
+    sign: (signed: unknown) => {
+      signNow(signed);
+    },
+  };
+}
+
+describe("wallet screen: fund from JoyID", () => {
+  const ready: NodeStatus = { phase: "ready", channels: [] };
+
+  it("explains that funding is unavailable when the reseller node is not configured", async () => {
+    const { services } = fakeServices({ status: ready });
+    await show(services);
+    expect(resultOf("fund-unavailable")?.getAttribute("data-code")).toBe("FUND_UNAVAILABLE");
+  });
+
+  it("shows not-funded only after a cancel whose abandon was confirmed", async () => {
+    const calls: string[] = [];
+    const { funding } = fundingFake(calls);
+    const { services } = fakeServices({ status: ready });
+    await show({ ...services, funding });
+    const input = container.querySelector<HTMLInputElement>("#fund-amount");
+    if (input === null) throw new Error("no amount field");
+    input.value = "200";
+    await settle(() => {
+      input.form?.requestSubmit();
+    });
+    await settle();
+    expect(resultOf("fund-awaiting")).not.toBeNull();
+    await settle(() => {
+      container.querySelector<HTMLButtonElement>("button[data-action=fund-cancel]")?.click();
+    });
+    await settle();
+    expect(calls).toEqual([`abandon ${CHANNEL_ID}`]);
+    expect(resultOf("fund-not-funded")).not.toBeNull();
+  });
+
+  it("drops Cancel once submitted, and re-checks a failed result only after a pause", async () => {
+    const calls: string[] = [];
+    const signed = { ...UNSIGNED_FAKE, witnesses: ["0xab"] };
+    const { funding, sign } = fundingFake(calls, () => signed);
+    const { services } = fakeServices({ status: ready });
+    const intervals = { ...services.intervals, resumeDelayMs: 60_000 };
+    await show({ ...services, funding, intervals });
+    const input = container.querySelector<HTMLInputElement>("#fund-amount");
+    if (input === null) throw new Error("no amount field");
+    input.value = "200";
+    await settle(() => {
+      input.form?.requestSubmit();
+    });
+    await settle();
+    await settle(() => {
+      container.querySelector<HTMLButtonElement>("button[data-action=fund-sign]")?.click();
+      sign({});
+    });
+    await settle();
+    await settle();
+    expect(resultOf("fund-timeout")).not.toBeNull();
+    expect(container.querySelector("button[data-action=fund-cancel]")).toBeNull();
+    expect(calls.filter((call) => call === "waitForFunding")).toHaveLength(1);
   });
 });

@@ -36,6 +36,7 @@ the route), list and close channels cooperatively, and poll every operation to o
 | `src/fiber-js-transport.ts`       | The same transport over fiber-js `invokeCommand`, errors coded and redacted |
 | `src/in-page-node.ts`             | `startInPageNode`: start or restore, refuse a node whose storage was lost   |
 | `src/user-channel.ts`             | `createUserChannelOps`: open one-way, pay with a fee cap, list, close       |
+| `src/external-funding.ts`         | Open a channel the user's wallet funds; submit once, or abandon the opening |
 | `src/node-lifecycle.ts`           | `createNodeLifecycle`: keys, restore, reconnect, pause, one tracked payment |
 | `src/smoke/user-channel-smoke.ts` | Open, pay three invoices, list and close against a real `fnn`               |
 | `src/package-manifest.test.ts`    | Checks that dependencies are exact and know no UI or provider               |
@@ -54,7 +55,8 @@ const { status } = await client.getInvoice(invoice.data.payment_hash);
 ```
 
 - Methods: `newInvoice` (normal and hold), `getInvoice`, `cancelInvoice`, `settleInvoice`, `listChannels`,
-  `openChannel`, `updateChannel`, `shutdownChannel`, `nodeInfo`, `graphChannels`, `connectPeer`, `listPeers`
+  `openChannel`, `openChannelWithExternalFunding`, `submitSignedFundingTx`, `abandonChannel`, `updateChannel`,
+  `shutdownChannel`, `nodeInfo`, `graphChannels`, `connectPeer`, `listPeers`
   (connected peers only), `parseInvoice`, `sendPayment`, `getPayment`.
 - Every reply is validated before it is returned; an unexpected shape throws `RPC_INVALID_RESPONSE` naming the field.
 - `authToken` is a Biscuit token sent as `Authorization: Bearer`. It is refused over plain `http` to a host that is
@@ -93,6 +95,19 @@ const { status } = await client.getInvoice(invoice.data.payment_hash);
   `waitForClose(channelId)`, which never asks for a second close. Once the close is asked for, a failed
   listing is "can't confirm yet", so `closeChannel` throws only when `shutdown_channel` itself was refused.
 
+- External funding (`createUserChannelOps` includes it): `openForExternalFunding` refuses below the minimum
+  (`OPEN_BELOW_MINIMUM`), abandons this node's own stale bidirectional openings to the same peer (never a one-way
+  or an accepted channel), connects the peer and opens a private channel with
+  `open_channel_with_external_funding`. The wallet lock is both `funding_lock_script` and `shutdown_script`; fnn has
+  no one-way option here, so the channel is bidirectional. The unsigned funding transaction is checked in shape and
+  returned exactly as received, since its structure is frozen.
+- `submitFunding` sends that transaction once with only `witnesses` replaced. Empty witnesses:
+  `FUNDING_WITNESSES_MISSING`, nothing sent. A refusal with the opening gone is `FUNDING_REJECTED`; anything else,
+  a lost reply included, is `submitted` (the funding may be on its way) and is never submitted again.
+  `waitForFunding` then polls for `ChannelReady`. After a submit, fnn no longer lets the opening be abandoned.
+- `abandonOpening` calls `abandon_channel` and polls the listing: an opening that is gone or `Closed` is `reached`,
+  a funded channel is `failed`, and one still opening at the deadline is `timeout` ("can't confirm yet").
+
 ## Node lifecycle
 
 `createNodeLifecycle({ createFiber, config, store, visibility, newDatabasePrefix, lockStore, ... })` runs the
@@ -102,7 +117,8 @@ prefix lock; this package touches no browser API.
 - First start: two 32-byte keys and a new storage prefix are created and **saved before the node starts**. If the
   save fails, the node never starts (`NODE_STORE_FAILED`).
 - Later starts restore the same keys and prefix, so the node keeps its identity and channels. Every listed channel
-  that is not `Closed` is remembered, so a wiped node is refused with `NODE_STORAGE_LOST` and never reconnects.
+  that is funded and not `Closed` is remembered (an opening not yet funded may be abandoned and vanish), so a
+  wiped node is refused with `NODE_STORAGE_LOST` and never reconnects.
 - With `lockStore`, the lock is taken before the keys are read, so two pages on a first visit never save two key
   pairs; a lock held by another page stops with `NODE_IN_OTHER_TAB`. It is released on `stop()` and whenever the
   start fails, times out or is refused.

@@ -394,6 +394,41 @@ describe("reload", () => {
   });
 });
 
+describe("openings not yet funded", () => {
+  const listing = (stateName: string) => ({
+    ["list_channels"]: () => ({ channels: [channelJson(CHANNEL_ID, stateName)] }),
+  });
+  const empty = (): StoredNode => ({ keys: KEYS, databasePrefix: PREFIX, knownChannels: [] });
+
+  it("does not save a NegotiatingFunding channel listed at start", async () => {
+    const { lifecycle, store } = setup({ stored: empty(), extra: listing("NegotiatingFunding") });
+    await lifecycle.start();
+    await until(lifecycle, isPhase("ready"));
+    expect(store.saved).toEqual([]);
+  });
+
+  it("starts normally again once that opening has vanished", async () => {
+    const first = setup({ stored: empty(), extra: listing("NegotiatingFunding") });
+    await first.lifecycle.start();
+    await until(first.lifecycle, isPhase("ready"));
+    await first.lifecycle.stop();
+    const stored = (await first.store.load()) ?? empty();
+    const again = setup({ stored, extra: { ["list_channels"]: () => ({ channels: [] }) } });
+    await again.lifecycle.start();
+    await until(again.lifecycle, isPhase("ready"));
+    expect(again.lifecycle.getSnapshot()).toMatchObject({ phase: "ready" });
+  });
+
+  it("still saves an AwaitingChannelReady channel: it is funded", async () => {
+    const { lifecycle, store } = setup({ stored: empty(), extra: listing("AwaitingChannelReady") });
+    await lifecycle.start();
+    await until(lifecycle, isPhase("ready"));
+    expect(store.saved.at(-1)?.knownChannels).toEqual([
+      { channelId: CHANNEL_ID, peerPubkey: RESELLER },
+    ]);
+  });
+});
+
 describe("start outcomes", () => {
   it("reports NODE_START_TIMEOUT and stops the node when start never resolves", async () => {
     const { lifecycle, fiber } = setup({ hangOnStart: true });
