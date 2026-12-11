@@ -17,9 +17,11 @@ import { pollUntil } from "#src/poll-until.ts";
 import { FiberRpcError, isOutcomeUnknown } from "#src/rpc-error.ts";
 import type {
   Channel,
+  HopRequire,
   ListChannelsParams,
   OpenChannelParams,
   PaymentResult,
+  RouterHop,
   Script,
 } from "#src/rpc-types.ts";
 
@@ -27,6 +29,8 @@ const PER_THOUSAND = 1000n;
 // fnn answers so for a route whose fee is above max_fee_rate, or one not yet gossiped.
 const NO_PATH_PATTERN = /no path found/i;
 const PAYMENT_NOT_FOUND_PATTERN = /not found/i;
+// Measured on fnn 0.10.1: a hop refuses a final expiry below its tlc_expiry_delta at send time.
+const EXPIRY_TOO_SMALL_PATTERN = /incoming_tlc_expiry is too small/i;
 
 export type UserChannelLogger = (line: string) => void;
 
@@ -59,10 +63,17 @@ export type OpenResult =
 /** The invoice must ask `amountShannons`; the reseller's fee is a routing fee paid on top. */
 export type PayQuote = InvoiceQuote & { readonly routingFeeShannons: bigint };
 
+/** Pins the payment to these hops; if fnn refuses the expiry, it is built with fnn's default. */
+export type PinnedRoute = {
+  readonly hops: readonly HopRequire[];
+  readonly finalTlcExpiryDeltaMs?: bigint;
+};
+
 export type PayInput = {
   readonly invoice: string;
   readonly quote: PayQuote;
   readonly maxFeeRatePerThousand: bigint;
+  readonly route?: PinnedRoute;
 };
 
 export type PayRefusalCode = "PAY_FEE_ABOVE_CAP" | "PAY_FEE_ABOVE_QUOTE" | InvoiceRefusalCode;
@@ -123,9 +134,66 @@ function isPaymentNotYetKnown(error: unknown): boolean {
   );
 }
 
+const routeFeeShannons = (router: readonly RouterHop[]): bigint =>
+  (router[0]?.amount_received ?? 0n) - (router.at(-1)?.amount_received ?? 0n);
+
 export function createUserChannelOps(options: UserChannelOpsOptions): UserChannelOps {
   const { client, intervals, logger } = options;
   const nowMs = options.nowMs ?? Date.now;
+
+  async function buildPinned(
+    route: PinnedRoute,
+    amount: bigint,
+    deltaMs: bigint | undefined,
+  ): Promise<readonly RouterHop[] | undefined> {
+    const build = async (expiryMs?: bigint): Promise<readonly RouterHop[] | undefined> => {
+      try {
+        const expiry = expiryMs === undefined ? {} : { final_tlc_expiry_delta: expiryMs };
+        return (await client.buildRouter({ amount, hops_info: route.hops, ...expiry })).router_hops;
+      } catch (error) {
+        // Caught only for fnn's refusal of this route; building one sends nothing.
+        if (error instanceof FiberRpcError && error.code === "RPC_ERROR") return undefined;
+        throw error;
+      }
+    };
+    return (await build(deltaMs)) ?? (deltaMs === undefined ? undefined : build());
+  }
+
+  async function payPinned(
+    route: PinnedRoute,
+    input: PayInput,
+    paymentHash: string,
+    pollOptions?: PaymentPollOptions,
+  ): Promise<PayResult> {
+    const noRouteYet = (): PayResult => {
+      logger?.(`payment ${paymentHash} wait PAY_NO_ROUTE_YET`);
+      return { wait: "PAY_NO_ROUTE_YET", paymentHash };
+    };
+    const send = async (deltaMs?: bigint): Promise<PayResult | "EXPIRY_TOO_SMALL"> => {
+      const router = await buildPinned(route, input.quote.amountShannons, deltaMs);
+      if (router === undefined) return noRouteYet();
+      if (routeFeeShannons(router) > input.quote.routingFeeShannons) {
+        logger?.(`payment ${paymentHash} refused PAY_FEE_ABOVE_QUOTE`);
+        return { refuse: "PAY_FEE_ABOVE_QUOTE" };
+      }
+      try {
+        await client.sendPaymentWithRouter({ invoice: input.invoice, router });
+      } catch (error) {
+        // A refusal sent nothing, so the same invoice may be tried again; otherwise poll it.
+        if (error instanceof FiberRpcError && !isOutcomeUnknown(error)) {
+          const isTooSmall = EXPIRY_TOO_SMALL_PATTERN.test(error.message);
+          return deltaMs !== undefined && isTooSmall ? "EXPIRY_TOO_SMALL" : noRouteYet();
+        }
+        logger?.(`payment ${paymentHash} send outcome unknown, polling`);
+      }
+      return waitForPayment(paymentHash, pollOptions);
+    };
+    const pinned = await send(route.finalTlcExpiryDeltaMs);
+    if (pinned !== "EXPIRY_TOO_SMALL") return pinned;
+    logger?.(`payment ${paymentHash} final expiry refused, building with fnn's default`);
+    const fallback = await send();
+    return fallback === "EXPIRY_TOO_SMALL" ? noRouteYet() : fallback;
+  }
 
   async function waitForPayment(
     paymentHash: string,
@@ -224,6 +292,9 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
       if ("refuse" in check) {
         logger?.(`payment ${paymentHash} refused ${check.refuse}`);
         return check;
+      }
+      if (input.route !== undefined) {
+        return payPinned(input.route, input, paymentHash, pollOptions);
       }
       const params = { invoice, max_fee_rate: maxFeeRatePerThousand };
       const noRouteYet = (): PayResult => {

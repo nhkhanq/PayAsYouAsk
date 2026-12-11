@@ -47,7 +47,7 @@ const INTERRUPTED: ChatLine = { interrupted: true };
 const AMOUNT_PATTERN = /^\d{1,30}$/;
 const CODE_PATTERN = /^[A-Z_]{1,64}$/;
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const readAmount = (value: unknown): bigint | undefined =>
@@ -56,7 +56,7 @@ const readAmount = (value: unknown): bigint | undefined =>
 const isTime = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value);
 
-const FETCH_OPTIONS = {
+export const FETCH_OPTIONS = {
   credentials: "omit",
   cache: "no-store",
   referrerPolicy: "no-referrer",
@@ -91,9 +91,17 @@ function readQuoteBook(body: unknown): QuoteBook | undefined {
   return { isSimulated: body.simulated, quotes: quotes.filter((quote) => quote !== undefined) };
 }
 
-export async function fetchQuotes(fetchFn: FetchFn, baseUrl: string): Promise<QuotesResult> {
+export async function fetchQuotes(
+  fetchFn: FetchFn,
+  baseUrl: string,
+  model?: string,
+): Promise<QuotesResult> {
+  const query = model === undefined ? "" : `?model=${encodeURIComponent(model)}`;
   try {
-    const response = await fetchFn(`${baseUrl}/v1/quotes`, { method: "GET", ...FETCH_OPTIONS });
+    const response = await fetchFn(`${baseUrl}/v1/quotes${query}`, {
+      method: "GET",
+      ...FETCH_OPTIONS,
+    });
     if (!response.ok) return UNAVAILABLE;
     const book = readQuoteBook(await response.json());
     return book === undefined ? UNAVAILABLE : { ok: book };
@@ -103,7 +111,7 @@ export async function fetchQuotes(fetchFn: FetchFn, baseUrl: string): Promise<Qu
   }
 }
 
-function readChallenge(header: string | null, body: unknown): ChatChallenge | undefined {
+export function readChallenge(header: string | null, body: unknown): ChatChallenge | undefined {
   const credentials = parseL402Challenge(header);
   if (credentials === undefined || !isRecord(body) || !isTime(body.validUntilMs)) return undefined;
   const priceShannons = readAmount(body.priceShannons);

@@ -48,6 +48,48 @@ export const en = {
   "chat.simulatedAnswer": "Simulated answer",
   "images.title": "Images",
   "images.empty": "Images are charged only when they are delivered.",
+  "images.prompt": "Describe the image",
+  "images.price":
+    "Next image with {model}: {cents} US cents ({ckb}), plus a reseller fee of up to {fee}. " +
+    "It is held in your channel while the image is made and charged only if it is delivered.",
+  "images.priceSimulated": "Simulated price",
+  "images.priceLoading": "Getting the price of the next image…",
+  "images.priceUnavailable":
+    "We could not get the price right now. No image can be made until the price is shown.",
+  "images.notConfigured": "Image payments are not set up on this build.",
+  "images.send": "Hold payment and make image",
+  "images.checkAgain": "Check again",
+  "images.gallery": "Your images",
+  "images.balance": "{amount} in your channel",
+  "images.held": "{amount} of it is held for an image, not spent",
+  "images.state.paying": "Sending the payment…",
+  "images.state.notYet":
+    "Not sent yet: your node is getting ready. Nothing is held. Check again to send the same " +
+    "payment.",
+  "images.state.held":
+    "Payment held: {amount} stays in your channel, not spent. It is charged only if the image " +
+    "is delivered.",
+  "images.state.generating": "Generating… {amount} is held in your channel, not spent.",
+  "images.state.unknown":
+    "We can't confirm yet. A held amount is charged only if the image is delivered. We keep " +
+    "checking the same payment: you will never pay twice for it.",
+  "images.state.delivered": "Delivered and charged",
+  "images.state.fetchAgain":
+    "Delivered and charged. The image did not download yet: check again to fetch it.",
+  "images.state.notDownloaded":
+    "Delivered and charged, but the image could not be downloaded ({code}).",
+  "images.state.notChargedRefused":
+    "Not charged: the provider refused this prompt. The held amount was released; your " +
+    "balance is unchanged.",
+  "images.state.notChargedFailed":
+    "Not charged: the image could not be made ({code}). The held amount was released; your " +
+    "balance is unchanged.",
+  "images.state.refused": "This image was not started. Nothing was paid ({code}).",
+  "images.state.priceChanged":
+    "The price changed before paying. Nothing was paid. Check the new price and try again.",
+  "images.receipt": "Charged {cents} US cents ({ckb}) + fee {fee} · payment {hash} · {time}",
+  "images.simulated": "Simulated image",
+  "images.alt": "Image for: {prompt}",
   "wallet.title": "Wallet",
   "wallet.empty": "Your balance will show here, in your channel.",
   "wallet.giftLink": "Give a voucher as a gift",
