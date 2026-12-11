@@ -5,6 +5,7 @@ import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import type { NodeStatus as Status } from "#src/node/node-runtime.ts";
+import { routeHref } from "#src/routes.ts";
 
 type IconKind = NodePhase | "stopped" | "credit";
 
@@ -71,7 +72,11 @@ export function NodeStatus({ status }: { readonly status: Status }): JSX.Element
           <p className={styles.title}>{t("node.credit.title")}</p>
           <p>{t("node.credit.body", { brand: BRAND_NAME })}</p>
           <p>{t("node.credit.howTo")}</p>
-          <p className={styles.muted}>{t("node.credit.notYet")}</p>
+          <p>
+            <a className={styles.link} href={routeHref("credit")}>
+              {t("credit.learnMore")}
+            </a>
+          </p>
         </div>
       </div>
     );

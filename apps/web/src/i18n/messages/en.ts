@@ -380,9 +380,115 @@ export const en = {
   "node.credit.title": "Credit mode on this browser",
   "node.credit.body":
     "This browser can't run the payment node that keeps your balance in your channel. Here, a " +
-    "redeemed voucher would become credit held by {brand} instead: bought explicitly, shown as " +
+    "redeemed voucher becomes credit held by {brand} instead: bought explicitly, shown as " +
     "credit, and capped at one large voucher.",
   "node.credit.howTo":
     "For a balance in your own channel, open this page in Chrome or Edge on Android or a computer.",
-  "node.credit.notYet": "Credit mode is not available yet.",
+  "credit.title": "Credit mode",
+  "credit.heldBy": "Credit held by {brand}",
+  "credit.why":
+    "This browser can't run the payment node that keeps your balance in your own channel. Here, " +
+    "a redeemed voucher becomes credit held by {brand}: bought explicitly, shown as credit, and " +
+    "capped at one large voucher. Each chat message or image is paid from that credit.",
+  "credit.noWithdraw": "Credit can't be withdrawn or turned back into CKB.",
+  "credit.keyLoss":
+    "Your credit is tied to a credit key kept in this browser. If you lose it, or this site's " +
+    "data is cleared, the credit is lost. Save the key somewhere safe.",
+  "credit.learnMore": "How credit mode works",
+  "credit.walletLink": "Redeem a voucher to credit",
+  "credit.balance": "Credit: {cents} US cents",
+  "credit.reserved": "{cents} US cents held for a use in progress.",
+  "credit.cap": "Credit is capped at {cents} US cents.",
+  "credit.noCredit": "No credit yet. Redeem a voucher to add credit.",
+  "credit.balanceUnavailable": "We can't show your credit right now. Reload the page to try again.",
+  "credit.simulated": "Prices and the cap are simulated on testnet.",
+  "credit.historyTitle": "Recent uses and top-ups",
+  "credit.history.topup": "Added {cents} US cents",
+  "credit.history.use": "{model}: {cents} US cents",
+  "credit.history.useNoModel": "Use: {cents} US cents",
+  "credit.redeem.title": "Redeem to credit",
+  "credit.redeem.submit": "Redeem to credit",
+  "credit.redeem.working": "Redeeming your voucher…",
+  "credit.redeem.credited":
+    "Your voucher is redeemed: {cents} US cents added. Credit: {balance} US cents, held by " +
+    "{brand}.",
+  "credit.redeem.unconfirmed":
+    "We can't confirm yet that your voucher was redeemed. Check again with the same code: you " +
+    "won't pay twice.",
+  "credit.redeem.checkAgain": "Check again",
+  "credit.redeem.VOUCHER_FORMAT_INVALID": "This is not a voucher code. Check what you typed.",
+  "credit.redeem.VOUCHER_CHECKSUM_INVALID":
+    "A character in this code is wrong. Check what you typed.",
+  "credit.redeem.ACCOUNT_INVALID":
+    "The reseller could not read your credit account. Nothing was paid and your code still works.",
+  "credit.redeem.BODY_INVALID":
+    "The reseller could not read this request. Nothing was paid and your code still works.",
+  "credit.redeem.BODY_TOO_LARGE":
+    "The reseller could not read this request. Nothing was paid and your code still works.",
+  "credit.redeem.VOUCHER_UNKNOWN":
+    "This code was not issued by this reseller. Check the code, or ask the reseller who sold it.",
+  "credit.redeem.VOUCHER_USED":
+    "This voucher was already redeemed. If you did not redeem it, ask the reseller who sold it.",
+  "credit.redeem.CREDIT_CAP_REACHED":
+    "This voucher would take your credit past its cap. Nothing was paid and your code still works.",
+  "credit.redeem.CREDIT_VALUE_INVALID":
+    "This voucher can't be redeemed to credit. Nothing was paid; ask the reseller who sold it.",
+  "credit.redeem.CREDIT_PAYMENT_FAILED":
+    "The reseller could not add the credit. Nothing was paid and your code still works.",
+  "credit.redeem.VOUCHER_EXPIRED":
+    "This gift has expired. Ask the person who sent it for a new one.",
+  "credit.redeem.RESELLER_UNAVAILABLE":
+    "We can't reach the reseller right now. Try again with the same code: you won't pay twice.",
+  "credit.redeem.RESELLER_NOT_CONFIGURED":
+    "This page has no reseller set up, so vouchers can't be redeemed here yet.",
+  "credit.key.title": "Save your credit key",
+  "credit.key.show": "Show key",
+  "credit.key.copy": "Copy",
+  "credit.key.copied": "Copied.",
+  "credit.key.label": "Credit key",
+  "credit.key.restoreTitle": "I have a credit key",
+  "credit.key.restoreLead": "Use the credit key you saved on another browser or before.",
+  "credit.key.restore": "Use this key",
+  "credit.key.CREDIT_KEY_INVALID": "That is not a credit key. Check what you pasted.",
+  "credit.key.CREDIT_KEY_EXISTS": "This browser already has a credit key, so it was not replaced.",
+  "credit.key.CREDIT_KEY_UNREADABLE":
+    "The credit key saved in this browser can't be read. Don't clear this site's data; ask " +
+    "your reseller for help.",
+  "credit.key.CREDIT_KEY_STORE_UNAVAILABLE":
+    "This browser does not let the page save a credit key, so credit can't be used here. Turn " +
+    "off private browsing and try again.",
+  "credit.needCredit": "Redeem a voucher to add credit, then come back here.",
+  "credit.pricesUnavailable": "We can't show prices right now, so nothing can be sent.",
+  "credit.modelLabel": "Model",
+  "credit.price": "Next use with {model}: {cents} US cents from credit.",
+  "credit.chat.promptLabel": "Your message",
+  "credit.chat.send": "Send",
+  "credit.chat.sending": "Waiting for the answer…",
+  "credit.chat.paid": "Paid from credit: {cents} US cents.",
+  "credit.images.promptLabel": "Describe the image",
+  "credit.images.make": "Make the image",
+  "credit.images.making": "Making your image…",
+  "credit.images.delivered": "Delivered · paid from credit: {cents} US cents.",
+  "credit.images.alt": "The image made from your description",
+  "credit.images.simulated": "This image is simulated on testnet.",
+  "credit.chat.simulated": "This answer is simulated on testnet.",
+  "credit.unconfirmed":
+    "We can't confirm yet whether this use was charged. Check your credit history before you " +
+    "try again.",
+  "credit.historyLink": "Check your credit history",
+  "credit.notCharged.ANSWER_INTERRUPTED": "The answer was cut off. Not charged.",
+  "credit.notCharged.ANSWER_UNAVAILABLE":
+    "The model could not answer right now. Not charged. Try again in a moment.",
+  "credit.notCharged.CREDIT_INSUFFICIENT": "Not enough credit for this use. Not charged.",
+  "credit.notCharged.CREDIT_KEY_INVALID": "Your credit key was not accepted. Not charged.",
+  "credit.notCharged.CREDIT_ACCOUNT_UNKNOWN":
+    "No credit was added to this credit key yet. Not charged.",
+  "credit.notCharged.MODEL_CAP_REACHED":
+    "This model has reached its daily limit. Not charged. Try again tomorrow.",
+  "credit.notCharged.DAILY_CAP_REACHED":
+    "Today's limit is reached. Not charged. Try again tomorrow.",
+  "credit.notCharged.MODEL_UNKNOWN": "This model is not offered. Not charged.",
+  "credit.notCharged.BODY_INVALID": "The service could not read this request. Not charged.",
+  "credit.notCharged.CONTENT_REFUSED": "This description was refused. Not charged.",
+  "credit.notCharged.IMAGE_NOT_DELIVERED": "The image could not be made. Not charged.",
 } as const;

@@ -1,6 +1,6 @@
 import { formatVoucherCode, VOUCHER_BYTES } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
-import { createGift, redeemVoucher, type FetchFn } from "#src/reseller-client.ts";
+import { createGift, redeemToCredit, redeemVoucher, type FetchFn } from "#src/reseller-client.ts";
 
 const RESELLER_URL = "https://reseller.example/";
 const CODE = formatVoucherCode(Uint8Array.from({ length: VOUCHER_BYTES }, (_, index) => index));
@@ -21,7 +21,7 @@ function answering(status: number, body: unknown): { fetchFn: FetchFn; calls: Ca
 }
 
 describe("createGift", () => {
-  it("posts the code in the JSON body only, to the gifts route, without credentials or referrer", async () => {
+  it("posts the code in the gifts route's body only, with no credentials or referrer", async () => {
     const { fetchFn, calls } = answering(201, { giftCode: GIFT_CODE, expiresAtMs: 5 });
     expect(await createGift(fetchFn, RESELLER_URL, CODE)).toEqual({
       ok: { giftCode: GIFT_CODE, expiresAtMs: 5 },
@@ -190,5 +190,58 @@ describe("redeemVoucher", () => {
     expect(await redeemVoucher(fetchFn, RESELLER_URL, { code: CODE, address: ADDRESS })).toEqual({
       unavailable: "RESELLER_UNAVAILABLE",
     });
+  });
+});
+
+describe("redeemToCredit", () => {
+  const ACCOUNT_ID = "ab".repeat(32);
+  const redeem = (fetchFn: FetchFn) =>
+    redeemToCredit(fetchFn, RESELLER_URL, { code: CODE, accountId: ACCOUNT_ID });
+
+  it("credits the account and sends code and account in the body only", async () => {
+    const { fetchFn, calls } = answering(200, {
+      status: "credited",
+      valueUsdCents: "500",
+      balanceUsdCents: "700",
+      heldBy: "PayAsYouAsk",
+    });
+    expect(await redeem(fetchFn)).toEqual({
+      credited: { valueUsdCents: 500n, balanceUsdCents: 700n },
+    });
+    const [call] = calls;
+    expect(call?.url).toBe("https://reseller.example/v1/redeem-credit");
+    expect(JSON.parse(typeof call?.init.body === "string" ? call.init.body : "")).toEqual({
+      code: CODE,
+      accountId: ACCOUNT_ID,
+    });
+    expect(call?.init.credentials).toBe("omit");
+  });
+
+  it("answers unconfirmed to a 202, never a refusal", async () => {
+    const { fetchFn } = answering(202, {
+      status: "unconfirmed",
+      valueUsdCents: "500",
+      heldBy: "PayAsYouAsk",
+    });
+    expect(await redeem(fetchFn)).toEqual({ unconfirmed: { valueUsdCents: 500n } });
+  });
+
+  it.each(["VOUCHER_USED", "CREDIT_CAP_REACHED"])("passes on the refusal %s", async (code) => {
+    const { fetchFn } = answering(409, { error: code });
+    expect(await redeem(fetchFn)).toEqual({ refuse: code });
+  });
+
+  it.each([
+    ["a 200 held by someone else", 200, { status: "credited", valueUsdCents: "5", heldBy: "X" }],
+    ["a 503", 503, { error: "PAYMENT_UNAVAILABLE" }],
+    ["a body that is not JSON", 200, "<html>"],
+  ])("answers unavailable to %s", async (_case, status, body) => {
+    const { fetchFn } = answering(status, body);
+    expect(await redeem(fetchFn)).toEqual({ unavailable: "RESELLER_UNAVAILABLE" });
+  });
+
+  it("answers unavailable when the request fails", async () => {
+    const fetchFn: FetchFn = () => Promise.reject(new TypeError("Failed to fetch"));
+    expect(await redeem(fetchFn)).toEqual({ unavailable: "RESELLER_UNAVAILABLE" });
   });
 });
