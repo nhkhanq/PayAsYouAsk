@@ -43,7 +43,8 @@ export type L402InputErrorCode =
   | "TOKEN_ID_INVALID"
   | "TOKEN_FIELD_INVALID"
   | "NOW_INVALID"
-  | "INVOICE_INVALID";
+  | "INVOICE_INVALID"
+  | "PREIMAGE_INVALID";
 
 /**
  * Thrown for a caller's wrong argument (configuration or programming error), never for anything a
@@ -170,6 +171,16 @@ function decodeStructure(token: string): { bytes: Uint8Array; macOffset: number 
     modelLength <= L402_MODEL_MAX_LENGTH &&
     bytes.length === FIXED_BYTES + modelLength;
   return isShapeValid ? { bytes, macOffset: MODEL_OFFSET + modelLength } : undefined;
+}
+
+/**
+ * The payment hash a token names, as Fiber spells it (`0x` + 64 hex). Not authenticated: a client
+ * holds no root key, so use it only to poll a payment, never as proof of one.
+ */
+export function readL402TokenPaymentHash(token: string): string | undefined {
+  const structure = decodeStructure(token);
+  if (structure === undefined) return undefined;
+  return `0x${bytesToHex(structure.bytes.subarray(PAYMENT_HASH_OFFSET, PRICE_OFFSET))}`;
 }
 
 function decodeFields(bytes: Uint8Array, macOffset: number): L402Grant {

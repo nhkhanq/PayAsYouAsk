@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+import { formatCkb } from "@payasyouask/core";
+import axe from "axe-core";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ChatMessage, ChatSession, ChatState } from "#src/chat/chat-session.ts";
+import type { ChatQuote } from "#src/chat/service-client.ts";
+import { I18nProvider } from "#src/i18n/i18n-context.tsx";
+import { ChatScreen } from "#src/screens/chat-screen.tsx";
+
+const HASH = `0x${"12".repeat(32)}`;
+const QUOTE: ChatQuote = {
+  model: "fast-chat",
+  priceUsdCents: 1n,
+  priceShannons: 1_500_000_000n,
+  feeShannons: 30_000_000n,
+  validUntilMs: 1_800_000_060_000,
+};
+const READY: ChatState = {
+  quote: { kind: "ready", isSimulated: true, quotes: [QUOTE], model: "fast-chat", quote: QUOTE },
+  messages: [],
+  balanceShannons: 100_000_000_000n,
+  hasPending: false,
+};
+const MESSAGE: ChatMessage = {
+  id: "message-1",
+  model: "fast-chat",
+  prompt: "Hello",
+  status: "done",
+  answer: "Hi there",
+  isSimulated: true,
+  receipt: {
+    priceUsdCents: 1n,
+    priceShannons: QUOTE.priceShannons,
+    feeShannons: 1_500_000n,
+    paymentHash: HASH,
+    paidAtMs: 1_800_000_000_000,
+  },
+};
+const SERIOUS = new Set(["serious", "critical"]);
+
+let container: HTMLDivElement;
+let root: Root;
+
+function fixedSession(state: ChatState): ChatSession {
+  return {
+    getState: () => state,
+    subscribe: () => () => undefined,
+    start: () => Promise.resolve(),
+    selectModel: () => undefined,
+    send: () => Promise.resolve(),
+    checkAgain: () => Promise.resolve(),
+    stop: () => undefined,
+  };
+}
+
+async function show(state: ChatState): Promise<void> {
+  await act(async () => {
+    root.render(
+      <I18nProvider>
+        <ChatScreen services={{ session: fixedSession(state) }} />
+      </I18nProvider>,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function seriousViolations(): Promise<readonly string[]> {
+  const results = await axe.run(container, {
+    rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
+  });
+  return results.violations
+    .filter((violation) => SERIOUS.has(violation.impact ?? ""))
+    .map((violation) => violation.id);
+}
+
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  container.remove();
+});
+
+describe("ChatScreen", () => {
+  it("shows the next message's price, fee and simulated label before sending", async () => {
+    await show(READY);
+    const price = container.querySelector('[data-state="ready"]')?.textContent ?? "";
+    expect(price).toContain("fast-chat");
+    expect(price).toContain("1 US cents");
+    expect(price).toContain(formatCkb(QUOTE.priceShannons));
+    expect(price).toContain(formatCkb(QUOTE.feeShannons));
+    expect(price).toContain("Simulated price");
+    expect(await seriousViolations()).toEqual([]);
+  });
+
+  it("shows a paid message's receipt with the fee paid and the payment hash", async () => {
+    await show({ ...READY, messages: [MESSAGE] });
+    const receipt = container.querySelector("[data-receipt]")?.textContent ?? "";
+    expect(receipt).toContain(formatCkb(1_500_000n));
+    expect(receipt).toContain(HASH);
+    expect(await seriousViolations()).toEqual([]);
+  });
+
+  it("shows can't confirm yet with a way to check the same payment again", async () => {
+    const unknown: ChatMessage = {
+      id: "message-2",
+      model: "fast-chat",
+      prompt: "Hello",
+      status: "unknown",
+      answer: "",
+      isSimulated: false,
+    };
+    await show({ ...READY, messages: [unknown], hasPending: true });
+    const item = container.querySelector('li[data-state="unknown"]');
+    expect(item?.textContent).toContain("We can't confirm yet");
+    expect(item?.querySelector("[data-receipt]")).toBeNull();
+    expect(item?.querySelector("button")).not.toBeNull();
+    expect(await seriousViolations()).toEqual([]);
+  });
+});

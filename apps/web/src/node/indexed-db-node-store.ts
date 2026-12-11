@@ -1,5 +1,6 @@
 // The node keys in IndexedDB.
 import type { NodeStore, StoredNode } from "@payasyouask/fiber";
+import { readPendingChat, toStoredPendingChat, type PendingChat } from "#src/chat/pending-chat.ts";
 import { readStoredNode, toStoredRecord } from "#src/node/stored-node.ts";
 import { readSetupRecord, toSetupRecord, type SetupRecord } from "#src/redeem/setup-record.ts";
 import { readBackupMark, toBackupMarkRecord, type BackupMark } from "#src/wallet/backup-mark.ts";
@@ -11,6 +12,7 @@ const RECORD_KEY = "current";
 const BACKUP_MARK_KEY = "backup-mark";
 // In the keys' own store, so removing the node deletes its redemption progress with it.
 const SETUP_KEY = "redeem-setup";
+const PENDING_CHAT_KEY = "pending-chat";
 
 export type PageNodeStore = NodeStore & {
   readonly loadBackupMark: () => Promise<BackupMark | undefined>;
@@ -24,6 +26,9 @@ export type PageNodeStore = NodeStore & {
   readonly loadSetup: () => Promise<SetupRecord | undefined>;
   readonly saveSetup: (record: SetupRecord) => Promise<void>;
   readonly clearSetup: () => Promise<void>;
+  readonly loadPendingChat: () => Promise<PendingChat | undefined>;
+  readonly savePendingChat: (record: PendingChat) => Promise<void>;
+  readonly clearPendingChat: () => Promise<void>;
 };
 
 export type NodeStoreErrorCode = "STORED_NODE_UNREADABLE" | "NODE_STORE_UNAVAILABLE";
@@ -140,7 +145,7 @@ export function createIndexedDbNodeStore(factory: () => IDBFactory): PageNodeSto
           [RECORD_KEY, toStoredRecord(node)],
           [BACKUP_MARK_KEY, toBackupMarkRecord(mark)],
         ],
-        [SETUP_KEY],
+        [SETUP_KEY, PENDING_CHAT_KEY],
       );
       notifyMark();
     },
@@ -158,5 +163,13 @@ export function createIndexedDbNodeStore(factory: () => IDBFactory): PageNodeSto
       }),
     saveSetup: (record) => write([[SETUP_KEY, toSetupRecord(record)]]),
     clearSetup: () => write([], [SETUP_KEY]),
+    loadPendingChat: () =>
+      withDatabase(factory, async (database) => {
+        const transaction = database.transaction(STORE_NAME, "readonly");
+        const store = transaction.objectStore(STORE_NAME);
+        return readPendingChat(await settled(store.get(PENDING_CHAT_KEY)));
+      }),
+    savePendingChat: (record) => write([[PENDING_CHAT_KEY, toStoredPendingChat(record)]]),
+    clearPendingChat: () => write([], [PENDING_CHAT_KEY]),
   };
 }

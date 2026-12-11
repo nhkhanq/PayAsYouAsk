@@ -19,6 +19,8 @@ Copy `.env.example` to `.env.local` and set `CKB_RPC_URL` to let the page reach 
 the app's origin in its `APP_ORIGIN`. `VITE_RESELLER_NODE_PUBKEY` and `VITE_RESELLER_NODE_ADDRESS` name the reseller's
 Fiber node that the user's node opens its channel to: its public key and its `wss` multiaddr. `VITE_RESELLER_MIN_FUNDING_CKB`
 with the other two enables funding from JoyID (below).
+`SERVICE_URL` (read by the dev and preview servers only) lets the page reach the paid AI service at `/service`, and
+`VITE_SERVICE_NODE_PUBKEY` names the service's Fiber node, which every chat invoice must pay.
 
 ## Hosting requirements
 
@@ -34,6 +36,7 @@ with the other two enables funding from JoyID (below).
   browser.
 
 - A CKB RPC reachable from the page: a same-origin proxy at `/ckb`, or an RPC that sends CORS headers.
+- The paid AI service behind a same-origin proxy at `/service`.
 - Every Fiber node the page connects to is reachable over `wss`.
 
 ## Layout
@@ -76,6 +79,9 @@ with the other two enables funding from JoyID (below).
 | `src/wallet/sweep.ts`               | Sends the keys' on-chain money to the named address                                            |
 | `src/wallet/clear-data.ts`          | Removes the node's data from the browser, keys last                                            |
 | `src/wallet/ckb-client.ts`          | The page's CKB client, through `/ckb`                                                          |
+| `src/chat/chat-session.ts`          | One paid message at a time: price, payment, answer, receipt and balance                        |
+| `src/chat/service-client.ts`        | Quotes, the 402 challenge and the streamed answer, through `/service`                          |
+| `src/chat/pending-chat.ts`          | The message whose payment or answer is not settled, saved before paying                        |
 | `src/styles/tokens.css`             | Design tokens: every color, space, radius and size comes from here                             |
 | `src/styles/fonts.css`              | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)                                     |
 
@@ -294,3 +300,24 @@ Two development dependencies exist for this and nothing else:
   Node 24; versions 30 and above need Node 22.22 or later.
 
 Code imports its own sources through `#src/...` (a Node subpath import declared in `package.json`), never `../`.
+
+## Chat
+
+`#/chat` shows the price of the next message before it is sent: the model, US cents, CKB, and the reseller's fee
+(an upper bound; a simulated price is labelled). "Pay and send" asks the service for the message's invoice
+(`POST /service/v1/chat`, answered with `402` and an L402 challenge) and pays it from the user's channel only when its
+price and fee are not above the price shown; otherwise nothing is paid and the new price is shown.
+
+- **Saved before paying.** The message, its invoice and its L402 token are saved in the node-keys database under the
+  key `pending-chat` before the node pays, and removed once the answer is shown or the payment did not go through. The
+  composer waits while a message is pending: one paid use at a time.
+- **Paid only after `Success`.** The answer is then asked with `Authorization: L402 <token>:<preimage>` and streamed
+  into the message. Each paid message gets a receipt: price, the fee actually paid, payment hash and time. The balance
+  **in your channel** is read again after each payment.
+- **Never paid twice.** If the payment cannot be confirmed in time, the message says "We can't confirm yet" and "Check
+  again" polls the same payment. Only when the node never recorded the payment is the same invoice sent again; a
+  message never gets a second invoice. A reopened app resumes the saved message the same way.
+- **Answer after paying.** If the service cannot answer yet, the same payment asks again. If the answer was already
+  delivered, the receipt stays and no second answer is shown.
+
+Free tries and spending limits are not part of this screen yet.
