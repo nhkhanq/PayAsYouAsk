@@ -2,7 +2,7 @@
 
 The PayAsYouAsk user app: React and Vite, installable as a PWA. Users redeem vouchers, pay for each AI use from a one-way
 Fiber channel their in-page node opens, see a receipt for every use, back up their keys and withdraw. Today it shows the app shell
-(header, navigation, empty screens) and makes and opens gift links; the other screens are built from 4 December.
+(header, navigation, empty screens), makes and opens gift links, and redeems a voucher into the user's own channel.
 
 ## Run
 
@@ -16,7 +16,8 @@ pnpm check      # format, lint, typecheck, test, build
 
 Copy `.env.example` to `.env.local` and set `CKB_RPC_URL` to let the page reach a CKB node at `/ckb`, and
 `VITE_RESELLER_URL` to the reseller kit the page talks to (for example `https://reseller.example`). The kit must list
-the app's origin in its `APP_ORIGIN`.
+the app's origin in its `APP_ORIGIN`. `VITE_RESELLER_NODE_PUBKEY` and `VITE_RESELLER_NODE_ADDRESS` name the reseller's
+Fiber node that the user's node opens its channel to: its public key and its `wss` multiaddr.
 
 ## Hosting requirements
 
@@ -40,18 +41,23 @@ the app's origin in its `APP_ORIGIN`.
 | ----------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `src/main.tsx`                      | Entry point                                                                                    |
 | `src/app.tsx`                       | Composes the language provider, the shell and the current screen                               |
-| `src/routes.ts`                     | The routes: four in the navigation, and `#/gift`                                               |
+| `src/routes.ts`                     | The routes: four in the navigation, `#/gift` and `#/redeem`                                    |
+| `src/screens/redeem-screen.tsx`     | Redeems a voucher and shows the four setup steps                                               |
+| `src/redeem/redeem-setup.ts`        | Runs a redemption step by step: the kit's transfer, then the user's channel                    |
+| `src/redeem/use-redeem-setup.ts`    | The page's one redemption, and the hook that reads its state                                   |
+| `src/redeem/setup-record.ts`        | The saved redemption progress, validated on read                                               |
+| `src/redeem/reseller-node.ts`       | Reads the reseller node's key and `wss` address from the build settings                        |
 | `src/screens/gift-screen.tsx`       | Makes a gift link from a voucher; opens one                                                    |
 | `src/gift-link.ts`                  | Builds a gift link and reads its code from the fragment                                        |
 | `src/pending-voucher.ts`            | Holds an opened gift code in memory until redemption takes it                                  |
-| `src/reseller-client.ts`            | Calls the reseller kit (`POST /v1/gifts`)                                                      |
+| `src/reseller-client.ts`            | Calls the reseller kit (`POST /v1/gifts`, `POST /v1/redeem`)                                   |
 | `src/components/app-shell.tsx`      | Header, navigation, skip link, main landmark, preview notice                                   |
 | `src/screens/`                      | One empty screen per route                                                                     |
 | `src/i18n/`                         | Message catalogues, `t()` and the language provider                                            |
 | `src/components/drop-mark.tsx`      | The PayAsYouAsk mark                                                                           |
 | `src/node/node-runtime.ts`          | Checks browser support, loads fiber-js lazily, runs one node per page                          |
 | `src/node/browser-support.ts`       | Isolation, shared memory, wasm, workers, IndexedDB and Web Locks                               |
-| `src/node/indexed-db-node-store.ts` | The node keys and known channels in IndexedDB, validated on read                               |
+| `src/node/indexed-db-node-store.ts` | The node keys, known channels and redemption progress in IndexedDB, validated on read          |
 | `src/node/single-tab-lock.ts`       | One node per storage prefix across tabs (Web Locks)                                            |
 | `src/components/node-status.tsx`    | The node's state in words, or the credit-mode explanation                                      |
 | `src/dev/node-smoke.ts`             | Development page `/node-smoke.html` on testnet: the node, channel, backup and withdrawal steps |
@@ -133,8 +139,101 @@ at redemption.
 Without `VITE_RESELLER_URL` the giver's form says the app is not connected to a reseller and sends nothing.
 
 The link works once and expires after the period the kit sets. Until it is redeemed it is a bearer secret, like a
-voucher code. Redeeming from the opened link is not built yet: today the gift waits in memory and a reload drops it
-(the link still holds it).
+voucher code. "Go to redeem" opens `#/redeem` with the gift code filled in; the code waits in memory only, so a reload
+drops it (the link still holds it).
+
+## Redeeming a voucher
+
+`#/redeem` (linked from the wallet screen and from an opened gift link) takes a voucher or gift code and sets up the
+user's channel in four steps, each shown with a one-line explanation and an estimate:
+
+1. **Code checked** (a few seconds). The code is checked on the page, then sent in the body of
+   `POST <VITE_RESELLER_URL>/v1/redeem` with the CKB address of the node's own key. The page first waits until the node
+   is running, since the node's first start creates its keys.
+2. **Money on its way** (about a minute). The kit's transfer to that address is polled through `/ckb` until it is
+   committed.
+3. **Channel opening** (about a minute and a half). The node opens a private one-way channel to the reseller's node
+   (`VITE_RESELLER_NODE_PUBKEY`, `VITE_RESELLER_NODE_ADDRESS`), funded with the transferred amount less 1 CKB kept for
+   the funding transaction's fee, and polls it to `ChannelReady`. It never funds more than the transfer, whatever else
+   the key holds.
+4. **Ready.** The channel is remembered with the node's keys and its balance is shown **in your channel**. A reopened
+   app reads the channel again (closed ones included): if it has closed or is gone, the saved setup is dropped and no
+   balance is shown. Reading it never holds up a new code.
+
+Until the channel is ready the amount is shown as **on its way**, never as available. The rest of the app stays usable
+while this runs, and the setup goes on when the user leaves the screen.
+
+**Saved progress.** After each step the page saves the step, the transfer's transaction hash, the amounts, the reseller
+node, and the channel once known, in the node-keys database under the key `redeem-setup`. The voucher code is never
+saved. A reopened app resumes at the saved step: it polls the same transaction, or finds the channel it already asked
+for, and never redeems or opens a second time. Before opening, the page saves the channels it already has with the
+reseller, so a channel that appears after a reload is recognised as this setup's. If the app closes before the kit
+answered, the user enters the code again; the kit answers with the same transfer for the same code and address.
+Removing the node deletes the saved progress with the keys, and restored keys replace it in the same write.
+
+**While money or a channel is on its way.** A setup holds the keys while its transfer is not settled or while a
+channel it asked for is not listed yet; once the money is committed to the key and no open is pending, the keys' own
+checks of the on-chain balance and channels cover it. While a setup holds the keys:
+
+- restoring keys and removing the node are refused: `RESTORE_SETUP_IN_PROGRESS` and `CLEAR_SETUP_IN_PROGRESS` for
+  the user's setup, which point to Redeem a voucher, where the user lets it finish or chooses "Start again with a
+  code"; `RESTORE_SETUP_STOPPED_TRANSFER` and `CLEAR_SETUP_STOPPED_TRANSFER` (money may still be on its way) or
+  `RESTORE_SETUP_STOPPED_OPEN` and `CLEAR_SETUP_STOPPED_OPEN` (the channel may still appear) for a stopped one;
+- sending the key's on-chain money to an address is refused (`SWEEP_SETUP_OPENING`) from the moment the channel open
+  is asked until the node lists the channel, since the open may be spending those cells and no listing shows it
+  opening yet.
+
+**Settling.** Whenever no step is running, the node settles the saved setup, stopped or not, from the chain and its own
+channels, never from a mark alone. The check starts again at the end of every run (a refusal, ready, an error, a
+discard) and runs every few seconds while the page stays open, also after a failed read; there is only ever one.
+Nothing is checked while the app is closed; a reopened app checks at once.
+
+- A transfer that committed moves the user's setup on to its channel step, and clears a stopped one (committed money
+  is on the key, where the keys' own checks see it); a rejected one clears the record; one still in the pool
+  (`pending`, `proposed`) keeps it; one the chain reports as `unknown`, or does not report at all, is let go ten
+  minutes after it was saved, since CKB reports a dropped transaction as `unknown` (to be confirmed on testnet).
+- An asked-for channel that is listed is remembered with the keys, so the channel checks cover it. With no channel
+  listed ten minutes after the open was asked (to be confirmed on testnet), the record no longer holds the keys, and
+  sending on-chain money is allowed again, though nothing confirms the open did not go through. A running setup
+  applies the same limit while it polls for the channel, and then says it can't confirm yet whether the channel opened
+  (`CHANNEL_OPEN_UNCONFIRMED`), never that it failed; the open call itself gives up after five minutes. The channels
+  listed before the open stay saved, so a channel that appears later is still taken over.
+- Inside that window an asked open is never asked again: a retry, going on with a stopped setup, or a reopened app
+  polls for the asked channel and takes it over when it is listed. Only once the window has passed with no channel
+  listed may a new open be asked.
+
+**Starting again.** A setup that cannot be confirmed, cannot go on, or blocks a new code (`SETUP_IN_PROGRESS`) can be
+stopped with "Start again with a code". The page says that money already on its way stays with the node's keys and to
+contact the reseller if it does not arrive. The stopped setup stays saved, marked as stopped, until it is settled as
+above.
+
+While a stopped open is not settled, a new code is refused before the kit is asked (`SETUP_STOPPED_OPEN_PENDING`),
+so a different voucher never takes its channel. While a stopped transfer is not settled, a code still reaches the kit:
+the same code gets the same transfer, so the stopped setup goes on where it was, with no second redemption and no
+second open. A different voucher's code has by then been redeemed by the kit, and its money is on its way to the
+node's keys; the page says so (`SETUP_STOPPED_TRANSFER_PENDING`), opens no channel for it yet and saves nothing, and
+entering the same code again later gets the same money, never twice, and goes on with the setup. After either refusal
+the user can also go on with the stopped setup: it polls its own transaction or finds the channel it asked for, never
+opening another. If opening the channel throws, the page lists the channels again before saying the reseller node did
+not answer: a new channel means the open may have gone through, so it shows "We can't confirm yet" and polls it.
+
+**Outcomes.** A transfer or channel that cannot be confirmed in time shows "We can't confirm yet" and is polled again.
+A paused tab shows as paused, never as failed. Every refusal has its own message saying what happened and what to do:
+the kit's codes (`VOUCHER_USED`, `VOUCHER_UNKNOWN`, `VOUCHER_EXPIRED`, `ADDRESS_*`, `RATE_UNAVAILABLE`,
+`TRANSFER_UNAVAILABLE`), no answer from the kit (`RESELLER_UNAVAILABLE`), missing or malformed reseller settings
+(`RESELLER_NOT_CONFIGURED`, `RESELLER_PUBKEY_INVALID`, `RESELLER_ADDRESS_NOT_WSS`), a browser that cannot run the node
+(`SETUP_NODE_UNSUPPORTED`), a stopped node (`SETUP_NODE_STOPPED`), a setup already under way (`SETUP_IN_PROGRESS`), a
+stopped setup not settled yet (`SETUP_STOPPED_OPEN_PENDING`, `SETUP_STOPPED_TRANSFER_PENDING`), a
+rejected transfer (`TRANSFER_REJECTED`), money not yet seen on the key (`SETUP_FUNDS_NOT_ARRIVED`), a reseller node that
+does not answer (`RESELLER_NODE_UNREACHABLE`), a channel seen closed or closing while it opened (`CHANNEL_OPEN_FAILED`), an asked channel not listed within
+ten minutes, which can't be confirmed yet either way (`CHANNEL_OPEN_UNCONFIRMED`), a channel
+that is not one-way from the user's node (`OPEN_NOT_ONE_WAY`), a voucher too small for a channel (`OPEN_BELOW_MINIMUM`),
+and an unexpected stop (`SETUP_INTERRUPTED`). Where it is safe, a button tries the saved step again. When a message
+asks to try the same code again, the field keeps it. When the kit's CKB
+price is simulated (testnet), the page says so.
+
+Not yet: scanning a code with the camera (the code is typed or arrives from a gift link). The 1 CKB kept for the
+funding fee is still to be confirmed on testnet.
 
 ## Translating
 

@@ -19,6 +19,7 @@ export const en = {
   "wallet.title": "Wallet",
   "wallet.empty": "Your balance will show here, in your channel.",
   "wallet.giftLink": "Give a voucher as a gift",
+  "wallet.redeemLink": "Redeem a voucher",
   "wallet.error": "This did not finish. Nothing was sent; reload the page and try again.",
   "backup.title": "Key backup",
   "backup.prompt": "Save a backup of your keys. Your balance is in your channel, on this device.",
@@ -50,6 +51,18 @@ export const en = {
   "restore.RESTORE_FUNDS_UNKNOWN":
     "We can't check yet whether the keys in this browser hold money, so nothing was replaced. " +
     "Try again shortly.",
+  "restore.RESTORE_SETUP_IN_PROGRESS":
+    "A voucher is being redeemed into the keys in this browser: its money may still be on its way " +
+    "to them, or a channel may still be opening with it. Nothing was replaced. " +
+    "Open Redeem a voucher to follow the setup: let it finish, or choose Start again with a code. While the app is open, your node keeps checking it, and lets an open with no channel go about ten minutes after it was asked.",
+  "restore.RESTORE_SETUP_STOPPED_TRANSFER":
+    "You stopped a voucher setup, and its money may still be on its way to the keys in this " +
+    "browser. Nothing was replaced. " +
+    "Keep the app open and try again in about ten minutes: your node keeps checking the transfer. If the money does not arrive, contact the reseller who sold the voucher.",
+  "restore.RESTORE_SETUP_STOPPED_OPEN":
+    "You stopped a voucher setup after your node asked for its channel, and that channel may " +
+    "still appear. Nothing was replaced. " +
+    "Keep the app open and try again in about ten minutes: your node keeps checking for the channel.",
   "restore.done": "Keys restored. The page reloads to start your node with them.",
   "restore.channelNote":
     "Money that was in a channel when this browser's data was lost cannot be recovered from the " +
@@ -82,6 +95,12 @@ export const en = {
   "sweep.SWEEP_NOTHING_TO_SEND": "There is nothing on chain to send.",
   "sweep.SWEEP_TOO_SMALL":
     "The amount on chain is too small to send: a CKB cell needs at least 61 CKB.",
+  "sweep.SWEEP_SETUP_OPENING":
+    "Your node has asked for a channel with this money, and the money is in use until the node " +
+    "lists that channel. Nothing was sent. While the app is open, your node keeps checking. If no " +
+    "channel is listed about ten minutes after it asked, sending is allowed again, though we can't " +
+    "confirm yet that the open did not go through. Open Redeem a voucher to follow the setup, " +
+    "then try again.",
   "sweep.SWEEP_CHANNEL_OPENING":
     "A channel is being opened with this money. Wait until it is ready.",
   "clear.title": "Remove this node from this browser",
@@ -89,6 +108,18 @@ export const en = {
   "clear.CLEAR_CHANNEL_OPEN":
     "You have an open channel. Withdraw first: once this browser's data is gone, the balance in " +
     "your channel cannot be recovered, not even from a backup.",
+  "clear.CLEAR_SETUP_IN_PROGRESS":
+    "A voucher is being redeemed into this node: its money may still be on its way to these keys, " +
+    "or a channel may still be opening with it. Nothing was removed. " +
+    "Open Redeem a voucher to follow the setup: let it finish, or choose Start again with a code. While the app is open, your node keeps checking it, and lets an open with no channel go about ten minutes after it was asked.",
+  "clear.CLEAR_SETUP_STOPPED_TRANSFER":
+    "You stopped a voucher setup, and its money may still be on its way to this node's keys. " +
+    "Nothing was removed. " +
+    "Keep the app open and try again in about ten minutes: your node keeps checking the transfer. If the money does not arrive, contact the reseller who sold the voucher.",
+  "clear.CLEAR_SETUP_STOPPED_OPEN":
+    "You stopped a voucher setup after this node asked for its channel, and that channel may " +
+    "still appear. Nothing was removed. " +
+    "Keep the app open and try again in about ten minutes: your node keeps checking for the channel.",
   "clear.CLEAR_NO_BACKUP":
     "You have not saved a backup of your keys. Without one, any money these keys hold on chain " +
     "is lost when you remove them.",
@@ -100,9 +131,7 @@ export const en = {
     "Gift link received. The reseller checks it only when you redeem it: it may have expired, or " +
     "it may already have been redeemed.",
   "gift.receive.redeem": "Go to redeem",
-  "gift.receive.note":
-    "Redeeming is coming soon. The gift stays on this page until you reload it; the link still " +
-    "holds it.",
+  "gift.receive.note": "The gift stays on this page until you reload it; the link still holds it.",
   "gift.invalid.VOUCHER_FORMAT_INVALID":
     "This gift link is broken. Ask the person who sent it to send it again.",
   "gift.invalid.VOUCHER_CHECKSUM_INVALID":
@@ -132,6 +161,123 @@ export const en = {
     "This app is not connected to a reseller yet, so it cannot make gift links. Nothing was sent.",
   "gift.give.unavailable":
     "We could not get an answer from the reseller. Your voucher still works; try again shortly.",
+  "redeem.title": "Redeem a voucher",
+  "redeem.lead":
+    "Enter the code from your voucher or gift. The first time, setting up takes about two minutes.",
+  "redeem.codeLabel": "Voucher code",
+  "redeem.submit": "Redeem",
+  "redeem.loading": "Checking for a setup in progress…",
+  "redeem.stepsLabel": "Setup steps",
+  "redeem.step.code.title": "Code checked",
+  "redeem.step.code.detail": "The reseller checks your code and sends its value to your node.",
+  "redeem.step.code.estimate": "A few seconds",
+  "redeem.step.transfer.title": "Money on its way",
+  "redeem.step.transfer.detail":
+    "The money travels to your node on the CKB network and waits for one confirmation.",
+  "redeem.step.transfer.estimate": "About a minute",
+  "redeem.step.channel.title": "Channel opening",
+  "redeem.step.channel.detail":
+    "Your node opens a one-way channel to the reseller with this money. Only your node can pay " +
+    "from it.",
+  "redeem.step.channel.estimate": "About a minute and a half",
+  "redeem.step.ready.title": "Ready",
+  "redeem.step.ready.detail": "Your balance is in your channel, ready to pay for each use.",
+  "redeem.step.ready.estimate": "As soon as the channel is open",
+  "redeem.stepStatus.done": "Done",
+  "redeem.stepStatus.current": "In progress",
+  "redeem.stepStatus.waiting": "Next",
+  "redeem.stepStatus.stopped": "Stopped",
+  "redeem.working.code": "Checking your code with the reseller…",
+  "redeem.working.transfer": "Waiting for the money to reach your node…",
+  "redeem.working.channel": "Opening your channel…",
+  "redeem.waitingForNode": "Waiting for your payment node to be ready…",
+  "redeem.onItsWay": "{amount} on its way. It is not in your channel yet.",
+  "redeem.transfer-unknown":
+    "We can't confirm yet that the money reached your node. We keep checking; there is no need " +
+    "to enter the code again.",
+  "redeem.channel-unknown":
+    "We can't confirm yet that your channel is open. We keep checking; your node will not open a " +
+    "second channel.",
+  "redeem.paused": "Paused while this tab is in the background. Come back to this tab to go on.",
+  "redeem.ready": "Your voucher is redeemed. {amount} is in your channel.",
+  "redeem.readyNoAmount": "Your voucher is redeemed. Your balance is in your channel.",
+  "redeem.rateSimulated": "The CKB price used for this voucher is simulated on testnet.",
+  "redeem.chatLink": "Keep using free tries in chat while this runs",
+  "redeem.retry": "Try again",
+  "redeem.goOnWithStopped": "Go on with the stopped setup",
+  "redeem.discard": "Start again with a code",
+  "redeem.discardNote":
+    "Starting again stops this setup. Money already on its way stays with your node's keys; if it " +
+    "does not arrive, contact the reseller who sold the voucher.",
+  "redeem.VOUCHER_FORMAT_INVALID": "This is not a voucher code. Check what you typed.",
+  "redeem.VOUCHER_CHECKSUM_INVALID": "A character in this code is wrong. Check what you typed.",
+  "redeem.VOUCHER_UNKNOWN":
+    "This code was not issued by this reseller. Check the code, or ask the reseller who sold it.",
+  "redeem.VOUCHER_USED":
+    "This voucher was already redeemed. If you did not redeem it, ask the reseller who sold it.",
+  "redeem.VOUCHER_EXPIRED": "This gift has expired. Ask the person who sent it for a new one.",
+  "redeem.ADDRESS_INVALID":
+    "The reseller could not read your node's address. Nothing was sent and your code still " +
+    "works; try again, and ask the reseller if it happens again.",
+  "redeem.ADDRESS_NETWORK_MISMATCH":
+    "This reseller works on another network than this app. Nothing was sent; ask the reseller.",
+  "redeem.RATE_UNAVAILABLE":
+    "The reseller has no CKB price right now. Nothing was sent and your code still works; try " +
+    "again in a few minutes.",
+  "redeem.TRANSFER_UNAVAILABLE":
+    "The reseller could not send the money right now. Nothing was sent and your code still " +
+    "works; try again in a few minutes.",
+  "redeem.RESELLER_UNAVAILABLE":
+    "We could not get an answer from the reseller. Try again with the same code: if it was " +
+    "already accepted, you get the same transfer, never a second one.",
+  "redeem.RESELLER_NOT_CONFIGURED":
+    "This app is not connected to a reseller yet, so it cannot redeem vouchers. Nothing was sent.",
+  "redeem.RESELLER_PUBKEY_INVALID":
+    "This app's reseller settings are wrong, so it cannot redeem vouchers. Nothing was sent; " +
+    "tell the reseller.",
+  "redeem.RESELLER_ADDRESS_NOT_WSS":
+    "This app's reseller node is not on a secure address the browser can reach, so it cannot " +
+    "redeem vouchers. Nothing was sent; tell the reseller.",
+  "redeem.SETUP_IN_PROGRESS":
+    "A setup is already under way on this device. Go on with it, or start again with a code.",
+  "redeem.SETUP_STOPPED_OPEN_PENDING":
+    "A setup you stopped asked for a channel that may still appear, so a new voucher waits until " +
+    "your node has checked it. Go on with that setup, or keep the app open and try again in " +
+    "about ten minutes.",
+  "redeem.SETUP_STOPPED_TRANSFER_PENDING":
+    "This voucher is redeemed, and its money is on its way to your node's keys. A setup you " +
+    "stopped may still have money on its way there too, so your node does not open a channel for " +
+    "this voucher yet. Keep the app open and enter this code again later: you get the same money, " +
+    "never twice, and the setup goes on. If this message shows again, your node is still checking " +
+    "the stopped setup. You can also go on with the stopped setup now. If money does not arrive, " +
+    "contact the reseller.",
+  "redeem.SETUP_NODE_UNSUPPORTED":
+    "This browser can't run the payment node, so a voucher can't go into a channel here. Nothing " +
+    "was sent. Open this page in Chrome or Edge on Android or a computer.",
+  "redeem.SETUP_NODE_STOPPED":
+    "The payment node is stopped. Reload the page to start it; your progress is kept.",
+  "redeem.SETUP_INTERRUPTED": "Setup stopped before it finished. Your progress is kept; try again.",
+  "redeem.TRANSFER_REJECTED":
+    "The CKB network refused the reseller's transfer, so the money did not reach your node. Your " +
+    "code stays used: contact the reseller who sold it.",
+  "redeem.SETUP_FUNDS_NOT_ARRIVED":
+    "The money has not reached your node yet, so no channel was opened. Try again in a minute.",
+  "redeem.RESELLER_NODE_UNREACHABLE":
+    "The reseller's node did not answer, so your channel is not open yet. The money stays with " +
+    "your node; try again shortly.",
+  "redeem.CHANNEL_OPEN_FAILED":
+    "The channel could not be opened. The money goes back to your node; try again shortly.",
+  "redeem.CHANNEL_OPEN_UNCONFIRMED":
+    "We can't confirm yet whether your channel opened: your node asked for it about ten minutes " +
+    "ago and has not seen it listed. Try again: if the channel appears, your node takes it over " +
+    "instead of opening another, and if it still does not, a new channel is asked for. If this " +
+    "keeps happening, contact the reseller.",
+  "redeem.OPEN_NOT_ONE_WAY":
+    "The channel that opened is not a one-way channel from your node, so it is not used. The " +
+    "money stays with your node's keys; contact the reseller.",
+  "redeem.OPEN_BELOW_MINIMUM":
+    "This voucher is too small to open a channel. The money stays with your node's keys; " +
+    "contact the reseller who sold it.",
   "help.title": "Help",
   "help.empty": "Answers about vouchers, channels and receipts will live here.",
   "node.status.label": "Payment node",

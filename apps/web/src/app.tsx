@@ -8,7 +8,9 @@ import type { RouteId } from "#src/routes.ts";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
 import { GiftScreen } from "#src/screens/gift-screen.tsx";
 import { HelpScreen } from "#src/screens/help-screen.tsx";
+import { getPageRedeemSetup } from "#src/redeem/use-redeem-setup.ts";
 import { ImagesScreen } from "#src/screens/images-screen.tsx";
+import { RedeemScreen } from "#src/screens/redeem-screen.tsx";
 import { WalletScreen } from "#src/screens/wallet-screen.tsx";
 import { useRoute } from "#src/use-route.ts";
 
@@ -18,6 +20,7 @@ const SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
   wallet: WalletScreen,
   help: HelpScreen,
   gift: GiftScreen,
+  redeem: RedeemScreen,
 };
 
 function PageBackupPrompt(): JSX.Element | null {
@@ -32,6 +35,8 @@ export function App(): JSX.Element {
   // The runtime is a page singleton: unmounting never stops the node, a second start is a no-op.
   useEffect(() => {
     void getNodeRuntime().start();
+    // Saved redemption progress goes on wherever the app reopens, not only on the redeem screen.
+    void getPageRedeemSetup().resume();
   }, []);
 
   return (

@@ -114,7 +114,7 @@ function ReceiveGift({ fragment }: { readonly fragment: GiftFragment }): JSX.Ele
       <p className={styles.lead}>{t("gift.receive.lead")}</p>
       <div className={classNames(styles.result, styles.made)} data-state="ready" role="status">
         <p className={styles.resultText}>{t("gift.receive.ready")}</p>
-        <a className={styles.button} href={routeHref("wallet")}>
+        <a className={styles.button} href={routeHref("redeem")}>
           {t("gift.receive.redeem")}
         </a>
       </div>

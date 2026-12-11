@@ -1,6 +1,7 @@
-// The node keys in IndexedDB. No unit test: jsdom has no IndexedDB; a recorded run covers it.
+// The node keys in IndexedDB.
 import type { NodeStore, StoredNode } from "@payasyouask/fiber";
 import { readStoredNode, toStoredRecord } from "#src/node/stored-node.ts";
+import { readSetupRecord, toSetupRecord, type SetupRecord } from "#src/redeem/setup-record.ts";
 import { readBackupMark, toBackupMarkRecord, type BackupMark } from "#src/wallet/backup-mark.ts";
 
 export const NODE_KEYS_DATABASE_NAME = "payasyouask-node-keys";
@@ -8,13 +9,21 @@ const DATABASE_VERSION = 1;
 const STORE_NAME = "node";
 const RECORD_KEY = "current";
 const BACKUP_MARK_KEY = "backup-mark";
+// In the keys' own store, so removing the node deletes its redemption progress with it.
+const SETUP_KEY = "redeem-setup";
 
 export type PageNodeStore = NodeStore & {
   readonly loadBackupMark: () => Promise<BackupMark | undefined>;
   readonly saveBackupMark: (mark: BackupMark) => Promise<void>;
-  /** The keys and their mark in one transaction: restored keys are never left unmarked. */
+  /**
+   * The keys and their mark in one transaction: restored keys are never left unmarked. The old
+   * keys' redemption progress goes with them, so the new keys never wait for its money.
+   */
   readonly replaceNode: (node: StoredNode, mark: BackupMark) => Promise<void>;
   readonly subscribeBackupMark: (listener: () => void) => () => void;
+  readonly loadSetup: () => Promise<SetupRecord | undefined>;
+  readonly saveSetup: (record: SetupRecord) => Promise<void>;
+  readonly clearSetup: () => Promise<void>;
 };
 
 export type NodeStoreErrorCode = "STORED_NODE_UNREADABLE" | "NODE_STORE_UNAVAILABLE";
@@ -84,11 +93,15 @@ async function withDatabase<T>(
 export function createIndexedDbNodeStore(factory: () => IDBFactory): PageNodeStore {
   const markListeners = new Set<() => void>();
 
-  function write(records: readonly (readonly [string, unknown])[]): Promise<void> {
+  function write(
+    records: readonly (readonly [string, unknown])[],
+    deletes: readonly string[] = [],
+  ): Promise<void> {
     return withDatabase(factory, async (database) => {
       const transaction = database.transaction(STORE_NAME, "readwrite", { durability: "strict" });
       const store = transaction.objectStore(STORE_NAME);
       for (const [key, value] of records) store.put(value, key);
+      for (const key of deletes) store.delete(key);
       await committed(transaction);
     });
   }
@@ -122,10 +135,13 @@ export function createIndexedDbNodeStore(factory: () => IDBFactory): PageNodeSto
       notifyMark();
     },
     async replaceNode(node, mark) {
-      await write([
-        [RECORD_KEY, toStoredRecord(node)],
-        [BACKUP_MARK_KEY, toBackupMarkRecord(mark)],
-      ]);
+      await write(
+        [
+          [RECORD_KEY, toStoredRecord(node)],
+          [BACKUP_MARK_KEY, toBackupMarkRecord(mark)],
+        ],
+        [SETUP_KEY],
+      );
       notifyMark();
     },
     subscribeBackupMark(listener) {
@@ -134,5 +150,13 @@ export function createIndexedDbNodeStore(factory: () => IDBFactory): PageNodeSto
         markListeners.delete(listener);
       };
     },
+    loadSetup: () =>
+      withDatabase(factory, async (database) => {
+        const transaction = database.transaction(STORE_NAME, "readonly");
+        const store = transaction.objectStore(STORE_NAME);
+        return readSetupRecord(await settled(store.get(SETUP_KEY)));
+      }),
+    saveSetup: (record) => write([[SETUP_KEY, toSetupRecord(record)]]),
+    clearSetup: () => write([], [SETUP_KEY]),
   };
 }

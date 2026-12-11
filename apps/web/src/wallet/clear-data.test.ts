@@ -1,6 +1,7 @@
 import type { Channel, ChannelStateName } from "@payasyouask/fiber";
 import { describe, expect, it } from "vitest";
 import { NODE_KEYS_DATABASE_NAME } from "#src/node/indexed-db-node-store.ts";
+import type { SetupRecord } from "#src/redeem/setup-record.ts";
 import {
   checkClearData,
   clearNodeData,
@@ -155,7 +156,7 @@ describe("clearNodeData", () => {
 });
 
 describe("removeNode", () => {
-  function steps(channels: readonly Channel[]) {
+  function steps(channels: readonly Channel[], setup?: SetupRecord) {
     const order: string[] = [];
     const { factory, deletedNames } = fakeFactory([PREFIX, NODE_KEYS_DATABASE_NAME]);
     return {
@@ -165,6 +166,10 @@ describe("removeNode", () => {
         listChannels: () => {
           order.push("list");
           return Promise.resolve(channels);
+        },
+        loadSetup: () => {
+          order.push("setup");
+          return Promise.resolve(setup);
         },
         stopNode: () => {
           order.push("stop");
@@ -189,7 +194,7 @@ describe("removeNode", () => {
   it("refuses on a channel open in the fresh listing, before stopping anything", async () => {
     const { input, order, deletedNames } = steps([channelIn("ChannelReady")]);
     expect(await removeNode(input)).toEqual({ refuse: "CLEAR_CHANNEL_OPEN" });
-    expect(order).toEqual(["list"]);
+    expect(order).toEqual(["setup", "list"]);
     expect(deletedNames).toEqual([]);
   });
 
@@ -197,6 +202,7 @@ describe("removeNode", () => {
     const { input, order } = steps([channelIn("Closed", ["COOPERATIVE"])]);
     expect(await removeNode(input)).toEqual({ ok: true });
     expect(order).toEqual([
+      "setup",
       "list",
       "stop",
       "lock",
@@ -204,6 +210,59 @@ describe("removeNode", () => {
       `delete ${NODE_KEYS_DATABASE_NAME}`,
       "release",
     ]);
+  });
+
+  const SETUP: SetupRecord = {
+    step: "channel",
+    txHash: `0x${"ab".repeat(32)}`,
+    amountShannons: 15_000_000_000n,
+    reserveShannons: 10_000_000_000n,
+    valueUsdCents: 100n,
+    isRateSimulated: true,
+    resellerPubkey: `02${"aa".repeat(32)}`,
+    resellerAddress: "/dns4/reseller.example/tcp/443/wss/p2p/QmPeer",
+    startedAtMs: 1,
+  };
+
+  it.each<[string, SetupRecord]>([
+    ["money on its way", { ...SETUP, step: "transfer" }],
+    ["a channel asked for but not listed yet", { ...SETUP, openAskedAtMs: 2 }],
+  ])("refuses CLEAR_SETUP_IN_PROGRESS with %s, before stopping anything", async (_case, setup) => {
+    const { input, order, deletedNames } = steps([], setup);
+    expect(await removeNode(input)).toEqual({ refuse: "CLEAR_SETUP_IN_PROGRESS" });
+    expect(order).toEqual(["setup"]);
+    expect(deletedNames).toEqual([]);
+  });
+
+  it.each<[string, SetupRecord, string]>([
+    [
+      "a transfer not settled yet",
+      { ...SETUP, step: "transfer", isDiscarded: true },
+      "CLEAR_SETUP_STOPPED_TRANSFER",
+    ],
+    [
+      "an open not settled yet",
+      { ...SETUP, openAskedAtMs: 2, isDiscarded: true },
+      "CLEAR_SETUP_STOPPED_OPEN",
+    ],
+  ])(
+    "refuses a stopped setup with %s as %s, before stopping anything",
+    async (_case, setup, code) => {
+      const { input, order, deletedNames } = steps([], setup);
+      expect(await removeNode(input)).toEqual({ refuse: code });
+      expect(order).toEqual(["setup"]);
+      expect(deletedNames).toEqual([]);
+    },
+  );
+
+  it("removes a node once its stopped open was settled with no channel", async () => {
+    const { input } = steps([], { ...SETUP, isDiscarded: true });
+    expect(await removeNode(input)).toEqual({ ok: true });
+  });
+
+  it("removes a node whose setup is ready", async () => {
+    const { input } = steps([], { ...SETUP, step: "ready", channelId: `0x${"cd".repeat(32)}` });
+    expect(await removeNode(input)).toEqual({ ok: true });
   });
 
   it("refuses NODE_IN_OTHER_TAB and deletes nothing when another tab holds the lock", async () => {

@@ -1,6 +1,7 @@
 import { ccc } from "@ckb-ccc/core";
 import type { Channel, ChannelStateName } from "@payasyouask/fiber";
 import { describe, expect, it } from "vitest";
+import type { SetupRecord } from "#src/redeem/setup-record.ts";
 import { onChainTxState, sweepOnChain, type SweepPort } from "#src/wallet/sweep.ts";
 
 const TX_HASH = `0x${"5e".repeat(32)}`;
@@ -10,6 +11,19 @@ const TO = {
   args: "0xf949a9cc83edefcd580eb3f0f3bae187c4d008db",
 } as const;
 const INTERVALS = { pollIntervalMs: 1, timeoutMs: 30 };
+const noSetup = (): Promise<SetupRecord | undefined> => Promise.resolve(undefined);
+const SETUP: SetupRecord = {
+  step: "channel",
+  txHash: `0x${"ab".repeat(32)}`,
+  amountShannons: 15_000_000_000n,
+  reserveShannons: 10_000_000_000n,
+  valueUsdCents: 100n,
+  isRateSimulated: true,
+  resellerPubkey: `02${"aa".repeat(32)}`,
+  resellerAddress: "/dns4/reseller.example/tcp/443/wss/p2p/QmPeer",
+  priorChannelIds: [],
+  startedAtMs: 1,
+};
 
 function fakePort(overrides: Partial<SweepPort> = {}) {
   const calls: string[] = [];
@@ -67,14 +81,26 @@ describe("onChainTxState", () => {
 describe("sweepOnChain", () => {
   it("sends once and reports the committed transaction", async () => {
     const { port, calls } = fakePort();
-    const result = await sweepOnChain({ port, to: TO, channels: [], intervals: INTERVALS });
+    const result = await sweepOnChain({
+      port,
+      to: TO,
+      channels: [],
+      intervals: INTERVALS,
+      loadSetup: noSetup,
+    });
     expect(result).toMatchObject({ outcome: "reached", txHash: TX_HASH });
     expect(calls).toEqual(["sign", "broadcast"]);
   });
 
   it("refuses SWEEP_NOTHING_TO_SEND when the keys hold nothing", async () => {
     const { port, calls } = fakePort({ onChainShannons: () => Promise.resolve(0n) });
-    const result = await sweepOnChain({ port, to: TO, channels: [], intervals: INTERVALS });
+    const result = await sweepOnChain({
+      port,
+      to: TO,
+      channels: [],
+      intervals: INTERVALS,
+      loadSetup: noSetup,
+    });
     expect(result).toEqual({ refuse: "SWEEP_NOTHING_TO_SEND" });
     expect(calls).toEqual([]);
   });
@@ -83,9 +109,61 @@ describe("sweepOnChain", () => {
     const { port, calls } = fakePort({
       signSweep: () => Promise.reject(new ccc.ErrorTransactionInsufficientCapacity(100n)),
     });
-    const result = await sweepOnChain({ port, to: TO, channels: [], intervals: INTERVALS });
+    const result = await sweepOnChain({
+      port,
+      to: TO,
+      channels: [],
+      intervals: INTERVALS,
+      loadSetup: noSetup,
+    });
     expect(result).toEqual({ refuse: "SWEEP_TOO_SMALL" });
     expect(calls).toEqual([]);
+  });
+
+  it.each<[string, SetupRecord]>([
+    ["a voucher setup", { ...SETUP, openAskedAtMs: 2 }],
+    ["a stopped voucher setup", { ...SETUP, openAskedAtMs: 2, isDiscarded: true }],
+  ])(
+    "refuses SWEEP_SETUP_OPENING while %s has asked for a channel no listing shows yet",
+    async (_case, setup) => {
+      let balanceReads = 0;
+      const { port, calls } = fakePort({
+        onChainShannons: () => {
+          balanceReads += 1;
+          return Promise.resolve(1n);
+        },
+      });
+      const result = await sweepOnChain({
+        port,
+        to: TO,
+        channels: [],
+        loadSetup: () => Promise.resolve(setup),
+        intervals: INTERVALS,
+      });
+      expect(result).toEqual({ refuse: "SWEEP_SETUP_OPENING" });
+      expect(calls).toEqual([]);
+      expect(balanceReads).toBe(0);
+    },
+  );
+
+  it.each<[string, SetupRecord]>([
+    ["before the open is asked", SETUP],
+    [
+      "once the channel is listed",
+      { ...SETUP, openAskedAtMs: 2, channelId: `0x${"cd".repeat(32)}` },
+    ],
+    ["once the setup is ready", { ...SETUP, step: "ready", channelId: `0x${"cd".repeat(32)}` }],
+  ])("sends %s", async (_case, setup) => {
+    const { port, calls } = fakePort();
+    const result = await sweepOnChain({
+      port,
+      to: TO,
+      channels: [],
+      loadSetup: () => Promise.resolve(setup),
+      intervals: INTERVALS,
+    });
+    expect(result).toMatchObject({ outcome: "reached", txHash: TX_HASH });
+    expect(calls).toEqual(["sign", "broadcast"]);
   });
 
   it.each([
@@ -103,7 +181,13 @@ describe("sweepOnChain", () => {
       },
     });
     const channels = [channelIn("Closed"), channelIn(state)];
-    const result = await sweepOnChain({ port, to: TO, channels, intervals: INTERVALS });
+    const result = await sweepOnChain({
+      port,
+      to: TO,
+      channels,
+      intervals: INTERVALS,
+      loadSetup: noSetup,
+    });
     expect(result).toEqual({ refuse: "SWEEP_CHANNEL_OPENING" });
     expect(calls).toEqual([]);
     expect(balanceReads).toBe(0);
@@ -111,7 +195,13 @@ describe("sweepOnChain", () => {
 
   it("refuses SWEEP_CHANNEL_OPENING when the channels are unknown", async () => {
     const { port, calls } = fakePort();
-    const result = await sweepOnChain({ port, to: TO, channels: undefined, intervals: INTERVALS });
+    const result = await sweepOnChain({
+      port,
+      to: TO,
+      channels: undefined,
+      intervals: INTERVALS,
+      loadSetup: noSetup,
+    });
     expect(result).toEqual({ refuse: "SWEEP_CHANNEL_OPENING" });
     expect(calls).toEqual([]);
   });
@@ -125,7 +215,13 @@ describe("sweepOnChain", () => {
       },
       readStatus: () => Promise.resolve(++reads > 2 ? "committed" : undefined),
     });
-    const result = await sweepOnChain({ port, to: TO, channels: [], intervals: INTERVALS });
+    const result = await sweepOnChain({
+      port,
+      to: TO,
+      channels: [],
+      intervals: INTERVALS,
+      loadSetup: noSetup,
+    });
     expect(result).toMatchObject({ outcome: "reached", txHash: TX_HASH });
     expect(calls).toEqual(["sign", "broadcast"]);
   });
@@ -135,13 +231,25 @@ describe("sweepOnChain", () => {
       broadcast: () => Promise.reject(new TypeError("Failed to fetch")),
       readStatus: () => Promise.reject(new TypeError("Failed to fetch")),
     });
-    const result = await sweepOnChain({ port, to: TO, channels: [], intervals: INTERVALS });
+    const result = await sweepOnChain({
+      port,
+      to: TO,
+      channels: [],
+      intervals: INTERVALS,
+      loadSetup: noSetup,
+    });
     expect(result).toEqual({ outcome: "timeout", lastObserved: undefined, txHash: TX_HASH });
   });
 
   it("reports a rejected transaction as failed", async () => {
     const { port } = fakePort({ readStatus: () => Promise.resolve("rejected") });
-    const result = await sweepOnChain({ port, to: TO, channels: [], intervals: INTERVALS });
+    const result = await sweepOnChain({
+      port,
+      to: TO,
+      channels: [],
+      intervals: INTERVALS,
+      loadSetup: noSetup,
+    });
     expect(result).toMatchObject({ outcome: "failed", txHash: TX_HASH });
   });
 });

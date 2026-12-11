@@ -1,4 +1,8 @@
-import { parseVoucherCode } from "@payasyouask/core";
+import {
+  parseVoucherCode,
+  VOUCHER_REDEEM_REFUSAL_CODES,
+  type VoucherRedeemRefusalCode,
+} from "@payasyouask/core";
 
 export const GIFT_REPLY_REFUSAL_CODES = [
   "VOUCHER_FORMAT_INVALID",
@@ -63,5 +67,91 @@ export async function createGift(
     return made === undefined ? UNAVAILABLE : { ok: made };
   }
   if (isRecord(body) && isRefusalCode(body.error)) return { refuse: body.error };
+  return UNAVAILABLE;
+}
+
+export const REDEEM_UNAVAILABLE_CODES = ["RATE_UNAVAILABLE", "TRANSFER_UNAVAILABLE"] as const;
+export type RedeemUnavailableCode = (typeof REDEEM_UNAVAILABLE_CODES)[number];
+
+export type RedeemedTransfer = {
+  readonly txHash: string;
+  readonly amountShannons: bigint;
+  readonly reserveShannons: bigint;
+  readonly valueUsdCents: bigint;
+  readonly isRateSimulated: boolean;
+};
+
+export type RedeemVoucherResult =
+  | { readonly confirmed: RedeemedTransfer }
+  /** "We can't confirm yet"; asking again with the same code and address gives the same transfer. */
+  | { readonly unconfirmed: RedeemedTransfer; readonly isRejected: boolean }
+  | { readonly refuse: VoucherRedeemRefusalCode }
+  /** The kit's codes: nothing was sent. RESELLER_UNAVAILABLE: no readable answer, so unknown. */
+  | { readonly unavailable: RedeemUnavailableCode | "RESELLER_UNAVAILABLE" };
+
+const TX_HASH_PATTERN = /^0x[0-9a-f]{64}$/;
+const UNSIGNED_INTEGER_PATTERN = /^\d{1,30}$/;
+
+function isRedeemRefusalCode(value: unknown): value is VoucherRedeemRefusalCode {
+  return (VOUCHER_REDEEM_REFUSAL_CODES as readonly unknown[]).includes(value);
+}
+
+function isRedeemUnavailableCode(value: unknown): value is RedeemUnavailableCode {
+  return (REDEEM_UNAVAILABLE_CODES as readonly unknown[]).includes(value);
+}
+
+function readUnsignedInteger(value: unknown): bigint | undefined {
+  return typeof value === "string" && UNSIGNED_INTEGER_PATTERN.test(value)
+    ? BigInt(value)
+    : undefined;
+}
+
+function readTransfer(body: Record<string, unknown>): RedeemedTransfer | undefined {
+  const { txHash, rateSimulated } = body;
+  const amountShannons = readUnsignedInteger(body.amountShannons);
+  const reserveShannons = readUnsignedInteger(body.reserveShannons);
+  const valueUsdCents = readUnsignedInteger(body.valueUsdCents);
+  if (typeof txHash !== "string" || !TX_HASH_PATTERN.test(txHash)) return undefined;
+  if (amountShannons === undefined || reserveShannons === undefined) return undefined;
+  if (valueUsdCents === undefined || typeof rateSimulated !== "boolean") return undefined;
+  return { txHash, amountShannons, reserveShannons, valueUsdCents, isRateSimulated: rateSimulated };
+}
+
+// The code goes in the body only, never in the URL, so no proxy or access log keeps it.
+export async function redeemVoucher(
+  fetchFn: FetchFn,
+  resellerUrl: string,
+  input: { readonly code: string; readonly address: string },
+): Promise<RedeemVoucherResult> {
+  let response: Response;
+  let body: unknown;
+  try {
+    response = await fetchFn(`${resellerUrl.replace(/\/+$/, "")}/v1/redeem`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: input.code, address: input.address }),
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+    body = await response.json();
+  } catch {
+    // Converted to an outcome: no answer, or an answer that is not JSON.
+    return UNAVAILABLE;
+  }
+  if (!isRecord(body)) return UNAVAILABLE;
+  if (response.status === 200 && body.status === "confirmed") {
+    const transfer = readTransfer(body);
+    return transfer === undefined ? UNAVAILABLE : { confirmed: transfer };
+  }
+  if (response.status === 202 && body.status === "unconfirmed") {
+    const transfer = readTransfer(body);
+    if (transfer === undefined) return UNAVAILABLE;
+    return { unconfirmed: transfer, isRejected: body.error === "TRANSFER_NOT_CONFIRMED" };
+  }
+  if (response.status === 503 && isRedeemUnavailableCode(body.error)) {
+    return { unavailable: body.error };
+  }
+  if (isRedeemRefusalCode(body.error)) return { refuse: body.error };
   return UNAVAILABLE;
 }
