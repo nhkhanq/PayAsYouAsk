@@ -243,7 +243,7 @@ describe("loadServiceConfig", () => {
   });
 
   it("defaults to five free tries and placeholder caps", () => {
-    const { usageLimits, usageFile, operatorToken } = loadServiceConfig(fullEnv);
+    const { usageLimits, usageFile, usedTokensFile, operatorToken } = loadServiceConfig(fullEnv);
     expect(usageLimits).toMatchObject({
       freeTriesPerDevicePerDay: 5,
       freeTryDailyCap: 200,
@@ -252,15 +252,17 @@ describe("loadServiceConfig", () => {
       freeTryModel: "test-model",
     });
     expect(usageFile).toBe("data/usage.json");
+    expect(usedTokensFile).toBe("data/used-tokens.json");
     expect(operatorToken).toBeUndefined();
   });
 
-  it("reads caps, per-model caps and the usage file from the environment", () => {
+  it("reads caps, per-model caps, the usage and used tokens files from the environment", () => {
     const config = loadServiceConfig({
       ...fullEnv,
       GLOBAL_DAILY_CAP: "0",
       MODEL_DAILY_CAPS: "a:1,b/c:2",
       USAGE_FILE: "/var/usage.json",
+      USED_TOKENS_FILE: "/var/used-tokens.json",
     });
     expect(config.usageLimits.globalDailyCap).toBe(0);
     expect([...config.usageLimits.modelDailyCaps]).toEqual([
@@ -268,6 +270,7 @@ describe("loadServiceConfig", () => {
       ["b/c", 2],
     ]);
     expect(config.usageFile).toBe("/var/usage.json");
+    expect(config.usedTokensFile).toBe("/var/used-tokens.json");
   });
 
   it("names the variable of an invalid cap", () => {

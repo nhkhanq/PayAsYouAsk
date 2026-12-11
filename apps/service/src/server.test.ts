@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { L402Grant } from "@payasyouask/core";
 import { FiberRpcError, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ChannelRoutesResult } from "#src/channel-routes.ts";
@@ -74,8 +75,10 @@ function fakeInvoiceNode() {
   const preimages = new Map<string, Uint8Array>();
   const statuses = new Map<string, CkbInvoiceStatus>();
   const statusErrors: Error[] = [];
+  const created: bigint[] = [];
   const node: InvoiceNode = {
     createInvoice({ preimage, priceShannons }) {
+      created.push(priceShannons);
       const paymentHashHex = `0x${createHash("sha256").update(preimage).digest("hex")}`;
       preimages.set(paymentHashHex, preimage);
       statuses.set(paymentHashHex, "Open");
@@ -94,7 +97,7 @@ function fakeInvoiceNode() {
         : Promise.resolve(status);
     },
   };
-  return { node, preimages, statuses, statusErrors };
+  return { node, preimages, statuses, statusErrors, created };
 }
 
 function testGate(
@@ -314,8 +317,8 @@ async function startChat(serveUse: ServeUse = echoUse) {
   });
   const post = (headers: Record<string, string> = {}, body = CHAT_BODY): Promise<Response> =>
     fetch(`${service}/v1/chat`, { method: "POST", headers, body });
-  const challenge = async (headers: Record<string, string> = {}) => {
-    const response = await post(headers);
+  const challenge = async (headers: Record<string, string> = {}, body = CHAT_BODY) => {
+    const response = await post(headers, body);
     const header = response.headers.get("www-authenticate") ?? "";
     const match = /^L402 token="([0-9a-f]+)", invoice="([^"]+)"$/.exec(header);
     if (match?.[1] === undefined || match[2] === undefined) throw new Error("no L402 challenge");
@@ -672,6 +675,42 @@ describe("POST /v1/chat", () => {
       expect(log).not.toContain(secret);
     }
   });
+
+  it("ignores a price, amount or output cap the client sends in the body or a header", async () => {
+    const grants: L402Grant[] = [];
+    const chat = await startChat((grant, request, sink, signal) => {
+      grants.push(grant);
+      return echoUse(grant, request, sink, signal);
+    });
+    const clientPriced = JSON.stringify({
+      model: "test-model",
+      prompt: "a private prompt",
+      priceShannons: "1",
+      amountShannons: "1",
+      totalShannons: "1",
+      outputCapTokens: 999_999,
+    });
+    const headers = { "x-price-shannons": "1", "x-amount-shannons": "1" };
+    const { response, token, invoice } = await chat.challenge(headers, clientPriced);
+    expect(response.status).toBe(402);
+    expect(await response.json()).toEqual({
+      error: "PAYMENT_REQUIRED",
+      priceShannons: "100000000",
+      feeShannons: "10000000",
+      totalShannons: "110000000",
+      validUntilMs: expect.any(Number) as number,
+    });
+    expect(chat.created).toEqual([100_000_000n]);
+    const authorization = `L402 ${token}:${chat.pay(invoice)}`;
+    const served = await chat.post({ ...headers, authorization }, clientPriced);
+    expect(served.status).toBe(200);
+    await readAnswer(served);
+    const capTokens = PLACEHOLDER_QUOTE_TABLE.get("test-model")?.outputCapTokens;
+    expect(capTokens).toBe(1024);
+    expect(grants).toEqual([
+      expect.objectContaining({ priceShannons: 100_000_000n, outputCapTokens: capTokens }),
+    ]);
+  });
 });
 
 // Fake hold node as fnn 0.10.1 behaves when observed: Open on creation, Paid after a settle with
@@ -679,9 +718,11 @@ describe("POST /v1/chat", () => {
 function fakeHoldNode() {
   const statuses = new Map<string, CkbInvoiceStatus>();
   const settled = new Map<string, string>();
+  const created: bigint[] = [];
   const hexOf = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
   const node: HoldInvoiceNode = {
-    createHoldInvoice({ paymentHash }) {
+    createHoldInvoice({ paymentHash, priceShannons }) {
+      created.push(priceShannons);
       const hashHex = hexOf(paymentHash);
       statuses.set(hashHex, "Open");
       return Promise.resolve({
@@ -710,7 +751,7 @@ function fakeHoldNode() {
       return Promise.resolve("Cancelled");
     },
   };
-  return { node, statuses, settled };
+  return { node, statuses, settled, created };
 }
 
 const IMAGE_PROMPT = "a private image prompt";
@@ -760,16 +801,12 @@ async function startImages(budget?: UsageLedger) {
       images,
     }),
   );
-  const create = async (headers: Record<string, string> = {}) => {
-    const response = await fetch(`${service}/v1/images`, {
-      method: "POST",
-      headers,
-      body: IMAGE_BODY,
-    });
+  const create = async (headers: Record<string, string> = {}, body = IMAGE_BODY) => {
+    const response = await fetch(`${service}/v1/images`, { method: "POST", headers, body });
     const header = response.headers.get("www-authenticate") ?? "";
     const token = /^L402 token="([0-9a-f]+)"/.exec(header)?.[1] ?? "";
-    const body = (await response.json()) as Record<string, string>;
-    return { response, header, token, body, hash: body.paymentHash ?? "" };
+    const json = (await response.json()) as Record<string, string>;
+    return { response, header, token, body: json, hash: json.paymentHash ?? "" };
   };
   const status = async (hash: string) => {
     const response = await fetch(`${service}/v1/images/${hash}`);
@@ -901,6 +938,27 @@ describe("image routes", () => {
     const refused = await images.content(second.hash, `L402 ${first.token}:${preimage}`);
     expect(refused.status).toBe(401);
     expect(await refused.json()).toEqual({ error: "TOKEN_JOB_MISMATCH" });
+  });
+
+  it("ignores a price or amount the client sends for an image, in body or header", async () => {
+    const images = await startImages();
+    const plain = await images.create();
+    const clientPriced = JSON.stringify({
+      model: "test-image-model",
+      prompt: IMAGE_PROMPT,
+      priceShannons: "1",
+      amountShannons: "1",
+      totalShannons: "1",
+    });
+    const priced = await images.create({ "x-price-shannons": "1" }, clientPriced);
+    expect(priced.response.status).toBe(402);
+    expect(priced.body).toEqual({
+      ...plain.body,
+      validUntilMs: expect.any(Number) as number,
+      paymentHash: priced.hash,
+    });
+    expect(plain.body.priceShannons).toBe("400000000");
+    expect(images.created).toEqual([400_000_000n, 400_000_000n]);
   });
 
   it("refuses a paid image token on /v1/chat with 401 TOKEN_MODEL_MISMATCH", async () => {
@@ -1388,6 +1446,32 @@ describe("free tries and daily caps", () => {
     expect((await chat(url, {})).status).toBe(402);
   });
 
+  it("serves exactly five of twenty simultaneous free tries of a device, no invoice", async () => {
+    const { url, fake, ledger, clock } = await start();
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, (_, index) =>
+        fetch(`${url}/v1/chat`, {
+          method: "POST",
+          headers: { "free-try-device": DEVICE },
+          body: JSON.stringify({ model: "test-model", prompt: `try ${String(index)}` }),
+        }),
+      ),
+    );
+    const served = responses.filter((response) => response.status === 200);
+    const refused = responses.filter((response) => response.status !== 200);
+    expect(served).toHaveLength(5);
+    for (const response of served) {
+      expect((await readAnswer(response)).last).toMatchObject({ done: true });
+    }
+    expect(refused).toHaveLength(15);
+    for (const response of refused) {
+      expect(response.status).toBe(429);
+      expect(await response.json()).toMatchObject({ error: "FREE_TRIES_EXHAUSTED" });
+    }
+    expect(fake.preimages.size).toBe(0);
+    expect(ledger.snapshot(clock.nowMs, 1).caps.global.reserved).toBe(0);
+  });
+
   it("has no operator route when no token is set", async () => {
     const { url } = await start({}, false);
     expect((await fetch(`${url}/operator/spending`)).status).toBe(404);
@@ -1471,5 +1555,92 @@ describe("GET /v1/routes", () => {
     expect((await fetch(`${withoutRoutes}/v1/routes`)).status).toBe(404);
     const withRoutes = await startRoutes(() => Promise.resolve({ ok: [] }));
     expect((await fetch(`${withRoutes}/v1/routes`, { method: "POST" })).status).toBe(404);
+  });
+});
+
+describe("response headers and cross-origin rules", () => {
+  const ORIGIN = "https://evil.example";
+  const CORS_HEADERS = [
+    "access-control-allow-origin",
+    "access-control-allow-methods",
+    "access-control-allow-headers",
+    "access-control-allow-credentials",
+  ];
+
+  async function startWithQuotes(): Promise<string> {
+    const fake = fakeInvoiceNode();
+    return listen(
+      createServiceServer({
+        logger: captureLogger().logger,
+        probeNode: () => Promise.resolve("reachable"),
+        gate: testGate(fake.node),
+        serveUse: echoUse,
+        quotes: createQuoteBook({
+          prices: PLACEHOLDER_QUOTE_TABLE,
+          rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() }),
+          feeRatePpm: 100_000n,
+          now: () => Date.now(),
+          maxRateAgeMs: 120_000,
+          validitySec: 60,
+          isSimulated: true,
+        }),
+      }),
+    );
+  }
+
+  it("sends no CORS header to any origin, and answers a preflight with 404", async () => {
+    const service = await startWithQuotes();
+    const preflight = await fetch(`${service}/v1/chat`, {
+      method: "OPTIONS",
+      headers: {
+        origin: ORIGIN,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "authorization",
+      },
+    });
+    expect(preflight.status).toBe(404);
+    for (const name of CORS_HEADERS) expect(preflight.headers.get(name)).toBeNull();
+    const responses = [
+      await fetch(`${service}/v1/chat`, {
+        method: "POST",
+        headers: { origin: ORIGIN },
+        body: CHAT_BODY,
+      }),
+      await fetch(`${service}/v1/quotes`, { headers: { origin: ORIGIN } }),
+      await fetch(`${service}/health`, { headers: { origin: ORIGIN } }),
+    ];
+    expect(responses.map((response) => response.status)).toEqual([402, 200, 200]);
+    for (const response of responses) {
+      for (const name of CORS_HEADERS) expect(response.headers.get(name)).toBeNull();
+    }
+  });
+
+  it("marks every response nosniff: JSON, 402, 404, answer stream and image bytes", async () => {
+    const service = await startWithQuotes();
+    const chat = await startChat();
+    const { response: challenged, token, invoice } = await chat.challenge();
+    const answer = await chat.post({ authorization: `L402 ${token}:${chat.pay(invoice)}` });
+    const failing = await startService(
+      () => Promise.reject(new Error("probe broke")),
+      captureLogger().logger,
+    );
+    const images = await startImages();
+    const image = await images.create();
+    const preimage = await images.deliver(image.hash);
+    const responses = [
+      await fetch(`${service}/health`),
+      await fetch(`${service}/nowhere`),
+      challenged,
+      answer,
+      await fetch(`${failing}/health`),
+      await images.content(image.hash, `L402 ${image.token}:${preimage}`),
+    ];
+    expect(responses.map((response) => response.status)).toEqual([200, 404, 402, 200, 500, 200]);
+    expect(answer.headers.get("content-type")).toBe("application/x-ndjson; charset=utf-8");
+    expect(responses.at(-1)?.headers.get("content-type")).toBe("image/png");
+    for (const response of responses) {
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      await response.arrayBuffer();
+    }
   });
 });

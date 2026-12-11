@@ -780,6 +780,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const requestId = randomUUID();
     const logger = options.logger.child({ requestId });
     response.setHeader("x-request-id", requestId);
+    // Image bytes carry the generator's MIME type: a browser must not sniff them into HTML.
+    response.setHeader("x-content-type-options", "nosniff");
     response.on("finish", () => {
       logger.info("request", {
         method: request.method,

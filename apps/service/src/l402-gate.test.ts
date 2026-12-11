@@ -170,7 +170,7 @@ describe("createL402Gate challenge", () => {
     expect(created).toHaveLength(0);
   });
 
-  it("refuses with INVOICE_ABOVE_QUOTE when the node reports a larger amount than quoted", async () => {
+  it("refuses with INVOICE_ABOVE_QUOTE when the node reports more than the quote", async () => {
     const { gate, rate } = setup();
     rate.isInflated = true;
     expect(await gate.challenge(request)).toEqual({ refuse: "INVOICE_ABOVE_QUOTE" });
@@ -312,6 +312,27 @@ describe("createL402Gate authorize", () => {
     });
     expect(grants).toHaveLength(0);
     expect(statusReads()).toBe(0);
+  });
+
+  it("refuses a token with the preimage of another paid invoice: PREIMAGE_MISMATCH", async () => {
+    const { gate, pay } = setup();
+    const first = okChallenge(await gate.challenge(request));
+    const second = okChallenge(await gate.challenge({ ...request, bodyHash: "body-2" }));
+    const firstAuthorization = pay(first);
+    const secondAuthorization = pay(second);
+    const secondPreimageHex = secondAuthorization.split(":")[1] ?? "";
+    const { grants, serve } = serveCounter();
+    const swapped = `L402 ${first.token}:${secondPreimageHex}`;
+    expect(await gate.authorize({ authorization: swapped, model: MODEL }, serve)).toEqual({
+      refuse: "PREIMAGE_MISMATCH",
+    });
+    expect(grants).toHaveLength(0);
+    for (const authorization of [firstAuthorization, secondAuthorization]) {
+      expect(await gate.authorize({ authorization, model: MODEL }, serve)).toMatchObject({
+        ok: "served",
+      });
+    }
+    expect(grants).toHaveLength(2);
   });
 
   it("refuses malformed, forged, expired and other-model tokens by their codes", async () => {
@@ -500,7 +521,7 @@ describe("daily caps", () => {
     expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(4);
   });
 
-  it("does not commit when serving fails, keeps the unit, and commits once on the retry", async () => {
+  it("does not commit a failed serve, keeps the unit, and commits once on the retry", async () => {
     const { gate, ledger, clock, preimageOf } = capped(2);
     const issued = await gate.challenge(request);
     if (!("ok" in issued)) throw new Error("expected a challenge");
@@ -528,7 +549,7 @@ describe("daily caps", () => {
     expect(ledger.snapshot(clock.nowMs, 1).days[0]?.paidUses).toBe(1);
   });
 
-  it("gives the unit back when an invoice above the quote is refused for an idempotent request", async () => {
+  it("gives the unit back when an idempotent invoice above the quote is refused", async () => {
     const { gate, ledger, clock, rate } = capped(1);
     rate.isInflated = true;
     expect(await gate.challenge({ ...request, idempotencyKey: "k1" })).toEqual({
@@ -593,7 +614,7 @@ describe("daily caps", () => {
     expect(await gate.challenge(request)).toHaveProperty("ok");
   });
 
-  it("stops counting a paid chat challenge against its client even when serving fails", async () => {
+  it("stops counting a paid chat challenge against its client even if serving fails", async () => {
     const { gate, preimageOf } = capped(
       5,
       createUsageLedger({ limits: { ...capLimits(5), unpaidChallengesPerClient: 1 } }),
