@@ -1,6 +1,7 @@
 // Removes the node from this browser: fiber-js's databases first, the keys last.
 import type { Channel, NodeLockResult } from "@payasyouask/fiber";
 import { NODE_KEYS_DATABASE_NAME } from "#src/node/indexed-db-node-store.ts";
+import { isSetupInFlight, type SetupRecord } from "#src/redeem/setup-record.ts";
 
 export type ClearCheck =
   | { readonly refuse: "CLEAR_CHANNEL_OPEN" }
@@ -86,6 +87,7 @@ export async function clearNodeData(
 
 export type RemoveNodeInput = {
   readonly listChannels: () => Promise<readonly Channel[]>;
+  readonly loadSetup: () => Promise<SetupRecord | undefined>;
   readonly stopNode: () => Promise<void>;
   readonly lockStore: () => Promise<NodeLockResult>;
   readonly factory: DatabaseFactory;
@@ -94,10 +96,28 @@ export type RemoveNodeInput = {
 };
 
 export type RemoveNodeResult =
-  { readonly ok: true } | { readonly refuse: "CLEAR_CHANNEL_OPEN" | "NODE_IN_OTHER_TAB" };
+  | { readonly ok: true }
+  | {
+      readonly refuse:
+        | "CLEAR_CHANNEL_OPEN"
+        | "CLEAR_SETUP_IN_PROGRESS"
+        | "CLEAR_SETUP_STOPPED_TRANSFER"
+        | "CLEAR_SETUP_STOPPED_OPEN"
+        | "NODE_IN_OTHER_TAB";
+    };
 
 // Fresh channels first; the key-store lock is held while deleting, so no tab restarts the node.
 export async function removeNode(input: RemoveNodeInput): Promise<RemoveNodeResult> {
+  // Money on its way to these keys, or a channel being funded that the node has not listed yet.
+  // A stopped setup counts until the node has settled it against the chain and its channels.
+  const setup = await input.loadSetup();
+  if (isSetupInFlight(setup)) {
+    if (setup?.isDiscarded !== true) return { refuse: "CLEAR_SETUP_IN_PROGRESS" };
+    return {
+      refuse:
+        setup.step === "transfer" ? "CLEAR_SETUP_STOPPED_TRANSFER" : "CLEAR_SETUP_STOPPED_OPEN",
+    };
+  }
   const check = checkClearData({ channels: await input.listChannels(), hasBackup: true });
   if ("refuse" in check) return check;
   await input.stopNode();

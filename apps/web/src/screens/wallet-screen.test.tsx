@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import type { NodeStatus } from "#src/node/node-runtime.ts";
 import { WalletScreen, type WalletServices } from "#src/screens/wallet-screen.tsx";
+import type { SetupRecord } from "#src/redeem/setup-record.ts";
 import type { BackupMark } from "#src/wallet/backup-mark.ts";
 
 const PREFIX = "payasyouask:testnet:one";
@@ -58,6 +59,7 @@ type Fakes = {
   readonly closeError?: Error;
   readonly onChainShannons?: bigint;
   readonly hasNoNode?: boolean;
+  readonly setup?: SetupRecord;
 };
 
 function fakeServices(fakes: Fakes) {
@@ -105,6 +107,7 @@ function fakeServices(fakes: Fakes) {
     channelOps: () => (fakes.hasNoNode === true ? undefined : ops),
     store: {
       load: () => Promise.resolve(stored),
+      loadSetup: () => Promise.resolve(fakes.setup),
       loadBackupMark: () => Promise.resolve(fakes.mark),
       saveBackupMark: unused,
       replaceNode: unused,
@@ -202,6 +205,15 @@ afterAll(async () => {
   await owner.dispose();
 });
 
+describe("wallet screen: links", () => {
+  it("links to redeeming a voucher and to giving one", async () => {
+    const { services } = fakeServices({ status: { phase: "ready", channels: [] } });
+    await show(services);
+    expect(container.querySelector("a[href='#/redeem']")?.textContent).toBe("Redeem a voucher");
+    expect(container.querySelector("a[href='#/gift']")).not.toBeNull();
+  });
+});
+
 describe("wallet screen: remove this node", () => {
   it("warns that no backup exists, and keeps Remove disabled until confirmed", async () => {
     const { services } = fakeServices({ status: { phase: "ready", channels: [] } });
@@ -245,6 +257,29 @@ describe("wallet screen: remove this node", () => {
     await confirmAndRemove();
     expect(resultOf("clear-refused")?.getAttribute("data-code")).toBe("CLEAR_CHANNEL_OPEN");
     expect(calls).toEqual(["listChannels"]);
+  });
+
+  it("refuses while a voucher is being redeemed into this node, and stops nothing", async () => {
+    const { services, calls } = fakeServices({
+      status: { phase: "ready", channels: [] },
+      setup: {
+        step: "transfer",
+        txHash: `0x${"ab".repeat(32)}`,
+        amountShannons: 15_000_000_000n,
+        reserveShannons: 10_000_000_000n,
+        valueUsdCents: 100n,
+        isRateSimulated: true,
+        resellerPubkey: `02${"aa".repeat(32)}`,
+        resellerAddress: "/dns4/reseller.example/tcp/443/wss/p2p/QmPeer",
+        startedAtMs: 1,
+      },
+    });
+    await show(services);
+    await confirmAndRemove();
+    const refused = resultOf("clear-refused");
+    expect(refused?.getAttribute("data-code")).toBe("CLEAR_SETUP_IN_PROGRESS");
+    expect(refused?.textContent).toContain("being redeemed");
+    expect(calls).not.toContain("stop");
   });
 
   it("keeps showing the section and the error once the node was stopped for removal", async () => {
@@ -357,6 +392,32 @@ describe("wallet screen: send on-chain money", () => {
     await show(services);
     await sendOnChain();
     expect(resultOf("refused")?.getAttribute("data-code")).toBe("SWEEP_CHANNEL_OPENING");
+    expect(calls).not.toContain("signSweep");
+  });
+
+  it("refuses while a voucher's channel open is asked but not listed yet, and builds nothing", async () => {
+    const { services, calls } = fakeServices({
+      status: { phase: "ready", channels: [] },
+      onChainShannons: 70_000_000_000n,
+      setup: {
+        step: "channel",
+        txHash: `0x${"ab".repeat(32)}`,
+        amountShannons: 15_000_000_000n,
+        reserveShannons: 10_000_000_000n,
+        valueUsdCents: 100n,
+        isRateSimulated: true,
+        resellerPubkey: `02${"aa".repeat(32)}`,
+        resellerAddress: "/dns4/reseller.example/tcp/443/wss/p2p/QmPeer",
+        priorChannelIds: [],
+        openAskedAtMs: 2,
+        startedAtMs: 1,
+      },
+    });
+    await show(services);
+    await sendOnChain();
+    const refused = resultOf("refused");
+    expect(refused?.getAttribute("data-code")).toBe("SWEEP_SETUP_OPENING");
+    expect(refused?.textContent).toContain("Open Redeem a voucher");
     expect(calls).not.toContain("signSweep");
   });
 

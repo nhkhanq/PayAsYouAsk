@@ -146,6 +146,15 @@ describe("opening a gift link", () => {
     expectNoRequestHolds(GIFT_CODE);
   });
 
+  it("links the received gift to the redeem screen", async () => {
+    window.location.hash = `#/gift/${GIFT_CODE}`;
+    await render(<App />);
+    const link = container.querySelector<HTMLAnchorElement>("[data-state=ready] a");
+    expect(link?.getAttribute("href")).toBe("#/redeem");
+    expect(link?.textContent).toBe("Go to redeem");
+    pendingVoucher.take();
+  });
+
   it("hands the code to redemption exactly once", async () => {
     window.location.hash = `#/gift/${GIFT_CODE.toLowerCase()}`;
     await render(<App />);

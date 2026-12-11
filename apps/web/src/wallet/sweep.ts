@@ -8,10 +8,11 @@ import {
   type PollState,
   type Script,
 } from "@payasyouask/fiber";
+import { isOpenUnlisted, type SetupRecord } from "#src/redeem/setup-record.ts";
 import { toCccScript } from "#src/wallet/withdraw-address.ts";
 
 export type SweepRefusalCode =
-  "SWEEP_NOTHING_TO_SEND" | "SWEEP_TOO_SMALL" | "SWEEP_CHANNEL_OPENING";
+  "SWEEP_NOTHING_TO_SEND" | "SWEEP_TOO_SMALL" | "SWEEP_CHANNEL_OPENING" | "SWEEP_SETUP_OPENING";
 export type SignedSweep = { readonly txHash: string; readonly signedTx: string };
 
 export type SweepPort = {
@@ -30,6 +31,8 @@ export type SweepOnChainInput = {
   readonly to: Script;
   // Read fresh at click time; undefined while the node has not listed them (starting, other tab).
   readonly channels: readonly Channel[] | undefined;
+  /** The voucher setup saved with the keys, read at click time. */
+  readonly loadSetup: () => Promise<SetupRecord | undefined>;
   readonly intervals: SweepIntervals;
   readonly signal?: AbortSignal;
   readonly logger?: (line: string) => void;
@@ -79,6 +82,9 @@ export async function sweepOnChain(input: SweepOnChainInput): Promise<SweepResul
   if (channels === undefined || channels.some(isOpening)) {
     return { refuse: "SWEEP_CHANNEL_OPENING" };
   }
+  // From the open being asked until the node lists the channel, no listing shows it opening, yet
+  // the open may already be spending these cells.
+  if (isOpenUnlisted(await input.loadSetup())) return { refuse: "SWEEP_SETUP_OPENING" };
   if ((await port.onChainShannons()) === 0n) return { refuse: "SWEEP_NOTHING_TO_SEND" };
   let signed: SignedSweep;
   try {

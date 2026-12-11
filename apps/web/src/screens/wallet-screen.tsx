@@ -64,7 +64,12 @@ export type WalletServices = {
     Pick<UserChannelOps, "closeChannel" | "waitForClose" | "listChannels"> | undefined;
   readonly store: Pick<
     PageNodeStore,
-    "load" | "loadBackupMark" | "saveBackupMark" | "replaceNode" | "subscribeBackupMark"
+    | "load"
+    | "loadSetup"
+    | "loadBackupMark"
+    | "saveBackupMark"
+    | "replaceNode"
+    | "subscribeBackupMark"
   >;
   readonly ckbClient: () => ccc.Client;
   readonly sweepPort: (ckbKey: Uint8Array) => SweepPort;
@@ -191,6 +196,11 @@ export function WalletScreen({
         {t("wallet.title")}
       </h1>
       <p className={styles.lead}>{t("wallet.empty")}</p>
+      <p>
+        <a className={styles.link} href={routeHref("redeem")}>
+          {t("wallet.redeemLink")}
+        </a>
+      </p>
       <p>
         <a className={styles.link} href={routeHref("gift")}>
           {t("wallet.giftLink")}
@@ -464,6 +474,7 @@ function WithdrawSection(props: {
         port: services.sweepPort(stored.keys.ckbKey),
         to: parsed.ok,
         channels: ops && (await ops.listChannels({ include_closed: true })),
+        loadSetup: () => services.store.loadSetup(),
         intervals: services.intervals.sweep,
       });
       setSweep(
@@ -739,6 +750,7 @@ function ClearSection(props: {
     try {
       const result = await removeNode({
         listChannels: () => ops.listChannels({ include_closed: true }),
+        loadSetup: () => services.store.loadSetup(),
         stopNode: () => services.runtime.stop(),
         lockStore: services.lockStore,
         factory: services.databases(),
@@ -798,7 +810,7 @@ function ClearSection(props: {
         <Result tone="refused" data-state="clear-refused" data-code={state.result.refuse}>
           {state.result.refuse === "NODE_IN_OTHER_TAB"
             ? t("node.otherTab", { brand: BRAND_NAME })
-            : t("clear.CLEAR_CHANNEL_OPEN")}
+            : t(`clear.${state.result.refuse}`)}
         </Result>
       )}
       {state.kind === "error" && (

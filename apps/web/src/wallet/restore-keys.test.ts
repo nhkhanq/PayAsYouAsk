@@ -1,7 +1,9 @@
 import type { NodeKeys } from "@payasyouask/core";
 import type { StoredNode } from "@payasyouask/fiber";
 import { beforeAll, describe, expect, it } from "vitest";
+import { en } from "#src/i18n/messages/en.ts";
 import { RESERVED_DATABASE_PREFIXES } from "#src/node/stored-node.ts";
+import type { SetupRecord } from "#src/redeem/setup-record.ts";
 import type { BackupMark } from "#src/wallet/backup-mark.ts";
 import { createBackupFile } from "#src/wallet/key-backup-file.ts";
 import {
@@ -21,7 +23,19 @@ const keysOf = (nodeByte: number, ckbByte: number): NodeKeys => ({
   ckbKey: new Uint8Array(32).fill(ckbByte),
 });
 
-function memoryStore(initial: StoredNode | undefined) {
+const SETUP: SetupRecord = {
+  step: "transfer",
+  txHash: `0x${"ab".repeat(32)}`,
+  amountShannons: 15_000_000_000n,
+  reserveShannons: 10_000_000_000n,
+  valueUsdCents: 100n,
+  isRateSimulated: true,
+  resellerPubkey: `02${"aa".repeat(32)}`,
+  resellerAddress: "/dns4/reseller.example/tcp/443/wss/p2p/QmPeer",
+  startedAtMs: 1,
+};
+
+function memoryStore(initial: StoredNode | undefined, setup?: SetupRecord | Error) {
   const state: { node: StoredNode | undefined; mark: BackupMark | undefined; writes: string[] } = {
     node: initial,
     mark: undefined,
@@ -33,6 +47,7 @@ function memoryStore(initial: StoredNode | undefined) {
   });
   const store: RestoreStore = {
     load: () => Promise.resolve(state.node && copy(state.node)),
+    loadSetup: () => (setup instanceof Error ? Promise.reject(setup) : Promise.resolve(setup)),
     replaceNode(node, mark) {
       state.writes.push("replaceNode");
       state.node = copy(node);
@@ -104,6 +119,90 @@ describe("restoreNodeKeys", () => {
     expect(result).toEqual({ refuse: "RESTORE_CHANNEL_EXISTS" });
     expect(state.writes).toEqual([]);
     expect(state.node).toEqual(current([CHANNEL]));
+  });
+
+  it.each<[string, SetupRecord]>([
+    ["a transfer on its way", SETUP],
+    ["a channel being opened", { ...SETUP, step: "channel", openAskedAtMs: 2 }],
+  ])(
+    "refuses RESTORE_SETUP_IN_PROGRESS with %s, though the keys hold nothing yet",
+    async (_case, setup) => {
+      const { store, state } = memoryStore(current(), setup);
+      const result = await restoreNodeKeys({
+        store,
+        keys: restoring,
+        newDatabasePrefix: () => NEW_PREFIX,
+        readOnChainShannons: holdsNothing,
+      });
+      expect(result).toEqual({ refuse: "RESTORE_SETUP_IN_PROGRESS" });
+      expect(state.writes).toEqual([]);
+    },
+  );
+
+  it.each<[string, SetupRecord, string]>([
+    [
+      "a transfer not settled yet",
+      { ...SETUP, isDiscarded: true },
+      "RESTORE_SETUP_STOPPED_TRANSFER",
+    ],
+    [
+      "an open not settled yet",
+      { ...SETUP, step: "channel", openAskedAtMs: 2, isDiscarded: true },
+      "RESTORE_SETUP_STOPPED_OPEN",
+    ],
+  ])("refuses a stopped setup with %s as %s", async (_case, setup, code) => {
+    const { store, state } = memoryStore(current(), setup);
+    const result = await restoreNodeKeys({
+      store,
+      keys: restoring,
+      newDatabasePrefix: () => NEW_PREFIX,
+      readOnChainShannons: holdsNothing,
+    });
+    expect(result).toEqual({ refuse: code });
+    expect(state.writes).toEqual([]);
+  });
+
+  it("says money may be on its way only for a stopped transfer, never for a stopped open", () => {
+    expect(en["restore.RESTORE_SETUP_STOPPED_TRANSFER"]).toContain("on its way");
+    expect(en["restore.RESTORE_SETUP_STOPPED_OPEN"]).not.toContain("on its way");
+    expect(en["clear.CLEAR_SETUP_STOPPED_TRANSFER"]).toContain("on its way");
+    expect(en["clear.CLEAR_SETUP_STOPPED_OPEN"]).not.toContain("on its way");
+  });
+
+  it("restores once the node has settled a stopped open that left no channel", async () => {
+    const settled: SetupRecord = { ...SETUP, step: "channel", isDiscarded: true };
+    const { store } = memoryStore(current(), settled);
+    const result = await restoreNodeKeys({
+      store,
+      keys: restoring,
+      newDatabasePrefix: () => NEW_PREFIX,
+      readOnChainShannons: holdsNothing,
+    });
+    expect(result).toEqual({ ok: "RESTORED" });
+  });
+
+  it("restores over a ready setup, whose channel the keys already know of", async () => {
+    const ready: SetupRecord = { ...SETUP, step: "ready", channelId: `0x${"cd".repeat(32)}` };
+    const { store } = memoryStore(current(), ready);
+    const result = await restoreNodeKeys({
+      store,
+      keys: restoring,
+      newDatabasePrefix: () => NEW_PREFIX,
+      readOnChainShannons: holdsNothing,
+    });
+    expect(result).toEqual({ ok: "RESTORED" });
+  });
+
+  it("refuses RESTORE_FUNDS_UNKNOWN when the saved progress cannot be read", async () => {
+    const { store, state } = memoryStore(current(), new Error("IndexedDB failed"));
+    const result = await restoreNodeKeys({
+      store,
+      keys: restoring,
+      newDatabasePrefix: () => NEW_PREFIX,
+      readOnChainShannons: holdsNothing,
+    });
+    expect(result).toEqual({ refuse: "RESTORE_FUNDS_UNKNOWN" });
+    expect(state.writes).toEqual([]);
   });
 
   it("refuses RESTORE_FUNDS_PRESENT when the browser's keys hold one shannon", async () => {
@@ -202,6 +301,35 @@ describe("restoreFromBackupFile", () => {
         readOnChainShannons: holdsNothing,
       });
       expect(result).toEqual({ refuse: "BACKUP_UNREADABLE" });
+      expect(order).toEqual([]);
+      expect(state.writes).toEqual([]);
+    },
+    SCRYPT_TIMEOUT_MS,
+  );
+
+  it.each<[string, SetupRecord, string]>([
+    ["a setup under way", SETUP, "RESTORE_SETUP_IN_PROGRESS"],
+    ["a stopped transfer", { ...SETUP, isDiscarded: true }, "RESTORE_SETUP_STOPPED_TRANSFER"],
+    [
+      "a stopped open",
+      { ...SETUP, step: "channel", openAskedAtMs: 2, isDiscarded: true },
+      "RESTORE_SETUP_STOPPED_OPEN",
+    ],
+  ])(
+    "refuses %s without stopping the node, so it keeps settling the setup",
+    async (_case, setup, code) => {
+      const { store, state } = memoryStore(current(), setup);
+      const { order, stopNode, lockStore } = steps();
+      const result = await restoreFromBackupFile({
+        bytes: backup,
+        password: PASSWORD,
+        store,
+        stopNode,
+        lockStore,
+        newDatabasePrefix: () => NEW_PREFIX,
+        readOnChainShannons: holdsNothing,
+      });
+      expect(result).toEqual({ refuse: code });
       expect(order).toEqual([]);
       expect(state.writes).toEqual([]);
     },

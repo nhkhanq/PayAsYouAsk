@@ -1,0 +1,200 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-width: var(--measure);
+}
+
+.title {
+  font-size: var(--text-4xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+}
+
+.title:focus-visible {
+  outline: none;
+}
+
+.lead {
+  font-size: var(--text-xl);
+  line-height: var(--leading-snug);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  color: var(--link);
+  font-weight: var(--weight-bold);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.label {
+  font-weight: var(--weight-bold);
+}
+
+.input {
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+}
+
+.button {
+  align-self: flex-start;
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-5);
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--action);
+  color: var(--action-text);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  transition: background var(--duration-quick) var(--ease-out);
+}
+
+.button:hover:enabled {
+  background: var(--action-hover);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+}
+
+.note {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-left: var(--border-width-strong) solid currentColor;
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+
+.made {
+  background: var(--state-paid-bg);
+  color: var(--state-paid);
+}
+
+.refused {
+  background: var(--state-failed-bg);
+  color: var(--state-failed);
+}
+
+.unknown {
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+}
+
+.pending {
+  background: var(--state-pending-bg);
+  color: var(--state-pending);
+}
+
+.resultText {
+  color: var(--text);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.stepBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.stepHeading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.stepTitle {
+  font-weight: var(--weight-bold);
+}
+
+.stepStatus {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+/* Each status has its own shape as well as its own color. */
+.marker {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-top: var(--space-1);
+  border: var(--border-width-strong) solid currentColor;
+  border-radius: var(--radius-round);
+}
+
+.stepDone {
+  color: var(--state-paid);
+}
+
+.stepDone .marker {
+  background: currentColor;
+}
+
+.stepCurrent {
+  color: var(--state-pending);
+}
+
+.stepCurrent .marker {
+  box-shadow: 0 0 0 var(--border-width-strong) var(--state-pending-bg);
+}
+
+.stepWaiting {
+  color: var(--text-muted);
+}
+
+.stepWaiting .marker {
+  border-style: dashed;
+}
+
+.stepStopped {
+  color: var(--state-failed);
+}
+
+.stepStopped .marker {
+  border-radius: 0;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
+.stepBody p {
+  color: var(--text);
+}
+
+.stepBody .note {
+  color: var(--text-muted);
+}
+
+.stepBody .stepHeading {
+  color: inherit;
+}

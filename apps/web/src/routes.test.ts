@@ -18,6 +18,10 @@ describe("parseRoute", () => {
     expect(parseRoute("#/wallet/extra?x=1")).toBe("wallet");
   });
 
+  it("opens the redeem screen", () => {
+    expect(parseRoute("#/redeem")).toBe("redeem");
+  });
+
   it("opens the gift screen for a gift link and for the bare gift route", () => {
     expect(parseRoute("#/gift/PAYA-ABCD-EFGH")).toBe("gift");
     expect(parseRoute("#/gift")).toBe("gift");
@@ -25,8 +29,9 @@ describe("parseRoute", () => {
 });
 
 describe("NAV_ROUTES", () => {
-  it("lists the four screens of the navigation, without the gift screen", () => {
+  it("lists the four screens of the navigation, without the gift and redeem screens", () => {
     expect(NAV_ROUTES).toEqual(["chat", "images", "wallet", "help"]);
     expect(ROUTES).toContain("gift");
+    expect(ROUTES).toContain("redeem");
   });
 });

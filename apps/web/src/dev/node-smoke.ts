@@ -102,9 +102,10 @@ const localStore: NodeStore = {
   },
 };
 
-// The dev store keeps one fixed prefix and no backup mark; the restored keys go to localStorage.
+// The dev store keeps one fixed prefix, no backup mark and no redemption in progress; the restored keys go to localStorage.
 const restoreStore: RestoreStore = {
   load: () => localStore.load(),
+  loadSetup: () => Promise.resolve(undefined),
   replaceNode: (node) => localStore.save(node),
   saveBackupMark: () => Promise.resolve(),
 };
@@ -364,6 +365,8 @@ const steps: Readonly<Record<string, () => Promise<void>>> = {
       port: createCccSweepPort(ckbClient, (await requireStored()).keys.ckbKey),
       to: parsed.ok,
       channels: ops && (await ops.listChannels({ include_closed: true })),
+      // The dev store saves no redemption progress.
+      loadSetup: () => Promise.resolve(undefined),
       intervals: SWEEP_INTERVALS,
       logger: log,
     });
