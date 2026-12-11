@@ -14,6 +14,10 @@ import {
 } from "#src/chat-models.ts";
 import { createSimulatedChatProvider } from "#src/chat-provider.ts";
 import { loadServiceConfig, ServiceConfigError, type ServiceConfig } from "#src/config.ts";
+import { createCreditLedger, type CreditState } from "#src/credit-ledger.ts";
+import { createCreditSpender } from "#src/credit-spender.ts";
+import { CreditStoreError, loadCreditState, saveCreditState } from "#src/credit-store.ts";
+import { createCreditTopUps } from "#src/credit-topups.ts";
 import { createHttpRateSource, createUsdPerCkbParser } from "#src/http-rate-source.ts";
 import { createSimulatedImageGenerator } from "#src/image-generator.ts";
 import { createImageJobs } from "#src/image-jobs.ts";
@@ -132,6 +136,21 @@ function readServedTokens(config: ServiceConfig): readonly ServedToken[] | undef
   }
 }
 
+// A bad credit file stops the start: carrying on empty would lose credit people paid for.
+function readCreditState(config: ServiceConfig): CreditState | undefined {
+  try {
+    return loadCreditState(config.creditFile);
+  } catch (error) {
+    if (!(error instanceof CreditStoreError)) throw error;
+    process.stderr.write(
+      `Credit file error (${error.code}): ${error.message}. ` +
+        `Check or move CREDIT_FILE ${config.creditFile}\n`,
+    );
+    process.exitCode = 1;
+    return undefined;
+  }
+}
+
 function main(): void {
   const config = readConfig();
   if (config === undefined) return;
@@ -139,6 +158,8 @@ function main(): void {
   if (usageState === undefined) return;
   const servedTokens = readServedTokens(config);
   if (servedTokens === undefined) return;
+  const creditState = readCreditState(config);
+  if (creditState === undefined) return;
   const logger = createLogger({
     secrets: config.secretValues,
     write: (line) => process.stdout.write(`${line}\n`),
@@ -169,6 +190,22 @@ function main(): void {
     onRecover: () => {
       logger.info("used tokens file write recovered");
     },
+  });
+  const creditWriter = createUsageWriter({
+    read: () => creditLedger.exportState(),
+    write: (state) => saveCreditState(config.creditFile, state),
+    delayMs: USAGE_SAVE_DELAY_MS,
+    onError: (error) => {
+      logger.error("credit file write failed; retrying every second", { error });
+    },
+    onRecover: () => {
+      logger.info("credit file write recovered");
+    },
+  });
+  const creditLedger = createCreditLedger({
+    state: creditState,
+    persistence: creditWriter,
+    limits: config.topUpLimits,
   });
   const usedTokens = createMemoryUsedTokenStore({
     served: servedTokens,
@@ -251,9 +288,10 @@ function main(): void {
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
     budget: ledger,
   });
+  const imageGenerator = createSimulatedImageGenerator();
   const images = createImageJobs({
     node: invoiceNode,
-    generator: createSimulatedImageGenerator(),
+    generator: imageGenerator,
     l402RootKey: config.l402RootKey,
     quotes: bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
     holdLimitMs: config.imageHoldLimitMs,
@@ -279,6 +317,16 @@ function main(): void {
       );
     },
   });
+  const randomUint8 = (size: number): Uint8Array => new Uint8Array(randomBytes(size));
+  const creditSpenderFor = (prices: QuoteTable) =>
+    createCreditSpender({
+      ledger: creditLedger,
+      prices,
+      budget: ledger,
+      holdMs: config.imageHoldLimitMs,
+      now: nowMs,
+      randomBytes: randomUint8,
+    });
   const server = createServiceServer({
     logger,
     probeNode,
@@ -304,6 +352,28 @@ function main(): void {
           },
         }),
     channelRoutes,
+    // Simulated: the cap and the prices are placeholders.
+    credit: {
+      ledger: creditLedger,
+      topUps: createCreditTopUps({
+        ledger: creditLedger,
+        node: invoiceNode,
+        quotes: bookFor(new Map()),
+        capUsdCents: config.creditCapUsdCents,
+        now: nowMs,
+        randomBytes: randomUint8,
+        save: () => creditWriter.flush(),
+      }),
+      chat: creditSpenderFor(chatPrices),
+      serveChat: (request, sink, signal) => chatGateway.answer(request, sink, signal),
+      images: {
+        spender: creditSpenderFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
+        generate: imageGenerator,
+        timeoutMs: config.imageHoldLimitMs,
+      },
+      capUsdCents: config.creditCapUsdCents,
+      isSimulated: true,
+    },
   });
   server.once("error", (error: NodeJS.ErrnoException) => {
     const where = `${config.host}:${String(config.port)}`;
@@ -339,12 +409,17 @@ function main(): void {
       .then(() => Promise.race([images.drain(), within(SHUTDOWN_IMAGES_MS)]))
       .then(async () => {
         images.stop();
-        const [isCountsSaved, isTokensSaved] = await Promise.all([
+        const [isCountsSaved, isTokensSaved, isCreditSaved] = await Promise.all([
           saved(usageWriter),
           saved(tokenWriter),
+          saved(creditWriter),
         ]);
         if (!isCountsSaved) {
           logger.error("usage counts not saved at stop; the last changes are lost");
+          process.exitCode = 1;
+        }
+        if (!isCreditSaved) {
+          logger.error("credit not saved at stop; the last uses may not be deducted");
           process.exitCode = 1;
         }
         if (!isTokensSaved) {

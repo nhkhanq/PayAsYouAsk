@@ -1,12 +1,28 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { formatL402Challenge, type L402Grant } from "@payasyouask/core";
+import {
+  CREDIT_HELD_BY,
+  creditAccountId,
+  formatL402Challenge,
+  parseCreditKey,
+  type L402Grant,
+} from "@payasyouask/core";
 import {
   ChatAnswerError,
   type AnswerSink,
   type ChatAnswer,
+  type ChatAnswerRequest,
   type ChatGateway,
 } from "#src/chat-gateway.ts";
+import type { CreditHistoryEntry, CreditLedger } from "#src/credit-ledger.ts";
+import type { CreditSpender, SpendRefusalCode } from "#src/credit-spender.ts";
+import type {
+  ConfirmRefusalCode,
+  CreditTopUps,
+  CreditWaitCode,
+  TopUpRefusalCode,
+} from "#src/credit-topups.ts";
+import type { GeneratedImage, ImageGenerator } from "#src/image-generator.ts";
 import type { ImageContentRefusal, ImageJobs } from "#src/image-jobs.ts";
 import type { AuthorizeResult, ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
@@ -41,6 +57,28 @@ export const serveFromGateway =
       signal,
     );
 
+export type ServeCreditChat = (
+  request: ChatAnswerRequest,
+  sink: AnswerSink,
+  signal: AbortSignal,
+) => Promise<ChatAnswer>;
+
+export type CreditOptions = {
+  readonly ledger: Pick<CreditLedger, "view">;
+  readonly topUps: CreditTopUps;
+  readonly chat: CreditSpender;
+  readonly serveChat: ServeCreditChat;
+  readonly images?: {
+    readonly spender: CreditSpender;
+    readonly generate: ImageGenerator;
+    /** Generation runs within the request; past this it is stopped and not charged. */
+    readonly timeoutMs: number;
+  };
+  readonly capUsdCents: bigint;
+  /** True while the cap and prices are placeholders. */
+  readonly isSimulated: boolean;
+};
+
 export type ServiceServerOptions = {
   readonly logger: Logger;
   readonly probeNode: NodeProbe;
@@ -66,6 +104,8 @@ export type ServiceServerOptions = {
   readonly healthProbeTimeoutMs?: number;
   /** Without it, `GET /v1/routes` does not exist. */
   readonly channelRoutes?: () => Promise<ChannelRoutesResult>;
+  /** Without it, the `/v1/credit` routes do not exist and `Authorization: Credit` is refused. */
+  readonly credit?: CreditOptions;
 };
 
 const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 3000;
@@ -78,6 +118,9 @@ const OPERATOR_DAYS = { min: 1, max: 31, fallback: 7 };
 const FREE_TRY_REPLAY_MS = 600_000;
 const MAX_FREE_TRY_REPLAYS = 10_000;
 const IMAGE_PATH_PATTERN = /^\/v1\/images\/(?:0x)?([0-9a-f]{64})(\/content)?$/;
+const CONFIRM_PATH_PATTERN = /^\/v1\/credit\/topups\/(0x[0-9a-f]{64})\/confirm$/;
+const CREDIT_SCHEME = "Credit ";
+const USD_CENTS_PATTERN = /^\d{1,7}$/;
 
 const IMAGE_CONTENT_STATUS: Readonly<Record<ImageContentRefusal, number>> = {
   TOKEN_MALFORMED: 401,
@@ -136,6 +179,8 @@ const PAID_UNAVAILABLE_MESSAGE =
   "send the same request again with the same payment.";
 const FREE_UNAVAILABLE_MESSAGE =
   "We could not get an answer yet. Your free try was not used: send the same request again.";
+const CREDIT_UNAVAILABLE_MESSAGE =
+  "We could not get an answer yet. Not charged: send the same request again.";
 
 const unavailableReply = (message: string): Reply => ({
   status: 503,
@@ -155,7 +200,11 @@ type AnswerStream = {
   readonly sink: AnswerSink;
   readonly signal: AbortSignal;
   readonly hasBegun: () => boolean;
-  readonly finish: (model: string, answer: ChatAnswer) => void;
+  readonly finish: (
+    model: string,
+    answer: ChatAnswer,
+    fields?: Readonly<Record<string, unknown>>,
+  ) => void;
   readonly interrupt: () => void;
 };
 
@@ -163,6 +212,7 @@ type AnswerStream = {
 function openAnswerStream(
   response: ServerResponse,
   headers: Readonly<Record<string, string>>,
+  interruptFields: Readonly<Record<string, unknown>> = {},
 ): AnswerStream {
   const controller = new AbortController();
   // The client left: stop the provider call instead of paying for an answer nobody reads.
@@ -189,13 +239,14 @@ function openAnswerStream(
       },
     },
     hasBegun: () => hasBegun,
-    finish: (model, answer) => {
+    finish: (model, answer, fields = {}) => {
       begin(answer.simulated);
       const label = answer.simulated ? { simulated: true } : {};
-      response.end(line({ done: true, model, finishReason: answer.finishReason, ...label }));
+      const done = { done: true, model, finishReason: answer.finishReason, ...label, ...fields };
+      response.end(line(done));
     },
     interrupt: () => {
-      response.end(line({ error: "ANSWER_INTERRUPTED" }));
+      response.end(line({ error: "ANSWER_INTERRUPTED", ...interruptFields }));
     },
   };
 }
@@ -423,6 +474,107 @@ function parseChatRequest(body: Buffer): ChatRequest | undefined {
   return typeof model === "string" && typeof prompt === "string" ? { model, prompt } : undefined;
 }
 
+type CreditRefusalCode = TopUpRefusalCode | ConfirmRefusalCode | SpendRefusalCode;
+
+const CREDIT_REFUSAL_STATUS: Readonly<
+  Record<
+    Exclude<
+      CreditRefusalCode,
+      "RATE_STALE" | "RATE_MISSING" | "MODEL_CAP_REACHED" | "DAILY_CAP_REACHED" | "TOO_MANY_UNPAID"
+    >,
+    number
+  >
+> = {
+  ACCOUNT_INVALID: 400,
+  CREDIT_VALUE_INVALID: 400,
+  REDEMPTION_ID_INVALID: 400,
+  MODEL_UNKNOWN: 400,
+  CREDIT_KEY_INVALID: 401,
+  CREDIT_ACCOUNT_UNKNOWN: 401,
+  CREDIT_INSUFFICIENT: 402,
+  TOPUP_UNKNOWN: 404,
+  CREDIT_CAP_REACHED: 409,
+  REDEMPTION_ID_REUSED: 409,
+  TOPUP_ALREADY_CREDITED: 409,
+  TOPUP_NOT_PAID: 409,
+  INVOICE_ABOVE_QUOTE: 502,
+};
+
+const CREDIT_REFUSAL_MESSAGE: Partial<Record<CreditRefusalCode, string>> = {
+  CREDIT_INSUFFICIENT: "Not enough credit for this use. Not charged.",
+  CREDIT_CAP_REACHED: "This would take the credit above its cap. Nothing was paid.",
+};
+
+const heldByHeaders = (chargedUsdCents: bigint): Record<string, string> => ({
+  "x-credit-held-by": CREDIT_HELD_BY,
+  "x-credit-charged-usd-cents": String(chargedUsdCents),
+});
+
+const creditWaitReply = (code: CreditWaitCode): Reply => ({
+  status: 503,
+  body: { error: code },
+  headers: { "retry-after": String(RETRY_AFTER_SEC) },
+});
+
+function creditRefusalReply(
+  result: { readonly refuse: CreditRefusalCode; readonly resumesAtMs?: number },
+  nowMs: number,
+): Reply {
+  const { refuse } = result;
+  if (refuse === "RATE_STALE" || refuse === "RATE_MISSING") return rateReply(refuse);
+  if (refuse === "MODEL_CAP_REACHED" || refuse === "DAILY_CAP_REACHED") {
+    return capReply(refuse, result.resumesAtMs ?? nowMs, nowMs);
+  }
+  if (refuse === "TOO_MANY_UNPAID") return unpaidReply(result.resumesAtMs ?? nowMs, nowMs);
+  const message = CREDIT_REFUSAL_MESSAGE[refuse];
+  return {
+    status: CREDIT_REFUSAL_STATUS[refuse],
+    body: { error: refuse, ...(message === undefined ? {} : { message }) },
+  };
+}
+
+const historyView = (entry: CreditHistoryEntry) => ({
+  kind: entry.kind,
+  amountUsdCents: String(entry.amountUsdCents),
+  ...(entry.model === undefined ? {} : { model: entry.model }),
+  atMs: entry.atMs,
+  balanceAfterUsdCents: String(entry.balanceAfterUsdCents),
+});
+
+const creditKeyOf = (authorization: string | undefined): string | undefined =>
+  authorization?.startsWith(CREDIT_SCHEME) === true
+    ? authorization.slice(CREDIT_SCHEME.length)
+    : undefined;
+
+type TopUpBody = {
+  readonly accountId: string;
+  readonly valueUsdCents: bigint;
+  readonly redemptionId: string;
+};
+
+type TopUpBodyRefusal = {
+  readonly refuse:
+    "BODY_INVALID" | "ACCOUNT_INVALID" | "REDEMPTION_ID_INVALID" | "CREDIT_VALUE_INVALID";
+};
+
+function parseTopUpBody(body: Buffer): TopUpBody | TopUpBodyRefusal {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body.toString("utf8"));
+  } catch {
+    // Not JSON is a client error, answered as BODY_INVALID.
+    return { refuse: "BODY_INVALID" };
+  }
+  if (typeof parsed !== "object" || parsed === null) return { refuse: "BODY_INVALID" };
+  const { accountId, valueUsdCents, redemptionId } = parsed as Record<string, unknown>;
+  if (typeof accountId !== "string") return { refuse: "ACCOUNT_INVALID" };
+  if (typeof redemptionId !== "string") return { refuse: "REDEMPTION_ID_INVALID" };
+  if (typeof valueUsdCents !== "string" || !USD_CENTS_PATTERN.test(valueUsdCents)) {
+    return { refuse: "CREDIT_VALUE_INVALID" };
+  }
+  return { accountId, valueUsdCents: BigInt(valueUsdCents), redemptionId };
+}
+
 export function createServiceServer(options: ServiceServerOptions): Server {
   const healthProbeTimeoutMs = options.healthProbeTimeoutMs ?? DEFAULT_HEALTH_PROBE_TIMEOUT_MS;
   const { gate, serveUse, freeTries, operator } = options;
@@ -592,6 +744,209 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     return { status: 200, body: operator?.view(now(), days) };
   };
 
+  const creditView = (credit: CreditOptions, request: IncomingMessage): Reply => {
+    const creditKey = creditKeyOf(request.headers.authorization);
+    const key = creditKey === undefined ? undefined : parseCreditKey(creditKey);
+    if (key === undefined || "refuse" in key) {
+      return creditRefusalReply({ refuse: "CREDIT_KEY_INVALID" }, now());
+    }
+    const view = credit.ledger.view(creditAccountId(key.ok), now());
+    if (view === undefined) return creditRefusalReply({ refuse: "CREDIT_ACCOUNT_UNKNOWN" }, now());
+    return {
+      status: 200,
+      body: {
+        heldBy: CREDIT_HELD_BY,
+        balanceUsdCents: String(view.balanceUsdCents),
+        reservedUsdCents: String(view.reservedUsdCents),
+        pendingTopUpUsdCents: String(view.pendingTopUpUsdCents),
+        capUsdCents: String(credit.capUsdCents),
+        history: view.history.map(historyView),
+        ...(credit.isSimulated ? { simulated: true } : {}),
+      },
+    };
+  };
+
+  const issueTopUp = async (
+    credit: CreditOptions,
+    request: IncomingMessage,
+    logger: Logger,
+  ): Promise<Reply> => {
+    const body = await readBody(request);
+    if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
+    const parsed = parseTopUpBody(body);
+    if ("refuse" in parsed) {
+      return parsed.refuse === "BODY_INVALID"
+        ? bodyRefusal(parsed.refuse)
+        : creditRefusalReply({ refuse: parsed.refuse }, now());
+    }
+    const client = clientOf(request, logger);
+    const result = await credit.topUps.issue({
+      ...parsed,
+      ...(client === undefined ? {} : { client }),
+    });
+    const account = parsed.accountId.slice(0, 12);
+    if ("wait" in result) return creditWaitReply(result.wait);
+    if ("refuse" in result) {
+      logger.info("credit top-up refused", { account, code: result.refuse });
+      return creditRefusalReply(result, now());
+    }
+    const { paymentHashHex, invoiceAddress, amountShannons, valueUsdCents } = result.ok;
+    logger.info("credit top-up issued", { account, paymentHash: paymentHashHex.slice(2) });
+    return {
+      status: 201,
+      body: {
+        paymentHash: paymentHashHex,
+        invoice: invoiceAddress,
+        amountShannons: String(amountShannons),
+        valueUsdCents: String(valueUsdCents),
+        heldBy: CREDIT_HELD_BY,
+      },
+    };
+  };
+
+  const confirmTopUp = async (
+    credit: CreditOptions,
+    paymentHashHex: string,
+    logger: Logger,
+  ): Promise<Reply> => {
+    const result = await credit.topUps.confirm(paymentHashHex);
+    if ("wait" in result) return creditWaitReply(result.wait);
+    if ("refuse" in result) return creditRefusalReply(result, now());
+    logger.info("credit top-up credited", { paymentHash: paymentHashHex.slice(2) });
+    return {
+      status: 200,
+      body: {
+        status: "credited",
+        balanceUsdCents: String(result.ok.balanceUsdCents),
+        heldBy: CREDIT_HELD_BY,
+      },
+    };
+  };
+
+  const creditChat = async (
+    credit: CreditOptions,
+    creditKey: string,
+    chatRequest: ChatRequest,
+    request: IncomingMessage,
+    response: ServerResponse,
+    logger: Logger,
+  ): Promise<Reply | Sent> => {
+    const client = clientOf(request, logger);
+    let stream: AnswerStream | undefined;
+    let result;
+    try {
+      result = await credit.chat.spend(
+        { creditKey, model: chatRequest.model, ...(client === undefined ? {} : { client }) },
+        async (use) => {
+          // Only the price goes out with the first delta: the charge is known after the answer.
+          stream = openAnswerStream(
+            response,
+            {
+              "x-credit-held-by": CREDIT_HELD_BY,
+              "x-credit-price-usd-cents": String(use.priceUsdCents),
+            },
+            { notCharged: true },
+          );
+          const answer = await credit.serveChat(
+            { model: use.model, prompt: chatRequest.prompt, outputCapTokens: use.outputCapTokens },
+            stream.sink,
+            stream.signal,
+          );
+          return { charge: answer };
+        },
+      );
+    } catch (error) {
+      // The spender has released the credit: a failed or interrupted use is never charged.
+      if (stream === undefined) throw error;
+      return answerFailed(error, stream, logger, CREDIT_UNAVAILABLE_MESSAGE);
+    }
+    if ("refuse" in result) {
+      logger.info("credit use refused", { code: result.refuse });
+      return creditRefusalReply(result, now());
+    }
+    const chargedUsdCents = String(result.chargedUsdCents);
+    stream?.finish(result.use.model, result.ok, { chargedUsdCents, heldBy: CREDIT_HELD_BY });
+    logger.info("credit use served", {
+      account: result.use.accountId.slice(0, 12),
+      chargedUsdCents,
+    });
+    return SERVED;
+  };
+
+  const creditImage = async (
+    images: NonNullable<CreditOptions["images"]>,
+    creditKey: string,
+    request: IncomingMessage,
+    response: ServerResponse,
+    logger: Logger,
+  ): Promise<Reply | Sent> => {
+    const body = await readBody(request);
+    if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
+    const imageRequest = parseChatRequest(body);
+    if (imageRequest === undefined) return bodyRefusal("BODY_INVALID");
+    const client = clientOf(request, logger);
+    const controller = new AbortController();
+    response.on("close", () => {
+      if (!response.writableFinished) controller.abort();
+    });
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, images.timeoutMs);
+    let result;
+    try {
+      result = await images.spender.spend<
+        { readonly ok: GeneratedImage; readonly simulated?: true } | { readonly refuse: string }
+      >(
+        { creditKey, model: imageRequest.model, ...(client === undefined ? {} : { client }) },
+        async (use) => {
+          const generated = await images.generate(
+            { model: use.model, prompt: imageRequest.prompt },
+            controller.signal,
+          );
+          // The caller left or the time ran out: an image nobody receives is not charged.
+          controller.signal.throwIfAborted();
+          return "refuse" in generated ? { release: generated } : { charge: generated };
+        },
+      );
+    } catch (error) {
+      // Converted to an outcome: generation failed or stopped, and the spender charged nothing.
+      logger.warn("credit image not delivered", { error });
+      return {
+        status: 503,
+        body: {
+          error: "IMAGE_NOT_DELIVERED",
+          message: "We could not make the image. Not charged: send the same request again.",
+        },
+        headers: { "retry-after": String(RETRY_AFTER_SEC) },
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+    if ("refuse" in result) {
+      logger.info("credit use refused", { code: result.refuse });
+      return creditRefusalReply(result, now());
+    }
+    const generated = result.ok;
+    if ("refuse" in generated) {
+      return {
+        status: 422,
+        body: { error: generated.refuse, message: "This prompt was refused. Not charged." },
+      };
+    }
+    logger.info("credit image delivered", {
+      account: result.use.accountId.slice(0, 12),
+      chargedUsdCents: String(result.chargedUsdCents),
+    });
+    response.writeHead(200, {
+      "content-type": generated.ok.mimeType,
+      "cache-control": "no-store",
+      ...heldByHeaders(result.chargedUsdCents),
+      ...(generated.simulated === true ? { "x-simulated": "true" } : {}),
+    });
+    response.end(generated.ok.bytes);
+    return SERVED;
+  };
+
   const chat = async (
     request: IncomingMessage,
     response: ServerResponse,
@@ -602,6 +957,10 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const chatRequest = parseChatRequest(body);
     if (chatRequest === undefined) return bodyRefusal("BODY_INVALID");
     const { authorization } = request.headers;
+    const creditKey = creditKeyOf(authorization);
+    if (creditKey !== undefined && options.credit !== undefined) {
+      return creditChat(options.credit, creditKey, chatRequest, request, response, logger);
+    }
     if (authorization !== undefined) {
       const stream = openAnswerStream(response, {});
       let paidLogger = logger;
@@ -717,6 +1076,26 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     response.end(result.ok.bytes);
   };
 
+  const creditRoute = async (
+    credit: CreditOptions,
+    request: IncomingMessage,
+    path: string,
+    logger: Logger,
+  ): Promise<Reply | undefined> => {
+    if (request.method === "GET" && path === "/v1/credit") return creditView(credit, request);
+    if (request.method !== "POST") return undefined;
+    if (path === "/v1/credit/topups") return issueTopUp(credit, request, logger);
+    const confirmHash = CONFIRM_PATH_PATTERN.exec(path)?.[1];
+    return confirmHash === undefined ? undefined : confirmTopUp(credit, confirmHash, logger);
+  };
+
+  const send = (response: ServerResponse, reply: Reply): void => {
+    for (const [name, value] of Object.entries(reply.headers ?? {})) {
+      response.setHeader(name, value);
+    }
+    sendJson(response, reply.status, reply.body);
+  };
+
   const route = async (
     request: IncomingMessage,
     response: ServerResponse,
@@ -757,6 +1136,22 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       }
       const view = images.status(imagePath[1]);
       sendJson(response, view === undefined ? 404 : 200, view ?? { error: "JOB_UNKNOWN" });
+      return;
+    }
+    const { credit } = options;
+    if (credit !== undefined) {
+      const reply = await creditRoute(credit, request, path, logger);
+      if (reply !== undefined) {
+        send(response, reply);
+        return;
+      }
+    }
+    const creditKey = creditKeyOf(request.headers.authorization);
+    const creditImages = credit?.images;
+    const isCreditImage = request.method === "POST" && path === "/v1/images";
+    if (isCreditImage && creditImages !== undefined && creditKey !== undefined) {
+      const reply = await creditImage(creditImages, creditKey, request, response, logger);
+      if (!("sent" in reply)) send(response, reply);
       return;
     }
     const isImage = images !== undefined && path === "/v1/images";

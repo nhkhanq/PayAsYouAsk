@@ -97,6 +97,29 @@ describe("loadResellerConfig", () => {
   });
 });
 
+describe("loadResellerConfig: the service for credit", () => {
+  it("leaves SERVICE_URL unset by default, so redeeming to credit is off", () => {
+    expect(loadResellerConfig(BASE_ENV).serviceUrl).toBeUndefined();
+  });
+
+  it("reads an https SERVICE_URL, or http on loopback, without a trailing slash", () => {
+    expect(
+      loadResellerConfig({ ...BASE_ENV, SERVICE_URL: "https://service.example/" }).serviceUrl,
+    ).toBe("https://service.example");
+    expect(
+      loadResellerConfig({ ...BASE_ENV, SERVICE_URL: "http://127.0.0.1:8080" }).serviceUrl,
+    ).toBe("http://127.0.0.1:8080");
+  });
+
+  it("refuses plain http beyond loopback, a username or not a URL", () => {
+    for (const value of ["http://service.example", "https://user:pw@service.example", "nope"]) {
+      const error = configError({ ...BASE_ENV, SERVICE_URL: value });
+      expect(error).toMatchObject({ code: "CONFIG_INVALID", variable: "SERVICE_URL" });
+      expect(error.message).not.toContain(value);
+    }
+  });
+});
+
 describe("loadResellerConfig: the node and the dashboard", () => {
   it("defaults the low-float alert to 1,000 CKB in shannons and the poll to 60 s", () => {
     const config = loadResellerConfig(BASE_ENV);

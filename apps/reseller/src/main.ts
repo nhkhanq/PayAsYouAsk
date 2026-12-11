@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createFiberRpcClient } from "@payasyouask/fiber";
+import { createFiberRpcClient, createUserChannelOps } from "@payasyouask/fiber";
 import {
   createCccVoucherWallet,
   openTestnetClient,
@@ -18,8 +18,10 @@ import { issueVouchers } from "#src/issue-vouchers.ts";
 import { KeyFileError, readVoucherWalletKey } from "#src/key-file.ts";
 import { createLogger } from "#src/logger.ts";
 import { makeGift } from "#src/make-gift.ts";
+import { createCreditPayer, createRedeemCredit } from "#src/redeem-credit.ts";
 import { createRedeemVoucher, reserveSendingInputs } from "#src/redeem-voucher.ts";
 import { createResellerServer } from "#src/server.ts";
+import { createServiceClient } from "#src/service-client.ts";
 import {
   createVoucherStore,
   loadVoucherFile,
@@ -29,6 +31,14 @@ import {
 import { createTransferQueue } from "#src/voucher-wallet.ts";
 
 const TRANSFER_POLL_INTERVAL_MS = 2000;
+const SERVICE_TIMEOUT_MS = 10_000;
+// A top-up is one direct hop to the service; past this the answer is "can't confirm yet".
+const TOPUP_INTERVALS = {
+  pollIntervalMs: 1000,
+  openTimeoutMs: 60_000,
+  payTimeoutMs: 30_000,
+  closeTimeoutMs: 60_000,
+};
 // Redemptions already waiting for the chain get this long past their own wait at a stop.
 const SHUTDOWN_GRACE_MS = 5000;
 
@@ -111,7 +121,8 @@ async function main(): Promise<void> {
     pollIntervalMs: TRANSFER_POLL_INTERVAL_MS,
     now: () => Date.now(),
   });
-  // Only list_channels is called: the dashboard reads, it never changes a channel.
+  // The dashboard only reads channels; the node pays only service top-ups for vouchers redeemed
+  // to credit, and only when SERVICE_URL is set.
   const fiberClient = createFiberRpcClient({
     url: config.fiberRpcUrl,
     ...(config.fiberRpcToken === undefined ? {} : { authToken: config.fiberRpcToken }),
@@ -130,9 +141,25 @@ async function main(): Promise<void> {
     intervalMs: config.channelPollIntervalMs,
     nowMs: () => Date.now(),
   });
+  const { serviceUrl } = config;
+  const redeemCredit =
+    serviceUrl === undefined
+      ? undefined
+      : createRedeemCredit({
+          store,
+          service: createServiceClient({ serviceUrl, fetch, timeoutMs: SERVICE_TIMEOUT_MS }),
+          payer: createCreditPayer(
+            fiberClient,
+            createUserChannelOps({ client: fiberClient, intervals: TOPUP_INTERVALS }),
+          ),
+          servicePubkey: config.serviceNodePubkey,
+          logger,
+          now: () => Date.now(),
+        });
   const server = createResellerServer({
     logger,
     redeem,
+    ...(redeemCredit === undefined ? {} : { redeemCredit }),
     issue: ({ count, valueUsdCents }) =>
       issueVouchers({
         count,
@@ -183,6 +210,7 @@ async function main(): Promise<void> {
       rateSimulated: config.isRateSimulated,
       lowFloatThresholdShannons: config.lowFloatThresholdShannons,
       channelPollIntervalMs: config.channelPollIntervalMs,
+      isCreditOn: redeemCredit !== undefined,
     });
     monitor.start();
   });

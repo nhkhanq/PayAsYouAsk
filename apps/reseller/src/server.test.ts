@@ -25,6 +25,7 @@ import {
 import { issueVouchers } from "#src/issue-vouchers.ts";
 import { createLogger } from "#src/logger.ts";
 import { GIFT_LINK_TTL_MS, makeGift } from "#src/make-gift.ts";
+import type { RedeemCredit, RedeemCreditResult } from "#src/redeem-credit.ts";
 import { createRedeemVoucher } from "#src/redeem-voucher.ts";
 import { createResellerServer } from "#src/server.ts";
 import {
@@ -64,6 +65,7 @@ const NODE_CHANNELS = [
 async function startKit(
   write?: VoucherFileWriter,
   now: () => number = () => Date.now(),
+  redeemCredit?: RedeemCredit,
 ): Promise<{
   readonly url: string;
   readonly lines: string[];
@@ -107,6 +109,7 @@ async function startKit(
         nowMs: now(),
         store,
       }),
+    ...(redeemCredit === undefined ? {} : { redeemCredit }),
     operatorToken: OPERATOR_TOKEN,
     appOrigin: APP_ORIGIN,
     isRateSimulated: true,
@@ -285,7 +288,7 @@ describe("GET /dashboard and /v1/dashboard", () => {
     expect(bearer.status).toBe(401);
   });
 
-  it("serves the page to the operator as HTML with a strict CSP, no caching and no framing", async () => {
+  it("serves the operator the page as HTML with a strict CSP, no caching, no framing", async () => {
     const { url } = await startKit();
     const response = await fetch(`${url}/dashboard`, {
       headers: { authorization: basic(OPERATOR_TOKEN) },
@@ -298,7 +301,7 @@ describe("GET /dashboard and /v1/dashboard", () => {
     expect(await response.text()).toContain("Reseller dashboard");
   });
 
-  it("refuses the JSON without the right Bearer token, and answers it with amounts as strings", async () => {
+  it("refuses the JSON without the right Bearer token; answers amounts as strings", async () => {
     const { url } = await startKit();
     expect((await fetch(`${url}/v1/dashboard`)).status).toBe(401);
     const wrong = await fetch(`${url}/v1/dashboard`, {
@@ -485,7 +488,7 @@ describe("POST /v1/gifts", () => {
     return body.giftCode;
   }
 
-  it("answers 201 with a gift code and its expiry, never cached, with no operator token", async () => {
+  it("answers 201 with a gift code and expiry, never cached, without operator token", async () => {
     const { url, madeAtMs } = await startGiftKit();
     const [code = ""] = await issue(url, 1);
     const response = await post(`${url}/v1/gifts`, { code });
@@ -578,5 +581,83 @@ describe("POST /v1/gifts", () => {
         expect(logged).not.toContain(form);
       }
     }
+  });
+});
+
+describe("POST /v1/redeem-credit", () => {
+  const ACCOUNT = "a".repeat(64);
+
+  // Stands in for the redeemer, whose flow redeem-credit.test.ts covers: it answers in turn.
+  async function startCredit(...results: readonly RedeemCreditResult[]) {
+    const calls: { code: string; accountId: string }[] = [];
+    const redeemCredit: RedeemCredit = (input) => {
+      calls.push(input);
+      return Promise.resolve(results[calls.length - 1] ?? { refuse: "VOUCHER_UNKNOWN" });
+    };
+    const kit = await startKit(undefined, undefined, redeemCredit);
+    return { ...kit, calls };
+  }
+
+  it("answers 200 credited with the balance, held by PayAsYouAsk", async () => {
+    const { url, calls } = await startCredit({
+      credited: { valueUsdCents: 500n, balanceUsdCents: 700n },
+    });
+    const response = await post(`${url}/v1/redeem-credit`, { code: "PAYA-X", accountId: ACCOUNT });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: "credited",
+      valueUsdCents: "500",
+      balanceUsdCents: "700",
+      heldBy: "PayAsYouAsk",
+    });
+    expect(calls).toEqual([{ code: "PAYA-X", accountId: ACCOUNT }]);
+  });
+
+  it("answers 202 unconfirmed with Retry-After, and 503 when nothing was paid", async () => {
+    const { url } = await startCredit(
+      { unconfirmed: { valueUsdCents: 500n } },
+      { unavailable: "SERVICE_UNAVAILABLE" },
+    );
+    const body = { code: "PAYA-X", accountId: ACCOUNT };
+    const waiting = await post(`${url}/v1/redeem-credit`, body);
+    expect(waiting.status).toBe(202);
+    expect(waiting.headers.get("retry-after")).toBe("10");
+    expect(await waiting.json()).toMatchObject({ status: "unconfirmed", heldBy: "PayAsYouAsk" });
+    const unavailable = await post(`${url}/v1/redeem-credit`, body);
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toMatchObject({ error: "SERVICE_UNAVAILABLE" });
+  });
+
+  it("answers a refusal with its code and status", async () => {
+    const { url } = await startCredit(
+      { refuse: "CREDIT_CAP_REACHED" },
+      { refuse: "ACCOUNT_INVALID" },
+      { refuse: "CREDIT_PAYMENT_FAILED" },
+    );
+    const body = { code: "PAYA-X", accountId: ACCOUNT };
+    const statuses = [];
+    for (const code of ["CREDIT_CAP_REACHED", "ACCOUNT_INVALID", "CREDIT_PAYMENT_FAILED"]) {
+      const response = await post(`${url}/v1/redeem-credit`, body);
+      expect(await response.json()).toMatchObject({ error: code });
+      statuses.push(response.status);
+    }
+    expect(statuses).toEqual([409, 400, 409]);
+  });
+
+  it("refuses a body without a code or account, and allows the app origin", async () => {
+    const { url, calls } = await startCredit();
+    expect((await post(`${url}/v1/redeem-credit`, { code: "PAYA-X" })).status).toBe(400);
+    expect(calls).toHaveLength(0);
+    const preflight = await fetch(`${url}/v1/redeem-credit`, {
+      method: "OPTIONS",
+      headers: { origin: APP_ORIGIN },
+    });
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(APP_ORIGIN);
+  });
+
+  it("does not exist without a service to credit", async () => {
+    const { url } = await startKit();
+    const response = await post(`${url}/v1/redeem-credit`, { code: "x", accountId: ACCOUNT });
+    expect(response.status).toBe(404);
   });
 });

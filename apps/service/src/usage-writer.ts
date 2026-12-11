@@ -3,11 +3,11 @@
  * one write runs at a time, and the request path never waits for the disk.
  */
 export type UsageWriter = {
-  /** Something changed: a write follows within `delayMs`, together with any other change by then. */
+  /** Something changed: a write follows within `delayMs`, with any other change by then. */
   readonly request: () => void;
   /** True after a write failed, until a later write succeeds. */
   readonly isFailing: () => boolean;
-  /** Writes any change not yet saved and waits for it; for shutdown. True when everything is saved. */
+  /** Writes any unsaved change and waits for it. True when everything is saved. */
   readonly flush: () => Promise<boolean>;
 };
 
@@ -73,13 +73,21 @@ export function createUsageWriter<T>(options: {
       schedule();
     },
     isFailing: () => isFailing,
+    // Waits out every write in flight, so a write another flush started is never taken as saved.
     async flush() {
-      cancelTimer();
-      if (inFlight !== undefined) await inFlight;
-      // The running write may have scheduled a follow-up; this write replaces it.
-      cancelTimer();
-      if (isDirty) await start();
-      return !isDirty;
+      let hasWritten = false;
+      for (;;) {
+        // A running write may have scheduled a follow-up; this flush replaces it.
+        cancelTimer();
+        if (inFlight !== undefined) {
+          await inFlight;
+          continue;
+        }
+        if (!isDirty) return true;
+        if (hasWritten) return false;
+        hasWritten = true;
+        await start();
+      }
     },
   };
 }

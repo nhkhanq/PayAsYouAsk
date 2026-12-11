@@ -1,5 +1,6 @@
 import { L402_ROOT_KEY_MIN_BYTES, type FiberCurrency } from "@payasyouask/core";
 import { CHAT_MODELS, offeredChatModels } from "#src/chat-models.ts";
+import type { TopUpLimits } from "#src/credit-ledger.ts";
 import type { LedgerLimits } from "#src/usage-ledger.ts";
 
 export type ServiceConfig = {
@@ -21,6 +22,10 @@ export type ServiceConfig = {
   readonly providerApiKeys: Readonly<Record<string, string>>;
   readonly usageFile: string;
   readonly usedTokensFile: string;
+  /** Simulated: a placeholder for the price of one large voucher until voucher sizes are set. */
+  readonly creditCapUsdCents: bigint;
+  readonly creditFile: string;
+  readonly topUpLimits: TopUpLimits;
   readonly usageLimits: LedgerLimits;
   readonly operatorToken?: string;
   /**
@@ -72,6 +77,12 @@ const RATE_SOURCE_VARIABLES = [
 const FIBER_CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
 const DEFAULT_USAGE_FILE = "data/usage.json";
 const DEFAULT_USED_TOKENS_FILE = "data/used-tokens.json";
+const DEFAULT_CREDIT_FILE = "data/credit.json";
+const DEFAULT_CREDIT_CAP_USD_CENTS = 1000;
+const CREDIT_CAP_USD_CENTS_RANGE = { min: 1, max: 100_000 };
+// A reseller pays a top-up within seconds; these bound top-ups asked for and never paid.
+const DEFAULT_UNPAID_TOPUPS_PER_CLIENT = 20;
+const DEFAULT_UNPAID_TOPUPS_MAX = 10_000;
 const OPERATOR_TOKEN_MIN_LENGTH = 32;
 const MAX_CAP = 1_000_000;
 // The default of five free tries is the product promise but can be set by environment; the caps
@@ -177,6 +188,24 @@ function readWholeSeconds(
     throw invalid(variable, `an integer from ${String(range.min)} to ${String(range.max)}`);
   }
   return seconds;
+}
+
+function readCreditCapUsdCents(env: Env): bigint {
+  const value = optional(env, "CREDIT_CAP_USD_CENTS");
+  if (value === undefined) return BigInt(DEFAULT_CREDIT_CAP_USD_CENTS);
+  const { min, max } = CREDIT_CAP_USD_CENTS_RANGE;
+  const cents = /^\d{1,6}$/.test(value) ? Number(value) : 0;
+  if (cents < min || cents > max) {
+    throw invalid("CREDIT_CAP_USD_CENTS", `an integer from ${String(min)} to ${String(max)}`);
+  }
+  return BigInt(cents);
+}
+
+// Zero would refuse every top-up.
+function readPositiveCount(env: Env, variable: string, fallback: number): number {
+  const count = readCount(env, variable, fallback);
+  if (count < 1) throw invalid(variable, `an integer from 1 to ${String(MAX_CAP)}`);
+  return count;
 }
 
 function readResellerFeePpm(env: Env): bigint {
@@ -370,6 +399,16 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     providerApiKeys,
     usageFile: optional(env, "USAGE_FILE") ?? DEFAULT_USAGE_FILE,
     usedTokensFile: optional(env, "USED_TOKENS_FILE") ?? DEFAULT_USED_TOKENS_FILE,
+    creditCapUsdCents: readCreditCapUsdCents(env),
+    creditFile: optional(env, "CREDIT_FILE") ?? DEFAULT_CREDIT_FILE,
+    topUpLimits: {
+      unpaidPerClient: readPositiveCount(
+        env,
+        "CREDIT_UNPAID_TOPUPS_PER_CLIENT",
+        DEFAULT_UNPAID_TOPUPS_PER_CLIENT,
+      ),
+      unpaidMax: readPositiveCount(env, "CREDIT_UNPAID_TOPUPS_MAX", DEFAULT_UNPAID_TOPUPS_MAX),
+    },
     usageLimits,
     ...(operatorToken === undefined ? {} : { operatorToken }),
     ...(clientAddressHeader === undefined ? {} : { clientAddressHeader }),

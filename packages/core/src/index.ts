@@ -91,3 +91,17 @@ export {
   type RateQuoteResult,
   type RateReading,
 } from "#src/rate-quote.ts";
+export {
+  checkCreditTopUp,
+  CREDIT_HELD_BY,
+  CREDIT_KEY_BYTES,
+  CREDIT_REFUSAL_CODES,
+  creditAccountId,
+  CreditInputError,
+  formatCreditKey,
+  isCreditAccountId,
+  parseCreditKey,
+  type CreditKeyParse,
+  type CreditRefusalCode,
+  type CreditTopUpCheck,
+} from "#src/credit-account.ts";

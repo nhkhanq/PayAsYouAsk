@@ -46,6 +46,27 @@ describe("summarizeVouchers", () => {
     });
   });
 
+  it("counts a voucher credited as redeemed and one being credited as in progress", () => {
+    const credit = {
+      address: `credit:${"c3".repeat(32)}`,
+      accountId: "c3".repeat(32),
+      paymentHashHex: `0x${"ef".repeat(32)}`,
+      invoice: "fibt1example",
+      amountShannons: 9n,
+    };
+    const summary = summarizeVouchers([
+      { state: "crediting", valueUsdCents: 300n, issuedAtMs: 1, ...credit },
+      { state: "credited", valueUsdCents: 500n, issuedAtMs: 2, creditedAtMs: 3, ...credit },
+    ]);
+    expect(summary).toMatchObject({
+      redeemedCount: 1,
+      redeemedValueUsdCents: 500n,
+      redeemedAmountShannons: 0n,
+      inProgressCount: 1,
+      inProgressValueUsdCents: 300n,
+    });
+  });
+
   it("answers zeros, not undefined, for an empty store", () => {
     expect(summarizeVouchers([])).toEqual({
       issuedCount: 0,

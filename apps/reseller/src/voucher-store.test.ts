@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   createVoucherFileWriter,
   createVoucherStore,
+  creditDestination,
   loadVoucherFile,
   loadVoucherRecords,
   VoucherStoreError,
@@ -346,7 +347,7 @@ describe("gift records", () => {
     expect(storeError(() => loadVoucherFile(path)).code).toBe("VOUCHER_FILE_CORRUPT");
   });
 
-  it("refuses a gift id already used by a voucher or a gift with VOUCHER_ID_DUPLICATE", async () => {
+  it("refuses a gift id a voucher or gift already uses with VOUCHER_ID_DUPLICATE", async () => {
     const { store } = await storeWithGift();
     expect((await storeErrorOf(() => store.addGift(GIFT))).code).toBe("VOUCHER_ID_DUPLICATE");
     expect((await storeErrorOf(() => store.addGift({ ...GIFT, id: ID }))).code).toBe(
@@ -387,5 +388,86 @@ describe("gift records", () => {
       vouchers: { [ID]: { state: "issued", valueUsdCents: "10", issuedAtMs: 1000 } },
       gifts: { [GIFT_ID]: { voucherId: ID, createdAtMs: 1000, expiresAtMs: 9000 } },
     });
+  });
+});
+
+describe("voucher store credit", () => {
+  const ACCOUNT = "c3".repeat(32);
+  const TO_CREDIT = creditDestination(ACCOUNT);
+  const TOPUP = {
+    paymentHashHex: `0x${"ef".repeat(32)}`,
+    invoice: "fibt1example",
+    amountShannons: 1_000_000_000n,
+  };
+
+  it("keeps crediting and credited records used after a reload", async () => {
+    const { store, path } = await storeWithVoucher();
+    await store.add([{ id: OTHER_ID, valueUsdCents: 5n, issuedAtMs: 1000 }]);
+    store.claim(ID, TO_CREDIT);
+    store.claim(OTHER_ID, TO_CREDIT);
+    await store.markCrediting(ID, TOPUP);
+    await store.markCrediting(OTHER_ID, { ...TOPUP, paymentHashHex: `0x${"01".repeat(32)}` });
+    await store.markCredited(OTHER_ID, 2000);
+    const records = loadVoucherRecords(path);
+    expect(records.get(ID)).toEqual({
+      state: "crediting",
+      valueUsdCents: 10n,
+      issuedAtMs: 1000,
+      address: TO_CREDIT,
+      accountId: ACCOUNT,
+      ...TOPUP,
+    });
+    expect(records.get(OTHER_ID)).toMatchObject({ state: "credited", creditedAtMs: 2000 });
+  });
+
+  it("resumes a crediting code for its account; refuses another account or address", async () => {
+    const { store } = await storeWithVoucher();
+    store.claim(ID, TO_CREDIT);
+    await store.markCrediting(ID, TOPUP);
+    expect(store.claim(ID, TO_CREDIT)).toMatchObject({ resume: { state: "crediting" } });
+    expect(store.claim(ID, creditDestination("d4".repeat(32)))).toEqual({ refuse: "VOUCHER_USED" });
+    expect(store.claim(ID, ADDRESS_A)).toEqual({ refuse: "VOUCHER_USED" });
+  });
+
+  it("makes a code redeemable again once its failed top-up is released", async () => {
+    const { store, path } = await storeWithVoucher();
+    store.claim(ID, TO_CREDIT);
+    await store.markCrediting(ID, TOPUP);
+    await store.releaseCrediting(ID);
+    expect(loadVoucherRecords(path).get(ID)?.state).toBe("issued");
+    expect(store.claim(ID, ADDRESS_A)).toHaveProperty("claimed");
+  });
+
+  it("puts the claim back and pays nothing when saving the crediting record fails", async () => {
+    let shouldFail = false;
+    const write: VoucherFileWriter = () =>
+      shouldFail ? Promise.reject(new Error("disk full")) : Promise.resolve();
+    const store = createVoucherStore({ path: tempFile(), write });
+    await store.add([{ id: ID, valueUsdCents: 10n, issuedAtMs: 1000 }]);
+    store.claim(ID, TO_CREDIT);
+    shouldFail = true;
+    await expect(store.markCrediting(ID, TOPUP)).rejects.toMatchObject({
+      code: "VOUCHER_FILE_UNWRITABLE",
+    });
+    expect(store.get(ID)?.state).toBe("claimed");
+  });
+
+  it("refuses to mark crediting a code claimed for an address", async () => {
+    const { store } = await storeWithVoucher();
+    store.claim(ID, ADDRESS_A);
+    await expect(store.markCrediting(ID, TOPUP)).rejects.toMatchObject({
+      code: "VOUCHER_STATE_INVALID",
+    });
+  });
+
+  it("refuses a crediting record missing its payment hash with VOUCHER_FILE_CORRUPT", async () => {
+    const { store, path } = await storeWithVoucher();
+    store.claim(ID, TO_CREDIT);
+    await store.markCrediting(ID, TOPUP);
+    const text = readFileSync(path, "utf8");
+    writeFileSync(path, text.replace(`"paymentHashHex":"${TOPUP.paymentHashHex}",`, ""));
+    expect(storeError(() => loadVoucherRecords(path)).code).toBe("VOUCHER_FILE_CORRUPT");
+    writeFileSync(path, text.replace(`"address":"${TO_CREDIT}"`, `"address":"${ADDRESS_A}"`));
+    expect(storeError(() => loadVoucherRecords(path)).code).toBe("VOUCHER_FILE_CORRUPT");
   });
 });

@@ -1,4 +1,4 @@
-import { buildRateQuote, type RateReading } from "@payasyouask/core";
+import { buildRateQuote, type RateQuote, type RateReading } from "@payasyouask/core";
 import type { Quote, QuoteResult, QuoteTable } from "#src/quote.ts";
 
 export class QuoteBookError extends RangeError {
@@ -11,9 +11,14 @@ export class QuoteBookError extends RangeError {
   }
 }
 
+export type UsdCentsQuote =
+  { readonly ok: RateQuote } | { readonly refuse: "RATE_STALE" | "RATE_MISSING" };
+
 export type QuoteBook = {
   /** Synchronous: priced from the last reading, which core refuses once it is stale. */
   readonly quote: (model: string) => QuoteResult;
+  /** A top-up from the service's direct peer: no routing fee. */
+  readonly quoteUsdCents: (priceUsdCents: bigint) => UsdCentsQuote;
   readonly has: (model: string) => boolean;
   readonly list: () =>
     { readonly ok: readonly Quote[] } | { readonly refuse: "RATE_STALE" | "RATE_MISSING" };
@@ -40,30 +45,41 @@ export function createQuoteBook(options: {
     }
   }
 
-  function quote(model: string): QuoteResult {
-    const entry = prices.get(model);
-    if (entry === undefined) return { refuse: "MODEL_UNKNOWN" };
+  function priced(priceUsdCents: bigint, rateFeePpm: bigint, subject: string): UsdCentsQuote {
     const built = buildRateQuote({
-      priceUsdCents: entry.priceUsdCents,
+      priceUsdCents,
       reading: rate(),
-      feeRatePpm,
+      feeRatePpm: rateFeePpm,
       nowMs: now(),
       maxRateAgeMs,
       validitySec,
     });
-    if ("ok" in built)
-      return { ok: { ...built.ok, model, outputCapTokens: entry.outputCapTokens } };
+    if ("ok" in built) return built;
     // A rate that is not positive cannot be used, which is the same as having none.
     if (built.refuse === "RATE_STALE") return { refuse: "RATE_STALE" };
     if (built.refuse === "RATE_MISSING" || built.refuse === "RATE_NOT_POSITIVE") {
       return { refuse: "RATE_MISSING" };
     }
-    // Prices and the fee rate are checked when the book is built, so another code is a bug, not a client error.
-    throw new RangeError(`quote for ${model} refused: ${built.refuse}`);
+    // Prices and the fee rate are checked before, so another code is a bug, not a client error.
+    throw new RangeError(`quote for ${subject} refused: ${built.refuse}`);
+  }
+
+  function quote(model: string): QuoteResult {
+    const entry = prices.get(model);
+    if (entry === undefined) return { refuse: "MODEL_UNKNOWN" };
+    const built = priced(entry.priceUsdCents, feeRatePpm, model);
+    if ("refuse" in built) return built;
+    return { ok: { ...built.ok, model, outputCapTokens: entry.outputCapTokens } };
   }
 
   return {
     quote,
+    quoteUsdCents(priceUsdCents) {
+      if (priceUsdCents <= 0n) {
+        throw new QuoteBookError("PRICE_NOT_POSITIVE", "a top-up must be above zero");
+      }
+      return priced(priceUsdCents, 0n, "a top-up");
+    },
     has: (model) => prices.has(model),
     list() {
       const quotes: Quote[] = [];

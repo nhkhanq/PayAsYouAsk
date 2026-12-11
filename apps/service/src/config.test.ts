@@ -273,6 +273,52 @@ describe("loadServiceConfig", () => {
     expect(config.usedTokensFile).toBe("/var/used-tokens.json");
   });
 
+  it("defaults the credit cap to 1000 US cents and the credit file to data/credit.json", () => {
+    const { creditCapUsdCents, creditFile } = loadServiceConfig(fullEnv);
+    expect(creditCapUsdCents).toBe(1000n);
+    expect(creditFile).toBe("data/credit.json");
+  });
+
+  it("reads CREDIT_CAP_USD_CENTS and CREDIT_FILE from the environment", () => {
+    const config = loadServiceConfig({
+      ...fullEnv,
+      CREDIT_CAP_USD_CENTS: "2500",
+      CREDIT_FILE: "/var/credit.json",
+    });
+    expect(config.creditCapUsdCents).toBe(2500n);
+    expect(config.creditFile).toBe("/var/credit.json");
+  });
+
+  it("bounds unpaid top-ups at 20 per client and 10000 in all by default, or as set", () => {
+    expect(loadServiceConfig(fullEnv).topUpLimits).toEqual({
+      unpaidPerClient: 20,
+      unpaidMax: 10_000,
+    });
+    const config = loadServiceConfig({
+      ...fullEnv,
+      CREDIT_UNPAID_TOPUPS_PER_CLIENT: "3",
+      CREDIT_UNPAID_TOPUPS_MAX: "50",
+    });
+    expect(config.topUpLimits).toEqual({ unpaidPerClient: 3, unpaidMax: 50 });
+    for (const variable of ["CREDIT_UNPAID_TOPUPS_PER_CLIENT", "CREDIT_UNPAID_TOPUPS_MAX"]) {
+      for (const value of ["0", "-1", "x", "1000001"]) {
+        expect(configErrorOf({ ...fullEnv, [variable]: value })).toMatchObject({
+          code: "CONFIG_INVALID",
+          variable,
+        });
+      }
+    }
+  });
+
+  it("refuses a CREDIT_CAP_USD_CENTS outside 1 to 100000", () => {
+    for (const value of ["0", "-1", "1.5", "ten", "100001"]) {
+      expect(configErrorOf({ ...fullEnv, CREDIT_CAP_USD_CENTS: value })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "CREDIT_CAP_USD_CENTS",
+      });
+    }
+  });
+
   it("names the variable of an invalid cap", () => {
     for (const variable of [
       "FREE_TRIES_PER_DEVICE_PER_DAY",

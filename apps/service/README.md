@@ -18,7 +18,7 @@ enforces free tries and daily budget caps.
   the same invoice is checked again, never a new one.
 - Import browser code. Lint refuses `react`, `react-dom`, `@payasyouask/web`, `@nervosnetwork/fiber-js` and the
   browser wallet connectors (`@ckb-ccc/connector-react`, `@ckb-ccc/connector`, `@ckb-ccc/ccc`, `@joyid/ckb`).
-- Log preimages, private keys, L402 tokens, voucher codes, prompts, model outputs or full invoices.
+- Log preimages, private keys, L402 tokens, voucher codes, credit keys, prompts, model outputs or full invoices.
 
 ## Contents
 
@@ -48,6 +48,10 @@ enforces free tries and daily budget caps.
 | `src/operator-view.ts`                   | The operator's report of uses per model per day                                         |
 | `src/used-tokens.ts`                     | Tokens claimed or served; served ones saved to a JSON file until they expire            |
 | `src/pending-challenges.ts`              | Challenges already issued per `Idempotency-Key`, in memory                              |
+| `src/credit-ledger.ts`                   | Prepaid credit per account: balances, pending top-ups, held uses, history (in memory)   |
+| `src/credit-store.ts`                    | Saves and loads the credit as one JSON file, synced and written atomically              |
+| `src/credit-topups.ts`                   | Issues a top-up invoice under the cap and credits it once the node reports it `Paid`    |
+| `src/credit-spender.ts`                  | Charges one use to credit at its table price, only once it is served                    |
 | `src/smoke/l402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                               |
 | `src/smoke/image-hold-smoke.ts`          | Real-node test: holds pinned to the hold channel; delivered, failed and stuck images    |
 | `src/smoke/chat-provider-smoke.ts`       | Manual test against the real provider: a streamed answer and a cut at a small cap       |
@@ -58,34 +62,38 @@ enforces free tries and daily budget caps.
 Read from the environment only, once at start. A missing or malformed value stops the process with a message that names
 the variable, never its value.
 
-| Variable                                                  | Required | What                                                                                                               |
-| --------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
-| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                                          |
-| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                                   |
-| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                       |
-| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                             |
-| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models    |
-| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                          |
-| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                      |
-| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                                       |
-| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD`                    |
-| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                                         |
-| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                                              |
-| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                                    |
-| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`                           |
-| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                                                 |
-| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`                            |
-| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                                     |
-| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                                 |
-| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default `test-model`                                                            |
-| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                |
-| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                     |
-| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                         |
-| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                                        |
-| `USED_TOKENS_FILE`                                        | No       | Where served tokens are saved until they expire, default `data/used-tokens.json`                                   |
-| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                               |
-| `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                                     |
-| `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For` or `Forwarded`; unset, the TCP peer |
+| Variable                                                  | Required | What                                                                                                                  |
+| --------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
+| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                                             |
+| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                                      |
+| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                          |
+| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                                |
+| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models       |
+| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                             |
+| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                         |
+| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                                          |
+| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD`                       |
+| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                                            |
+| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                                                 |
+| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                                       |
+| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`                              |
+| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                                                    |
+| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`                               |
+| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                                        |
+| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                                    |
+| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default `test-model`                                                               |
+| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                   |
+| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                        |
+| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                            |
+| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                                           |
+| `USED_TOKENS_FILE`                                        | No       | Where served tokens are saved until they expire, default `data/used-tokens.json`                                      |
+| `CREDIT_CAP_USD_CENTS`                                    | No       | Most credit one account may hold, 1 to 100000 US cents, default `1000` (placeholder for one large voucher)            |
+| `CREDIT_FILE`                                             | No       | Where prepaid credit is saved, default `data/credit.json`; an unreadable file stops the start (`CREDIT_FILE_CORRUPT`) |
+| `CREDIT_UNPAID_TOPUPS_PER_CLIENT`                         | No       | Unpaid top-ups one client address may hold at once, 1 or more, default `20`                                           |
+| `CREDIT_UNPAID_TOPUPS_MAX`                                | No       | Unpaid top-ups held at once over all clients, 1 or more, default `10000`                                              |
+| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                                  |
+| `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                                        |
+| `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For` or `Forwarded`; unset, the TCP peer    |
 
 `FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
 host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
@@ -348,6 +356,87 @@ What is not guaranteed:
   with "route hop incoming_tlc_expiry is too small"), and the payer's own TLC adds that delta again: the user's
   worst-case hold is then about 8 hours (480 minutes) rather than 160 minutes. If fnn still refuses the route, it is
   built with fnn's default final expiry, and a forgotten routed hold could last about 24 hours or more.
+
+## Prepaid credit: `/v1/credit`
+
+Where a browser cannot run a Fiber node (iPhone), a voucher can be redeemed to **credit held by PayAsYouAsk**, valued in
+US cents. It is the only place the service holds value for a user: bought explicitly, labelled as held by PayAsYouAsk
+in every answer (`"heldBy": "PayAsYouAsk"`, header `X-Credit-Held-By: PayAsYouAsk`), and capped at
+`CREDIT_CAP_USD_CENTS`. Converting credit back to CKB is not offered.
+
+The device makes a random 32-byte **credit key** once and keeps it; it is sent as 43 unpadded base64url characters in
+`Authorization: Credit <creditKey>`. The account id is the SHA-256 of the key as 64 lowercase hex characters. The
+service stores account ids only. A reseller knows the account id, so it can add credit but never spend it.
+
+A voucher becomes credit when the reseller's node pays a top-up invoice to the service's node:
+
+1. `POST /v1/credit/topups` with `{"accountId": "<64 hex>", "valueUsdCents": "<digits>", "redemptionId": "<64 hex>"}`.
+   The answer is `201 {"paymentHash", "invoice", "amountShannons", "valueUsdCents", "heldBy"}`: a normal invoice for
+   the value at the current rate, with no routing fee (the reseller is the service's direct peer), expiring after
+   600 s. It is saved before it is answered. The same `redemptionId` always gets the same invoice.
+2. The reseller pays it, then sends `POST /v1/credit/topups/<paymentHash>/confirm`. The service reads its own invoice:
+   only `Paid` credits, once per payment hash, saved before the answer
+   `200 {"status": "credited", "balanceUsdCents", "heldBy"}`. A paid top-up is credited even if it lifts the credit
+   above the cap.
+
+Redemption is all or nothing. When balance plus pending top-ups plus the value would pass the cap, the top-up is
+refused with `409 CREDIT_CAP_REACHED` before any invoice exists: nothing is paid and the voucher stays redeemable.
+
+Unpaid top-ups are limited like unpaid challenges, keyed by the same client address: one client may hold at most
+`CREDIT_UNPAID_TOPUPS_PER_CLIENT` (past that `429 TOO_MANY_UNPAID` with `Retry-After` and `resumesAt`), and past
+`CREDIT_UNPAID_TOPUPS_MAX` held in all every new top-up waits with `503 SERVICE_BUSY`. Neither creates an invoice.
+
+`GET /v1/credit` with the credit key answers `{"heldBy", "balanceUsdCents", "reservedUsdCents",
+"pendingTopUpUsdCents", "capUsdCents", "history", "simulated"}`; `history` holds the last 100 entries
+`{"kind": "topup" | "use", "amountUsdCents", "model"?, "atMs", "balanceAfterUsdCents"}`.
+
+`POST /v1/chat` and `POST /v1/images` with `Authorization: Credit <creditKey>` charge the use to credit instead of a
+`402`, at exactly the model's price in US cents. A chat answer streams as for a paid use; an image is made within
+the request and answered `200` with its bytes. Both carry `X-Credit-Held-By`. A chat stream starts before anything
+is charged, so it carries `X-Credit-Price-Usd-Cents` and states the charge only in its last line,
+`{"done": true, "model", "finishReason", "chargedUsdCents", "heldBy"}`; an image reply carries
+`X-Credit-Charged-Usd-Cents`. The credit is held only after every check that costs nothing (model, caps), so concurrent uses can never overdraw it. A use
+that fails, is refused or is cut off is **not charged**, even after part of a chat answer was sent: a cut answer ends
+with `{"error": "ANSWER_INTERRUPTED", "notCharged": true}`, a refused image with `422 CONTENT_REFUSED`, a failed one
+with `503 IMAGE_NOT_DELIVERED`.
+
+| Code                                         | Status | Meaning                                                                       |
+| -------------------------------------------- | ------ | ----------------------------------------------------------------------------- |
+| `CREDIT_KEY_INVALID`                         | 401    | `Authorization: Credit` is missing or not 43 base64url characters             |
+| `CREDIT_ACCOUNT_UNKNOWN`                     | 401    | No credit was ever added to this account                                      |
+| `CREDIT_INSUFFICIENT`                        | 402    | The credit not already held by a use is below the price; not charged          |
+| `ACCOUNT_INVALID`                            | 400    | The account id is not 64 lowercase hex characters                             |
+| `CREDIT_VALUE_INVALID`                       | 400    | The value is not a positive whole number of US cents                          |
+| `REDEMPTION_ID_INVALID`                      | 400    | The redemption id is not 64 lowercase hex characters                          |
+| `TOPUP_UNKNOWN`                              | 404    | No top-up with this payment hash                                              |
+| `CREDIT_CAP_REACHED`                         | 409    | The credit would pass the cap; no invoice, nothing paid                       |
+| `REDEMPTION_ID_REUSED`                       | 409    | The redemption id was used for another account or value                       |
+| `TOPUP_ALREADY_CREDITED`                     | 409    | This redemption was already credited                                          |
+| `TOO_MANY_UNPAID`                            | 429    | This client holds too many unpaid top-ups; no invoice, resumes at `resumesAt` |
+| `TOPUP_NOT_PAID`                             | 409    | The node reports the top-up invoice `Cancelled` or `Expired`                  |
+| `INVOICE_ABOVE_QUOTE`                        | 502    | The node's invoice asks more than the quote; it is never handed out           |
+| `INVOICE_UNCONFIRMED`, `PAYMENT_UNCONFIRMED` | 503    | We can't confirm yet: send the same request again                             |
+| `SERVICE_BUSY`                               | 503    | Too many unpaid top-ups are held: retry later                                 |
+| `CREDIT_UNSAVED`                             | 503    | The credit file could not be written yet: send the same request again         |
+| `RATE_STALE`, `RATE_MISSING`                 | 503    | No usable rate: no invoice                                                    |
+| `MODEL_CAP_REACHED`, `DAILY_CAP_REACHED`     | 503    | As for a paid use; no credit held                                             |
+
+The cap and the prices are placeholders (simulated), so `GET /v1/credit` says `"simulated": true`.
+
+What is not guaranteed:
+
+- Credit is held by PayAsYouAsk: it rests on the service's records, not on the user's channel. A lost credit key is
+  lost credit; there is no recovery.
+- Uses are saved in the background: a crash can lose about a second of deductions (in the user's favour). Top-ups and
+  credits are saved before they are answered.
+- A top-up still unpaid holds cap room for its invoice expiry plus an hour, and top-up requests carry no credential:
+  anyone who knows an account id can hold its room that long (a delay, never a loss). A top-up paid after that is still
+  credited, so the credit can end slightly above the cap.
+- A top-up that ended unpaid stays in `CREDIT_FILE`, which grows with every top-up asked for. Pruning ended top-ups,
+  and a reseller credential on top-up requests, are follow-ups.
+- An image is made within the request; a proxy that cuts the request sooner cuts the answer, and nothing is
+  charged. Once the bytes are written the use is charged, even if the connection drops while they travel.
+- The service has no CORS header, so a page must call `/v1/credit` from the same origin.
 
 ## Routes: `GET /v1/routes`
 
