@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { constantTimeEqual, type VoucherRedeemRefusalCode } from "@payasyouask/core";
+import {
+  constantTimeEqual,
+  CREDIT_HELD_BY,
+  type VoucherRedeemRefusalCode,
+} from "@payasyouask/core";
 import { dashboardJson, type DashboardView } from "#src/dashboard.ts";
 import { renderDashboardPage } from "#src/dashboard-page.ts";
 import type { IssueResult } from "#src/issue-vouchers.ts";
 import type { Logger } from "#src/logger.ts";
 import type { GiftRefusalCode, MakeGiftResult } from "#src/make-gift.ts";
+import type { RedeemCredit, RedeemCreditRefusalCode } from "#src/redeem-credit.ts";
 import type { RedeemedTransfer, RedeemVoucher } from "#src/redeem-voucher.ts";
 
 export type ResellerServerOptions = {
@@ -14,6 +19,8 @@ export type ResellerServerOptions = {
   readonly issue: (input: { count: number; valueUsdCents: bigint }) => Promise<IssueResult>;
   /** Swaps the giver's own voucher code for a gift code; public, like redeeming. */
   readonly gift: (input: { code: string }) => Promise<MakeGiftResult>;
+  /** Without it, `/v1/redeem-credit` does not exist. */
+  readonly redeemCredit?: RedeemCredit;
   readonly operatorToken: string;
   /** Without it, no CORS headers are sent and only same-origin pages can call the kit. */
   readonly appOrigin?: string;
@@ -36,13 +43,15 @@ const UNCONFIRMED_RETRY_AFTER_SEC = 10;
 const CODE_MAX_LENGTH = 100;
 const ADDRESS_MAX_LENGTH = 1000;
 const VALUE_PATTERN = /^\d{1,7}$/;
-const PUBLIC_PATHS = new Set(["/health", "/v1/redeem", "/v1/gifts"]);
+const ACCOUNT_MAX_LENGTH = 64;
+const PUBLIC_PATHS = new Set(["/health", "/v1/redeem", "/v1/redeem-credit", "/v1/gifts"]);
 const BASIC_REALM = 'Basic realm="reseller"';
 // The page has no script and loads nothing; its one style element is inline.
 const PAGE_HEADERS: Readonly<Record<string, string>> = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; " +
+    "frame-ancestors 'none'",
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
@@ -66,6 +75,32 @@ const REFUSAL_MESSAGE: Readonly<Record<VoucherRedeemRefusalCode, string>> = {
   VOUCHER_UNKNOWN: "This code was not issued by this reseller.",
   VOUCHER_USED: "This code was already used.",
   VOUCHER_EXPIRED: "This gift link has expired. Ask the person who sent it for a new one.",
+};
+
+const CREDIT_REFUSAL_STATUS: Readonly<Record<RedeemCreditRefusalCode, number>> = {
+  VOUCHER_FORMAT_INVALID: 400,
+  VOUCHER_CHECKSUM_INVALID: 400,
+  ACCOUNT_INVALID: 400,
+  VOUCHER_UNKNOWN: 404,
+  VOUCHER_USED: 409,
+  CREDIT_CAP_REACHED: 409,
+  CREDIT_VALUE_INVALID: 409,
+  CREDIT_PAYMENT_FAILED: 409,
+  VOUCHER_EXPIRED: 410,
+};
+
+const CREDIT_REFUSAL_MESSAGE: Readonly<Record<RedeemCreditRefusalCode, string>> = {
+  VOUCHER_FORMAT_INVALID: REFUSAL_MESSAGE.VOUCHER_FORMAT_INVALID,
+  VOUCHER_CHECKSUM_INVALID: REFUSAL_MESSAGE.VOUCHER_CHECKSUM_INVALID,
+  ACCOUNT_INVALID: "This is not a credit account.",
+  VOUCHER_UNKNOWN: REFUSAL_MESSAGE.VOUCHER_UNKNOWN,
+  VOUCHER_USED: REFUSAL_MESSAGE.VOUCHER_USED,
+  CREDIT_CAP_REACHED:
+    "This voucher would take your credit above its cap. Nothing was paid; the code still works.",
+  CREDIT_VALUE_INVALID:
+    "This voucher cannot become credit. Nothing was paid; the code still works.",
+  CREDIT_PAYMENT_FAILED: "The payment did not go through. Nothing was paid; the code still works.",
+  VOUCHER_EXPIRED: REFUSAL_MESSAGE.VOUCHER_EXPIRED,
 };
 
 const GIFT_REFUSAL_STATUS: Readonly<Record<GiftRefusalCode, number>> = {
@@ -182,6 +217,54 @@ export function createResellerServer(options: ResellerServerOptions): Server {
     };
   };
 
+  const redeemCreditReply = async (redeemCredit: RedeemCredit, json: unknown): Promise<Reply> => {
+    if (!isRecord(json)) return error(400, "BODY_INVALID");
+    const { code, accountId } = json;
+    if (
+      typeof code !== "string" ||
+      typeof accountId !== "string" ||
+      code.length > CODE_MAX_LENGTH ||
+      accountId.length > ACCOUNT_MAX_LENGTH
+    ) {
+      return error(400, "BODY_INVALID");
+    }
+    const result = await redeemCredit({ code, accountId });
+    if ("refuse" in result) {
+      return {
+        status: CREDIT_REFUSAL_STATUS[result.refuse],
+        body: { error: result.refuse, message: CREDIT_REFUSAL_MESSAGE[result.refuse] },
+      };
+    }
+    if ("unavailable" in result) {
+      return {
+        status: 503,
+        body: { error: result.unavailable, message: "Nothing was paid. Try again shortly." },
+        headers: { "retry-after": String(UNAVAILABLE_RETRY_AFTER_SEC) },
+      };
+    }
+    if ("credited" in result) {
+      return {
+        status: 200,
+        body: {
+          status: "credited",
+          valueUsdCents: String(result.credited.valueUsdCents),
+          balanceUsdCents: String(result.credited.balanceUsdCents),
+          heldBy: CREDIT_HELD_BY,
+        },
+      };
+    }
+    return {
+      status: 202,
+      body: {
+        status: "unconfirmed",
+        message: "We can't confirm the credit yet. Try again with the same code and account.",
+        valueUsdCents: String(result.unconfirmed.valueUsdCents),
+        heldBy: CREDIT_HELD_BY,
+      },
+      headers: { "retry-after": String(UNCONFIRMED_RETRY_AFTER_SEC) },
+    };
+  };
+
   const issueReply = async (json: unknown): Promise<Reply> => {
     if (!isRecord(json)) return error(400, "BODY_INVALID");
     const { count, valueUsdCents } = json;
@@ -257,6 +340,12 @@ export function createResellerServer(options: ResellerServerOptions): Server {
       if (method !== "GET") return error(405, "METHOD_NOT_ALLOWED");
       if (!isOperator(request, options.operatorToken)) return error(401, "UNAUTHORIZED");
       return { status: 200, body: dashboardJson(options.dashboard()) };
+    }
+    const { redeemCredit } = options;
+    if (path === "/v1/redeem-credit" && redeemCredit !== undefined) {
+      if (method !== "POST") return error(405, "METHOD_NOT_ALLOWED");
+      const body = await readJson(request);
+      return "json" in body ? redeemCreditReply(redeemCredit, body.json) : body;
     }
     if (path === "/v1/redeem" || path === "/v1/vouchers" || path === "/v1/gifts") {
       if (method !== "POST") return error(405, "METHOD_NOT_ALLOWED");

@@ -8,6 +8,7 @@ import {
 import { pollUntil } from "@payasyouask/fiber";
 import type { Logger } from "#src/logger.ts";
 import type {
+  GiftRecord,
   RedeemedRecord,
   SendingRecord,
   VoucherRecord,
@@ -50,7 +51,46 @@ export type RedeemVoucherOptions = {
   readonly now: () => number;
 };
 
-const voucherIdOf = (id: string): string => id.slice(0, 12);
+export const voucherIdOf = (id: string): string => id.slice(0, 12);
+
+export type ResolvedCode = { readonly id: string; readonly gift: GiftRecord | undefined };
+
+// A gift code spends the voucher it was made from, so both codes share one single claim.
+export function resolveVoucherCode(
+  store: Pick<VoucherStore, "getGift">,
+  codeBytes: Uint8Array,
+): ResolvedCode {
+  const codeId = voucherRecordId(codeBytes);
+  const gift = store.getGift(codeId);
+  return { id: gift?.voucherId ?? codeId, gift };
+}
+
+// Only an unclaimed voucher expires: a redemption begun in time still finishes after it.
+export const isGiftExpired = (
+  store: Pick<VoucherStore, "get">,
+  { id, gift }: ResolvedCode,
+  nowMs: number,
+): boolean => gift !== undefined && store.get(id)?.state === "issued" && nowMs >= gift.expiresAtMs;
+
+export type InFlight<T> = {
+  readonly get: (id: string) => Promise<T> | undefined;
+  readonly track: (id: string, work: Promise<T>) => Promise<T>;
+};
+
+// One redemption per code at a time; a second request for the same destination waits for it.
+export function createInFlight<T>(): InFlight<T> {
+  const running = new Map<string, Promise<T>>();
+  return {
+    get: (id) => running.get(id),
+    track: (id, work) => {
+      const tracked = work.finally(() => {
+        if (running.get(id) === tracked) running.delete(id);
+      });
+      running.set(id, tracked);
+      return tracked;
+    },
+  };
+}
 
 const transferOf = (record: SendingRecord | RedeemedRecord): RedeemedTransfer => ({
   txHash: record.txHash,
@@ -72,8 +112,8 @@ export async function reserveSendingInputs(
 
 export function createRedeemVoucher(options: RedeemVoucherOptions): RedeemVoucher {
   const { store, wallet, queue, logger } = options;
-  // One redemption per code at a time; a second request for the same address waits for it.
-  const inFlight = new Map<string, Promise<RedeemResult>>();
+  const inFlight = createInFlight<RedeemResult>();
+  const track = inFlight.track;
 
   const confirm = async (id: string, record: SendingRecord): Promise<RedeemResult> => {
     const log = logger.child({ voucherId: voucherIdOf(id), txHash: record.txHash });
@@ -163,31 +203,16 @@ export function createRedeemVoucher(options: RedeemVoucherOptions): RedeemVouche
     return confirm(id, sent);
   };
 
-  const track = (id: string, work: Promise<RedeemResult>): Promise<RedeemResult> => {
-    const tracked = work.finally(() => {
-      if (inFlight.get(id) === tracked) inFlight.delete(id);
-    });
-    inFlight.set(id, tracked);
-    return tracked;
-  };
-
   return async ({ code, address }) => {
     const parsed = parseVoucherCode(code);
     if ("refuse" in parsed) return { refuse: parsed.refuse };
     const addressCheck = await wallet.checkAddress(address);
     if ("refuse" in addressCheck) return { refuse: addressCheck.refuse };
-    const codeId = voucherRecordId(parsed.ok);
-    // A gift code spends the voucher it was made from, so both codes share one single claim.
-    const gift = store.getGift(codeId);
-    const id = gift?.voucherId ?? codeId;
+    const resolved = resolveVoucherCode(store, parsed.ok);
+    const { id } = resolved;
     for (;;) {
       const running = inFlight.get(id);
-      // Only an unclaimed voucher expires: a redemption begun in time still finishes after it.
-      if (
-        gift !== undefined &&
-        store.get(id)?.state === "issued" &&
-        options.now() >= gift.expiresAtMs
-      ) {
+      if (isGiftExpired(store, resolved, options.now())) {
         logger.info("redemption refused", {
           voucherId: voucherIdOf(id),
           refusal: "VOUCHER_EXPIRED",

@@ -44,6 +44,21 @@ describe("createQuoteBook", () => {
     });
   });
 
+  it("quotes a given number of US cents with no routing fee, for a top-up", () => {
+    const { book } = setup(at(1_000_000n));
+    expect(book.quoteUsdCents(500n)).toMatchObject({
+      ok: { priceUsdCents: 500n, priceShannons: 50_000_000_000n, feeShannons: 0n },
+    });
+  });
+
+  it("refuses a top-up quote with RATE_STALE or RATE_MISSING as for a model", () => {
+    expect(setup(at(1_000_000n, NOW_MS - MAX_AGE_MS)).book.quoteUsdCents(500n)).toEqual({
+      refuse: "RATE_STALE",
+    });
+    expect(setup(undefined).book.quoteUsdCents(500n)).toEqual({ refuse: "RATE_MISSING" });
+    expect(setup(at(0n)).book.quoteUsdCents(500n)).toEqual({ refuse: "RATE_MISSING" });
+  });
+
   it("changes every quote when the rate changes", () => {
     const { book, state } = setup(at(1_000_000n));
     const before = book.list();
@@ -85,7 +100,7 @@ describe("createQuoteBook", () => {
     expect(book.has("test-model")).toBe(true);
   });
 
-  it("refuses a fee rate outside 0 to 1,000,000 ppm when it is built, with FEE_RATE_INVALID", () => {
+  it("refuses a fee rate outside 0 to 1,000,000 ppm at build with FEE_RATE_INVALID", () => {
     for (const feeRatePpm of [-1n, 1_000_001n]) {
       expect(() =>
         createQuoteBook({

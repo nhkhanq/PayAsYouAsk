@@ -23,6 +23,8 @@ export type ResellerConfig = CkbConfig & {
   readonly lowFloatThresholdShannons: bigint;
   readonly channelPollIntervalMs: number;
   readonly feeLedgerFile: string;
+  /** Without it, vouchers cannot be redeemed to credit. */
+  readonly serviceUrl?: string;
   readonly secretValues: readonly string[];
 };
 
@@ -164,6 +166,21 @@ function readFiberRpcUrl(env: Env, hasToken: boolean): string {
   return value;
 }
 
+function readServiceUrl(env: Env): string | undefined {
+  const value = optional(env, "SERVICE_URL");
+  if (value === undefined) return undefined;
+  const url = URL.parse(value);
+  const isAllowed =
+    url !== null &&
+    url.username === "" &&
+    url.password === "" &&
+    (url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHost(url.hostname)));
+  if (!isAllowed) {
+    throw invalid("SERVICE_URL", "an https URL, or http on a loopback address, with no user name");
+  }
+  return value.replace(/\/+$/, "");
+}
+
 function readServicePubkey(env: Env): string {
   const value = required(env, "SERVICE_NODE_PUBKEY");
   if (!PUBKEY_PATTERN.test(value)) {
@@ -231,6 +248,7 @@ export function loadResellerConfig(env: Env): ResellerConfig {
   const appOrigin = readAppOrigin(env);
   const fiberRpcToken = optional(env, "FIBER_RPC_TOKEN");
   const fiberRpcUrl = readFiberRpcUrl(env, fiberRpcToken !== undefined);
+  const serviceUrl = readServiceUrl(env);
   // An RPC URL may carry an API key, so it is redacted like a secret.
   const secretValues = [
     operatorToken,
@@ -251,6 +269,7 @@ export function loadResellerConfig(env: Env): ResellerConfig {
     lowFloatThresholdShannons: readLowFloatThresholdShannons(env),
     channelPollIntervalMs: readChannelPollIntervalMs(env),
     feeLedgerFile: readFeeLedgerFile(env, ckb),
+    ...(serviceUrl === undefined ? {} : { serviceUrl }),
     secretValues,
   };
 }

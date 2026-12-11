@@ -5,8 +5,9 @@ voucher's CKB on layer 1 to the user's in-page node, which then opens a one-way 
 sold, open channels, routing fees earned and float; closes spent or idle channels and opens new channels to the
 service.
 
-Today the kit issues and redeems vouchers on CKB testnet, turns a voucher into a gift link, and shows the reseller a dashboard of vouchers, channels,
-routing fees and float. Closing channels and opening new ones to the service are still to come.
+Today the kit issues and redeems vouchers on CKB testnet, turns a voucher into a gift link, redeems a voucher to
+prepaid credit held by PayAsYouAsk by paying the service from the kit's own node, and shows the reseller a dashboard of
+vouchers, channels, routing fees and float. Closing channels and opening new ones to the service are still to come.
 
 ## May depend on
 
@@ -36,6 +37,8 @@ routing fees and float. Closing channels and opening new ones to the service are
 | `src/voucher-store.ts`                | The voucher and gift records: single-use claim, atomic JSON file           |
 | `src/make-gift.ts`                    | Swaps an unredeemed voucher for a gift code that expires; stores its hash  |
 | `src/redeem-voucher.ts`               | Checks a code and an address, claims the code, pays it once, waits for CKB |
+| `src/redeem-credit.ts`                | Redeems a code to credit: pays the service's top-up invoice once, confirms |
+| `src/service-client.ts`               | Asks the service for a top-up invoice and confirms it, with a timeout      |
 | `src/voucher-wallet.ts`               | The wallet interface, CKB status to poll state, one transfer at a time     |
 | `src/ccc-voucher-wallet.ts`           | The wallet on CCC: address check, build, sign, broadcast, read status      |
 | `src/voucher-summary.ts`              | Voucher counts and values by state, for the dashboard                      |
@@ -69,6 +72,7 @@ routing fees and float. Closing channels and opening new ones to the service are
 | `FEE_LEDGER_FILE`                | required            | The routing-fee ledger (JSON); not the voucher or key file |
 | `LOW_FLOAT_THRESHOLD_CKB`        | `1000`              | Alert when float is at or below this; a placeholder        |
 | `CHANNEL_POLL_INTERVAL_SEC`      | `60`                | How often the node's channels are read (5 to 3,600)        |
+| `SERVICE_URL`                    | none                | The service; https, or http on loopback. Turns on credit   |
 
 The rate variable's full name is `VOUCHER_CKB_RATE_MICRO_USD_CENTS_PER_CKB`.
 
@@ -133,6 +137,30 @@ Gifts are kept in the voucher file under a `gifts` key, and the file version sta
 gift links loads such a file but drops the `gifts` key at its next save, so rolling back to it ends every gift link
 made so far (the vouchers themselves are kept, and their own codes still redeem).
 
+`POST /v1/redeem-credit` (only when `SERVICE_URL` is set): body `{ "code": "PAYA-...", "accountId": "<64 hex>" }`,
+the account id of a device that cannot run a Fiber node. The voucher becomes **credit held by PayAsYouAsk**, worth its
+value in US cents. The kit asks the service for a top-up invoice for the voucher's value, saves its payment hash to the
+voucher file (flushed to disk), then pays it from the kit's own node over its direct channel to the service, with no
+routing fee, and asks the service to confirm. The service credits the account only once its own node reports the
+invoice `Paid`.
+
+| Status | Body                                                               | Meaning                                                |
+| ------ | ------------------------------------------------------------------ | ------------------------------------------------------ |
+| `200`  | `status: "credited"`, `valueUsdCents`, `balanceUsdCents`, `heldBy` | Redeemed to credit held by PayAsYouAsk                 |
+| `202`  | `status: "unconfirmed"`, `valueUsdCents`, `heldBy`                 | We can't confirm yet: retry, same code, same account   |
+| `400`  | `VOUCHER_FORMAT_INVALID`, `VOUCHER_CHECKSUM_INVALID`               | Not a code, or a typing mistake                        |
+| `400`  | `ACCOUNT_INVALID`, `BODY_INVALID`, `BODY_TOO_LARGE`                | The request itself; code untouched                     |
+| `404`  | `VOUCHER_UNKNOWN`                                                  | Not issued by this kit                                 |
+| `409`  | `VOUCHER_USED`                                                     | Redeemed, or being redeemed, elsewhere                 |
+| `409`  | `CREDIT_CAP_REACHED`, `CREDIT_VALUE_INVALID`                       | The service refused it; nothing paid; code still works |
+| `409`  | `CREDIT_PAYMENT_FAILED`                                            | The payment ended `Failed`; nothing paid; code works   |
+| `410`  | `VOUCHER_EXPIRED`                                                  | A gift code past its expiry; voucher untouched         |
+| `503`  | `SERVICE_UNAVAILABLE`, `PAYMENT_UNAVAILABLE`                       | Nothing was paid; code untouched                       |
+
+A retry after `202` never pays again: it asks the node about the saved payment hash first and sends only if the node
+has no payment for it. The voucher file keeps such codes as `crediting` and then `credited`; the dashboard counts
+`credited` as redeemed (with no CKB sent on layer 1) and `crediting` as being redeemed.
+
 `GET /dashboard` (operator): the dashboard page. The browser asks for a user name and password; the password is the
 `OPERATOR_TOKEN`, the user name is ignored. `GET /v1/dashboard` (operator, `Authorization: Bearer <OPERATOR_TOKEN>`):
 the same numbers as JSON, amounts as strings of shannons or US cents:
@@ -152,7 +180,8 @@ the same numbers as JSON, amounts as strings of shannons or US cents:
 
 Neither route carries a user's key, address or transaction, a payment hash, a channel outpoint or a voucher id, and
 the kit never sees what anyone asks the AI. Neither gets CORS headers. The page sends no script and loads nothing from
-elsewhere. The kit only reads its node's channels (`list_channels`); it never opens, changes or closes one. When float
+elsewhere. The kit reads its node's channels (`list_channels`) and never opens, changes or closes one; with
+`SERVICE_URL` set it also pays the service's top-up invoices for vouchers redeemed to credit. When float
 falls to the threshold the log gets one `warn` (`float low`), and one `info` (`float recovered`) when it rises
 above it again.
 
@@ -210,6 +239,12 @@ not build the transfer, the file could not be written, or an unexpected error be
   of a reseller node with user channels.
 - After a failed or unanswered read the dashboard shows the last good numbers with their time and does not say
   whether float is low.
+- Credit is held by PayAsYouAsk, not by the user's channel or the kit. Whether fnn refuses a second payment for a
+  payment hash it already paid has not been checked; the kit never relies on it, and polls the saved hash before any
+  send. If the kit's node reports `Success` but the service refuses the confirm, the code stays `crediting` until the
+  operator looks at it.
+- A top-up the kit requested but never paid holds room under the account's credit cap at the service for about an
+  hour.
 
 ## Run
 

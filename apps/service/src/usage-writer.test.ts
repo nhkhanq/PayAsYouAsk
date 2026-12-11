@@ -68,7 +68,7 @@ describe("createUsageWriter", () => {
     expect(writes).toEqual([1, 2]);
   });
 
-  it("reports the first failed write once, retries until one succeeds, then reports recovery", async () => {
+  it("reports a failed write once, retries until one works, then reports recovery", async () => {
     const { writer, writes, errors, recoveries, disk, change } = setup();
     disk.failures = 2;
     change(1);
@@ -100,6 +100,26 @@ describe("createUsageWriter", () => {
     disk.failures = 1;
     change(1);
     expect(await writer.flush()).toBe(false);
+    expect(await writer.flush()).toBe(true);
+  });
+
+  it("never answers saved for two overlapping flushes whose writes fail", async () => {
+    const { writer, writes, disk, change } = setup();
+    let release = (): void => undefined;
+    disk.hold = new Promise((resolve) => {
+      release = resolve;
+    });
+    change(1);
+    await vi.advanceTimersByTimeAsync(DELAY_MS);
+    change(2);
+    const first = writer.flush();
+    const second = writer.flush();
+    disk.hold = undefined;
+    // The running write and both flushes' writes fail.
+    disk.failures = 3;
+    release();
+    expect(await Promise.all([first, second])).toEqual([false, false]);
+    expect(writes).toEqual([1, 2, 2]);
     expect(await writer.flush()).toBe(true);
   });
 

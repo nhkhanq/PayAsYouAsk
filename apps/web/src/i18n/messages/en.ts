@@ -154,7 +154,7 @@ export const en = {
   "node.credit.title": "Credit mode on this browser",
   "node.credit.body":
     "This browser can't run the payment node that keeps your balance in your channel. Here, a " +
-    "redeemed voucher would become credit with {brand} instead: bought explicitly, shown as " +
+    "redeemed voucher would become credit held by {brand} instead: bought explicitly, shown as " +
     "credit, and capped at one large voucher.",
   "node.credit.howTo":
     "For a balance in your own channel, open this page in Chrome or Edge on Android or a computer.",

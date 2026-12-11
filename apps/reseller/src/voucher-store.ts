@@ -14,6 +14,15 @@ type TransferFields = IssuedFields & {
   readonly signedTx: string;
 };
 
+type CreditFields = IssuedFields & {
+  /** `credit:<accountId>`, so a claim for another account or an address never matches it. */
+  readonly address: string;
+  readonly accountId: string;
+  readonly paymentHashHex: string;
+  readonly invoice: string;
+  readonly amountShannons: bigint;
+};
+
 export type IssuedRecord = IssuedFields & { readonly state: "issued" };
 /** Held in memory only while a transfer is being prepared; saved as `issued`. */
 export type ClaimedRecord = IssuedFields & { readonly state: "claimed"; readonly address: string };
@@ -23,7 +32,16 @@ export type RedeemedRecord = TransferFields & {
   readonly state: "redeemed";
   readonly redeemedAtMs: number;
 };
-export type VoucherRecord = IssuedRecord | ClaimedRecord | SendingRecord | RedeemedRecord;
+/** The top-up's payment hash is saved before it is paid, so a resume polls it and never resends. */
+export type CreditingRecord = CreditFields & { readonly state: "crediting" };
+export type CreditedRecord = CreditFields & {
+  readonly state: "credited";
+  readonly creditedAtMs: number;
+};
+export type VoucherRecord =
+  IssuedRecord | ClaimedRecord | SendingRecord | RedeemedRecord | CreditingRecord | CreditedRecord;
+
+export const creditDestination = (accountId: string): string => `credit:${accountId}`;
 
 export type NewVoucher = { readonly id: string } & IssuedFields;
 
@@ -44,7 +62,7 @@ export type VoucherFile = {
 export type ClaimResult =
   | { readonly claimed: ClaimedRecord }
   | { readonly inProgress: ClaimedRecord }
-  | { readonly resume: SendingRecord | RedeemedRecord }
+  | { readonly resume: SendingRecord | RedeemedRecord | CreditingRecord | CreditedRecord }
   | { readonly refuse: "VOUCHER_UNKNOWN" | "VOUCHER_USED" };
 
 export type VoucherStoreErrorCode =
@@ -75,6 +93,14 @@ export type VoucherStore = {
     transfer: Pick<TransferFields, "amountShannons" | "txHash" | "signedTx">,
   ) => Promise<SendingRecord>;
   readonly markRedeemed: (id: string, redeemedAtMs: number) => Promise<void>;
+  /** Resolves once the file holds the top-up's payment hash; only then may it be paid. */
+  readonly markCrediting: (
+    id: string,
+    topUp: Pick<CreditFields, "paymentHashHex" | "invoice" | "amountShannons">,
+  ) => Promise<CreditingRecord>;
+  readonly markCredited: (id: string, creditedAtMs: number) => Promise<void>;
+  /** Only after the payment ended `Failed`: nothing was paid, so the code is redeemable again. */
+  readonly releaseCrediting: (id: string) => Promise<void>;
   readonly get: (id: string) => VoucherRecord | undefined;
   /** A copy for reading: changing it changes nothing in the store. */
   readonly list: () => readonly VoucherRecord[];
@@ -101,6 +127,7 @@ const FILE_VERSION = 1;
 const ID_PATTERN = /^[0-9a-f]{64}$/;
 const HEX_PATTERN = /^0x[0-9a-f]*$/;
 const AMOUNT_PATTERN = /^\d{1,30}$/;
+const PAYMENT_HASH_PATTERN = /^0x[0-9a-f]{64}$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -109,12 +136,44 @@ const isTime = (value: unknown): value is number =>
 const isAmount = (value: unknown): value is string =>
   typeof value === "string" && AMOUNT_PATTERN.test(value);
 
+function parseCreditRecord(
+  value: Record<string, unknown>,
+  issued: IssuedFields,
+): CreditingRecord | CreditedRecord | undefined {
+  const { accountId, address, paymentHashHex, invoice, amountShannons } = value;
+  const isValid =
+    typeof accountId === "string" &&
+    ID_PATTERN.test(accountId) &&
+    address === creditDestination(accountId) &&
+    typeof paymentHashHex === "string" &&
+    PAYMENT_HASH_PATTERN.test(paymentHashHex) &&
+    typeof invoice === "string" &&
+    invoice !== "" &&
+    isAmount(amountShannons);
+  if (!isValid) return undefined;
+  const credit = {
+    ...issued,
+    address,
+    accountId,
+    paymentHashHex,
+    invoice,
+    amountShannons: BigInt(amountShannons),
+  };
+  if (value.state === "crediting") return { state: "crediting", ...credit };
+  return isTime(value.creditedAtMs)
+    ? { state: "credited", ...credit, creditedAtMs: value.creditedAtMs }
+    : undefined;
+}
+
 function parseRecord(value: unknown): VoucherRecord | undefined {
   if (!isRecord(value) || !isAmount(value.valueUsdCents) || !isTime(value.issuedAtMs)) {
     return undefined;
   }
   const issued = { valueUsdCents: BigInt(value.valueUsdCents), issuedAtMs: value.issuedAtMs };
   if (value.state === "issued") return { state: "issued", ...issued };
+  if (value.state === "crediting" || value.state === "credited") {
+    return parseCreditRecord(value, issued);
+  }
   const { address, amountShannons, txHash, signedTx } = value;
   if (
     typeof address !== "string" ||
@@ -382,6 +441,54 @@ export function createVoucherStore(options: {
         throw error;
       }
       return sending;
+    },
+    markCrediting: async (id, topUp) => {
+      const record = records.get(id);
+      if (record?.state !== "claimed" || !record.address.startsWith(creditDestination(""))) {
+        throw stateError(id, "claimed for credit");
+      }
+      const accountId = record.address.slice(creditDestination("").length);
+      const crediting: CreditingRecord = {
+        state: "crediting",
+        valueUsdCents: record.valueUsdCents,
+        issuedAtMs: record.issuedAtMs,
+        address: record.address,
+        accountId,
+        ...topUp,
+      };
+      records.set(id, crediting);
+      try {
+        await save();
+      } catch (error) {
+        // Recovered: nothing was paid, so the claim goes back to what it was for release.
+        if (records.get(id) === crediting) records.set(id, record);
+        throw error;
+      }
+      return crediting;
+    },
+    markCredited: async (id, creditedAtMs) => {
+      const record = records.get(id);
+      if (record?.state === "credited") return;
+      if (record?.state !== "crediting") throw stateError(id, "crediting");
+      records.set(id, { ...record, state: "credited", creditedAtMs });
+      await save();
+    },
+    releaseCrediting: async (id) => {
+      const record = records.get(id);
+      if (record?.state !== "crediting") throw stateError(id, "crediting");
+      const issued: IssuedRecord = {
+        state: "issued",
+        valueUsdCents: record.valueUsdCents,
+        issuedAtMs: record.issuedAtMs,
+      };
+      records.set(id, issued);
+      try {
+        await save();
+      } catch (error) {
+        // Recovered: the file still says crediting, so memory does too; a resume polls again.
+        if (records.get(id) === issued) records.set(id, record);
+        throw error;
+      }
     },
     markRedeemed: async (id, redeemedAtMs) => {
       const record = records.get(id);

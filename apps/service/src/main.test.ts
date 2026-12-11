@@ -208,6 +208,25 @@ describe("service entry point", () => {
     expect(run.stderr).not.toMatch(/\bat /);
   });
 
+  it("exits with code 1 naming a malformed CREDIT_FILE, never echoing it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "service-main-"));
+    const creditFile = join(dir, "credit.json");
+    writeFileSync(creditFile, "private-looking-content");
+    const run = await runMain({
+      FIBER_RPC_URL: "http://127.0.0.1:1",
+      FIBER_CURRENCY: "Fibd",
+      L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+      USAGE_FILE: join(dir, "usage.json"),
+      USED_TOKENS_FILE: join(dir, "used-tokens.json"),
+      CREDIT_FILE: creditFile,
+    });
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain("CREDIT_FILE_CORRUPT");
+    expect(run.stderr).toContain("CREDIT_FILE");
+    expect(run.stderr).not.toContain("private-looking-content");
+    expect(run.stderr).not.toMatch(/\bat /);
+  });
+
   it("refuses a token the last run saved, and saves one served just before a stop", async () => {
     const node = await startPaidInvoiceNode();
     const dir = mkdtempSync(join(tmpdir(), "service-main-"));

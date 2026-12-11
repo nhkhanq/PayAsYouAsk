@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { L402Grant } from "@payasyouask/core";
+import { creditAccountId, formatCreditKey, type L402Grant } from "@payasyouask/core";
 import { FiberRpcError, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ChannelRoutesResult } from "#src/channel-routes.ts";
@@ -9,6 +9,10 @@ import { createChatGateway, type ChatRoute } from "#src/chat-gateway.ts";
 import { CHAT_MODELS, chatQuoteTable, offeredChatModels } from "#src/chat-models.ts";
 import { ChatProviderError, type ChatProvider } from "#src/chat-provider.ts";
 import { loadServiceConfig } from "#src/config.ts";
+import { createCreditLedger, type TopUpLimits } from "#src/credit-ledger.ts";
+import { createCreditSpender } from "#src/credit-spender.ts";
+import { createCreditTopUps } from "#src/credit-topups.ts";
+import { createSimulatedImageGenerator, type ImageGenerator } from "#src/image-generator.ts";
 import { createImageJobs } from "#src/image-jobs.ts";
 import type { HoldInvoiceNode, InvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate, type L402Gate } from "#src/l402-gate.ts";
@@ -1642,5 +1646,389 @@ describe("response headers and cross-origin rules", () => {
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       await response.arrayBuffer();
     }
+  });
+});
+
+describe("credit routes", () => {
+  const KEY_BYTES = new Uint8Array(32).fill(5);
+  const CREDIT_KEY = formatCreditKey(KEY_BYTES);
+  const ACCOUNT = creditAccountId(KEY_BYTES);
+  const IMAGE_BODY = JSON.stringify({ model: "test-image-model", prompt: "a private prompt" });
+
+  async function startCredit(
+    options: {
+      readonly provider?: ChatProvider;
+      readonly generate?: ImageGenerator;
+      readonly limits?: Partial<LedgerLimits>;
+      readonly topUpLimits?: TopUpLimits;
+    } = {},
+  ) {
+    const fake = fakeInvoiceNode();
+    const ledger = createCreditLedger(
+      options.topUpLimits === undefined ? {} : { limits: options.topUpLimits },
+    );
+    const budget = createUsageLedger({
+      limits: {
+        freeTriesPerDevicePerDay: 5,
+        freeTryDailyCap: 100,
+        freeTryModel: "test-model",
+        modelDailyCaps: new Map(),
+        defaultModelDailyCap: 100,
+        globalDailyCap: 100,
+        maxDevicesPerDay: 100,
+        unpaidChallengesPerClient: 100,
+        ...options.limits,
+      },
+    });
+    const quotes = createQuoteBook({
+      prices: PLACEHOLDER_QUOTE_TABLE,
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() }),
+      feeRatePpm: 100_000n,
+      now: Date.now,
+      maxRateAgeMs: 120_000,
+      validitySec: 60,
+      isSimulated: true,
+    });
+    const randomBytes = (size: number) => crypto.getRandomValues(new Uint8Array(size));
+    const spenderFor = (prices: QuoteTable) =>
+      createCreditSpender({ ledger, prices, budget, holdMs: 600_000, now: Date.now, randomBytes });
+    const gateway = gatewayOf(options.provider ?? echoProvider);
+    const service = await listen(
+      createServiceServer({
+        logger: captureLogger().logger,
+        probeNode: () => Promise.resolve("reachable"),
+        gate: testGate(fake.node),
+        serveUse: echoUse,
+        credit: {
+          ledger,
+          topUps: createCreditTopUps({
+            ledger,
+            node: fake.node,
+            quotes,
+            capUsdCents: 1000n,
+            now: Date.now,
+            randomBytes,
+            save: () => Promise.resolve(true),
+          }),
+          chat: spenderFor(PLACEHOLDER_QUOTE_TABLE),
+          serveChat: (request, sink, signal) => gateway.answer(request, sink, signal),
+          images: {
+            spender: spenderFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
+            generate: options.generate ?? createSimulatedImageGenerator(),
+            timeoutMs: 5000,
+          },
+          capUsdCents: 1000n,
+          isSimulated: true,
+        },
+      }),
+    );
+    const json = (path: string, body: unknown) =>
+      fetch(`${service}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const topUp = async (valueUsdCents: string, redemptionId = "1".repeat(64)) => {
+      const issued = await json("/v1/credit/topups", {
+        accountId: ACCOUNT,
+        valueUsdCents,
+        redemptionId,
+      });
+      const body = (await issued.json()) as Record<string, string>;
+      return { status: issued.status, body };
+    };
+    const redeem = async (valueUsdCents: string, redemptionId?: string) => {
+      const { body } = await topUp(valueUsdCents, redemptionId);
+      fake.statuses.set(body.paymentHash ?? "", "Paid");
+      return json(`/v1/credit/topups/${body.paymentHash ?? ""}/confirm`, {});
+    };
+    const withKey = (path: string, body: string, creditKey = CREDIT_KEY) =>
+      fetch(`${service}${path}`, {
+        method: "POST",
+        headers: { authorization: `Credit ${creditKey}` },
+        body,
+      });
+    const balance = async () => {
+      const response = await fetch(`${service}/v1/credit`, {
+        headers: { authorization: `Credit ${CREDIT_KEY}` },
+      });
+      return ((await response.json()) as { balanceUsdCents: string }).balanceUsdCents;
+    };
+    return { service, fake, budget, json, topUp, redeem, withKey, balance };
+  }
+
+  it("shows a redeemed top-up as the balance, held by PayAsYouAsk", async () => {
+    const credit = await startCredit();
+    const { status, body } = await credit.topUp("500");
+    expect(status).toBe(201);
+    expect(body).toMatchObject({
+      valueUsdCents: "500",
+      amountShannons: "50000000000",
+      heldBy: "PayAsYouAsk",
+    });
+    expect(body.paymentHash).toMatch(/^0x[0-9a-f]{64}$/);
+    credit.fake.statuses.set(body.paymentHash ?? "", "Paid");
+    const confirmed = await credit.json(`/v1/credit/topups/${body.paymentHash ?? ""}/confirm`, {});
+    expect(confirmed.status).toBe(200);
+    expect(await confirmed.json()).toEqual({
+      status: "credited",
+      balanceUsdCents: "500",
+      heldBy: "PayAsYouAsk",
+    });
+    const view = await fetch(`${credit.service}/v1/credit`, {
+      headers: { authorization: `Credit ${CREDIT_KEY}` },
+    });
+    expect(view.status).toBe(200);
+    expect(await view.json()).toMatchObject({
+      heldBy: "PayAsYouAsk",
+      balanceUsdCents: "500",
+      reservedUsdCents: "0",
+      pendingTopUpUsdCents: "0",
+      capUsdCents: "1000",
+      history: [{ kind: "topup", amountUsdCents: "500", balanceAfterUsdCents: "500" }],
+      simulated: true,
+    });
+  });
+
+  it("refuses a top-up beyond the cap with CREDIT_CAP_REACHED and no invoice", async () => {
+    const credit = await startCredit();
+    await credit.redeem("600");
+    const refused = await credit.topUp("500", "2".repeat(64));
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: "CREDIT_CAP_REACHED" });
+    expect(credit.fake.created).toHaveLength(1);
+  });
+
+  it("refuses a malformed top-up body with the field's code", async () => {
+    const credit = await startCredit();
+    const body = { accountId: ACCOUNT, valueUsdCents: "500", redemptionId: "1".repeat(64) };
+    const cases: [unknown, string][] = [
+      [{ ...body, accountId: "nope" }, "ACCOUNT_INVALID"],
+      [{ ...body, valueUsdCents: 500 }, "CREDIT_VALUE_INVALID"],
+      [{ ...body, valueUsdCents: "0" }, "CREDIT_VALUE_INVALID"],
+      [{ ...body, redemptionId: "x" }, "REDEMPTION_ID_INVALID"],
+    ];
+    for (const [request, code] of cases) {
+      const response = await credit.json("/v1/credit/topups", request);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: code });
+    }
+    const unknown = await credit.json(`/v1/credit/topups/0x${"f".repeat(64)}/confirm`, {});
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: "TOPUP_UNKNOWN" });
+  });
+
+  it("answers 503 PAYMENT_UNCONFIRMED with Retry-After while the top-up is unpaid", async () => {
+    const credit = await startCredit();
+    const { body } = await credit.topUp("500");
+    const waiting = await credit.json(`/v1/credit/topups/${body.paymentHash ?? ""}/confirm`, {});
+    expect(waiting.status).toBe(503);
+    expect(waiting.headers.get("retry-after")).toBe("2");
+    expect(await waiting.json()).toEqual({ error: "PAYMENT_UNCONFIRMED" });
+  });
+
+  it("deducts exactly 1 cent for a served chat use, said in the done line", async () => {
+    const credit = await startCredit();
+    await credit.redeem("500");
+    const response = await credit.withKey("/v1/chat", CHAT_BODY);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-credit-held-by")).toBe("PayAsYouAsk");
+    expect(response.headers.get("x-credit-price-usd-cents")).toBe("1");
+    expect(response.headers.get("x-credit-charged-usd-cents")).toBeNull();
+    const answer = await readAnswer(response);
+    expect(answer.text).toBe("echo a private prompt");
+    expect(answer.last).toMatchObject({ done: true, chargedUsdCents: "1", heldBy: "PayAsYouAsk" });
+    expect(await credit.balance()).toBe("499");
+    const view = await fetch(`${credit.service}/v1/credit`, {
+      headers: { authorization: `Credit ${CREDIT_KEY}` },
+    });
+    expect(((await view.json()) as { history: unknown[] }).history.at(-1)).toMatchObject({
+      kind: "use",
+      amountUsdCents: "1",
+      model: "test-model",
+    });
+  });
+
+  it("deducts 4 cents for a delivered image and sends its bytes held by PayAsYouAsk", async () => {
+    const credit = await startCredit();
+    await credit.redeem("500");
+    const response = await credit.withKey("/v1/images", IMAGE_BODY);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(response.headers.get("x-credit-held-by")).toBe("PayAsYouAsk");
+    expect(response.headers.get("x-credit-charged-usd-cents")).toBe("4");
+    expect(response.headers.get("x-simulated")).toBe("true");
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    expect(await credit.balance()).toBe("496");
+  });
+
+  it("charges nothing for a refused or failed image", async () => {
+    let mode: "refuse" | "throw" = "refuse";
+    const credit = await startCredit({
+      generate: () =>
+        mode === "refuse"
+          ? Promise.resolve({ refuse: "CONTENT_REFUSED" })
+          : Promise.reject(new Error("generator down")),
+    });
+    await credit.redeem("500");
+    const refused = await credit.withKey("/v1/images", IMAGE_BODY);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ error: "CONTENT_REFUSED" });
+    mode = "throw";
+    const failed = await credit.withKey("/v1/images", IMAGE_BODY);
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ error: "IMAGE_NOT_DELIVERED" });
+    expect(await credit.balance()).toBe("500");
+  });
+
+  it("charges nothing when the provider fails before the first delta", async () => {
+    const credit = await startCredit({
+      provider: async function* down() {
+        await Promise.resolve();
+        yield* [];
+        throw new ChatProviderError("PROVIDER_UNAVAILABLE");
+      },
+    });
+    await credit.redeem("500");
+    const response = await credit.withKey("/v1/chat", CHAT_BODY);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "ANSWER_UNAVAILABLE" });
+    expect(await credit.balance()).toBe("500");
+  });
+
+  it("charges nothing for an answer cut mid-stream", async () => {
+    const credit = await startCredit({
+      provider: async function* breaks() {
+        await Promise.resolve();
+        yield { delta: "echo " };
+        throw new ChatProviderError("PROVIDER_UNAVAILABLE");
+      },
+    });
+    await credit.redeem("500");
+    const response = await credit.withKey("/v1/chat", CHAT_BODY);
+    expect(response.status).toBe(200);
+    expect((await readAnswer(response)).last).toEqual({
+      error: "ANSWER_INTERRUPTED",
+      notCharged: true,
+    });
+    expect(await credit.balance()).toBe("500");
+  });
+
+  it("charges nothing when the client disconnects during the answer", async () => {
+    let isAborted: () => void = () => undefined;
+    const aborted = new Promise<void>((resolve) => {
+      isAborted = resolve;
+    });
+    const credit = await startCredit({
+      provider: async function* slow(_request, signal) {
+        yield { delta: "echo " };
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => {
+            resolve();
+          });
+        });
+        isAborted();
+        throw new ChatProviderError("PROVIDER_UNAVAILABLE");
+      },
+    });
+    await credit.redeem("500");
+    const controller = new AbortController();
+    const response = await fetch(`${credit.service}/v1/chat`, {
+      method: "POST",
+      headers: { authorization: `Credit ${CREDIT_KEY}` },
+      body: CHAT_BODY,
+      signal: controller.signal,
+    });
+    expect(response.status).toBe(200);
+    controller.abort();
+    await aborted;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await credit.balance()).toBe("500");
+  });
+
+  it("refuses 402 CREDIT_INSUFFICIENT with no provider call and no cap unit held", async () => {
+    let calls = 0;
+    const credit = await startCredit({
+      provider: async function* counted(request, signal) {
+        calls += 1;
+        yield* echoProvider(request, signal);
+      },
+    });
+    await credit.redeem("1");
+    expect((await credit.withKey("/v1/chat", CHAT_BODY)).status).toBe(200);
+    const refused = await credit.withKey("/v1/chat", CHAT_BODY);
+    expect(refused.status).toBe(402);
+    expect(await refused.json()).toMatchObject({ error: "CREDIT_INSUFFICIENT" });
+    expect(calls).toBe(1);
+    expect(credit.budget.snapshot(Date.now(), 1).caps.global.reserved).toBe(0);
+  });
+
+  it("refuses a malformed key and an account never credited with 401", async () => {
+    const credit = await startCredit();
+    const malformed = await credit.withKey("/v1/chat", CHAT_BODY, "x");
+    expect(malformed.status).toBe(401);
+    expect(await malformed.json()).toEqual({ error: "CREDIT_KEY_INVALID" });
+    const unknown = await credit.withKey("/v1/chat", CHAT_BODY);
+    expect(unknown.status).toBe(401);
+    expect(await unknown.json()).toEqual({ error: "CREDIT_ACCOUNT_UNKNOWN" });
+    const withoutKey = await fetch(`${credit.service}/v1/credit`);
+    expect(withoutKey.status).toBe(401);
+    expect(await withoutKey.json()).toEqual({ error: "CREDIT_KEY_INVALID" });
+  });
+
+  it("refuses 429 TOO_MANY_UNPAID to a client holding too many unpaid top-ups", async () => {
+    const credit = await startCredit({ topUpLimits: { unpaidPerClient: 1, unpaidMax: 10 } });
+    expect((await credit.topUp("100", "1".repeat(64))).status).toBe(201);
+    const refused = await credit.topUp("100", "2".repeat(64));
+    expect(refused.status).toBe(429);
+    expect(refused.body).toMatchObject({ error: "TOO_MANY_UNPAID" });
+    expect(refused.body.resumesAt).toEqual(expect.any(String));
+    expect(credit.fake.created).toHaveLength(1);
+  });
+
+  it("answers 503 SERVICE_BUSY once the maximum of unpaid top-ups is held", async () => {
+    const credit = await startCredit({ topUpLimits: { unpaidPerClient: 10, unpaidMax: 1 } });
+    expect((await credit.topUp("100", "1".repeat(64))).status).toBe(201);
+    const busy = await credit.topUp("100", "2".repeat(64));
+    expect(busy).toEqual({ status: 503, body: { error: "SERVICE_BUSY" } });
+  });
+
+  it("answers 503 MODEL_CAP_REACHED before any credit is held", async () => {
+    const credit = await startCredit({ limits: { defaultModelDailyCap: 0 } });
+    await credit.redeem("500");
+    const refused = await credit.withKey("/v1/chat", CHAT_BODY);
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toMatchObject({ error: "MODEL_CAP_REACHED" });
+    expect(await credit.balance()).toBe("500");
+  });
+
+  it("serves one of two concurrent uses on a balance of 1 cent", async () => {
+    const credit = await startCredit();
+    await credit.redeem("1");
+    const responses = await Promise.all([
+      credit.withKey("/v1/chat", CHAT_BODY),
+      credit.withKey("/v1/chat", CHAT_BODY),
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 402]);
+    await Promise.all(responses.map((response) => response.arrayBuffer()));
+    expect(await credit.balance()).toBe("0");
+  });
+
+  it("still takes the L402 path for Authorization: L402", async () => {
+    const credit = await startCredit();
+    const response = await fetch(`${credit.service}/v1/chat`, {
+      method: "POST",
+      headers: { authorization: "L402 not-a-token:00" },
+      body: CHAT_BODY,
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "TOKEN_MALFORMED" });
+  });
+
+  it("has no credit routes when the credit option is not given", async () => {
+    const service = await startService(() => Promise.resolve("reachable"), captureLogger().logger);
+    expect((await fetch(`${service}/v1/credit`)).status).toBe(404);
+    const topUp = await fetch(`${service}/v1/credit/topups`, { method: "POST", body: "{}" });
+    expect(topUp.status).toBe(404);
   });
 });

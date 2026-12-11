@@ -5,9 +5,9 @@ export type VoucherSummary = {
   readonly issuedValueUsdCents: bigint;
   readonly redeemedCount: number;
   readonly redeemedValueUsdCents: bigint;
-  /** CKB sent on layer 1 for redeemed vouchers, the channel reserve included. */
+  /** CKB sent on layer 1 for redeemed vouchers, the channel reserve included; credit adds none. */
   readonly redeemedAmountShannons: bigint;
-  /** Claimed or sending: a transfer is being prepared or waits for the chain. */
+  /** Claimed, sending or crediting: a transfer or a top-up is under way or waits to confirm. */
   readonly inProgressCount: number;
   readonly inProgressValueUsdCents: bigint;
   readonly unredeemedCount: number;
@@ -27,10 +27,10 @@ export function summarizeVouchers(records: Iterable<VoucherRecord>): VoucherSumm
   for (const record of records) {
     issuedCount += 1;
     issuedValueUsdCents += record.valueUsdCents;
-    if (record.state === "redeemed") {
+    if (record.state === "redeemed" || record.state === "credited") {
       redeemedCount += 1;
       redeemedValueUsdCents += record.valueUsdCents;
-      redeemedAmountShannons += record.amountShannons;
+      if (record.state === "redeemed") redeemedAmountShannons += record.amountShannons;
     } else if (record.state === "issued") {
       unredeemedCount += 1;
       unredeemedValueUsdCents += record.valueUsdCents;
