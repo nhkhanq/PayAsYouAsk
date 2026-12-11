@@ -14,6 +14,38 @@ export const en = {
   "screen.comingSoon": "{screen} is coming. Nothing on this screen is real yet.",
   "chat.title": "Chat",
   "chat.empty": "Ask any top AI model, and pay a few cents for each use.",
+  "chat.model": "Model",
+  "chat.prompt": "Your message",
+  "chat.price":
+    "Next message with {model}: {cents} US cents ({ckb}), plus a reseller fee of up to {fee}.",
+  "chat.priceSimulated": "Simulated price",
+  "chat.priceLoading": "Getting the price of the next message…",
+  "chat.priceUnavailable":
+    "We could not get the price right now. Nothing can be sent until the price is shown.",
+  "chat.notConfigured": "Chat payments are not set up on this build.",
+  "chat.send": "Pay and send",
+  "chat.checkAgain": "Check again",
+  "chat.messages": "Messages",
+  "chat.state.paying": "Paying…",
+  "chat.state.answering": "Paid. Answering…",
+  "chat.state.done": "Paid",
+  "chat.state.unknown":
+    "We can't confirm yet that this message was paid. We keep checking the same payment: you " +
+    "will never pay twice for it.",
+  "chat.state.notYet":
+    "Not paid yet: your node is getting ready. Check again to try the same payment.",
+  "chat.state.notPaid": "This payment did not go through. Nothing was paid.",
+  "chat.state.refused": "This message was not sent. Nothing was paid ({code}).",
+  "chat.state.priceChanged":
+    "The price changed before paying. Nothing was paid. Check the new price and send again.",
+  "chat.state.answerAgain":
+    "Paid. We could not get the answer yet; check again to ask with the same payment.",
+  "chat.state.alreadyAnswered":
+    "Paid. This answer was already delivered and cannot be shown again.",
+  "chat.state.answerRefused": "Paid. The service refused to answer ({code}).",
+  "chat.receipt": "Paid {cents} US cents ({ckb}) + fee {fee} · payment {hash} · {time}",
+  "chat.balance": "{amount} in your channel",
+  "chat.simulatedAnswer": "Simulated answer",
   "images.title": "Images",
   "images.empty": "Images are charged only when they are delivered.",
   "wallet.title": "Wallet",
@@ -52,17 +84,20 @@ export const en = {
     "We can't check yet whether the keys in this browser hold money, so nothing was replaced. " +
     "Try again shortly.",
   "restore.RESTORE_SETUP_IN_PROGRESS":
-    "A voucher is being redeemed into the keys in this browser: its money may still be on its way " +
-    "to them, or a channel may still be opening with it. Nothing was replaced. " +
-    "Open Redeem a voucher to follow the setup: let it finish, or choose Start again with a code. While the app is open, your node keeps checking it, and lets an open with no channel go about ten minutes after it was asked.",
+    "A voucher is being redeemed into the keys in this browser: its money may still be on its " +
+    "way to them, or a channel may still be opening with it. Nothing was replaced. Open Redeem a " +
+    "voucher to follow the setup: let it finish, or choose Start again with a code. While the " +
+    "app is open, your node keeps checking it, and lets an open with no channel go about ten " +
+    "minutes after it was asked.",
   "restore.RESTORE_SETUP_STOPPED_TRANSFER":
     "You stopped a voucher setup, and its money may still be on its way to the keys in this " +
-    "browser. Nothing was replaced. " +
-    "Keep the app open and try again in about ten minutes: your node keeps checking the transfer. If the money does not arrive, contact the reseller who sold the voucher.",
+    "browser. Nothing was replaced. Keep the app open and try again in about ten minutes: your " +
+    "node keeps checking the transfer. If the money does not arrive, contact the reseller who " +
+    "sold the voucher.",
   "restore.RESTORE_SETUP_STOPPED_OPEN":
     "You stopped a voucher setup after your node asked for its channel, and that channel may " +
-    "still appear. Nothing was replaced. " +
-    "Keep the app open and try again in about ten minutes: your node keeps checking for the channel.",
+    "still appear. Nothing was replaced. Keep the app open and try again in about ten minutes: " +
+    "your node keeps checking for the channel.",
   "restore.done": "Keys restored. The page reloads to start your node with them.",
   "restore.channelNote":
     "Money that was in a channel when this browser's data was lost cannot be recovered from the " +
@@ -139,10 +174,10 @@ export const en = {
     "The amount on chain is too small to send: a CKB cell needs at least 61 CKB.",
   "sweep.SWEEP_SETUP_OPENING":
     "Your node has asked for a channel with this money, and the money is in use until the node " +
-    "lists that channel. Nothing was sent. While the app is open, your node keeps checking. If no " +
-    "channel is listed about ten minutes after it asked, sending is allowed again, though we can't " +
-    "confirm yet that the open did not go through. Open Redeem a voucher to follow the setup, " +
-    "then try again.",
+    "lists that channel. Nothing was sent. While the app is open, your node keeps checking. If " +
+    "no channel is listed about ten minutes after it asked, sending is allowed again, though we " +
+    "can't confirm yet that the open did not go through. Open Redeem a voucher to follow the " +
+    "setup, then try again.",
   "sweep.SWEEP_CHANNEL_OPENING":
     "A channel is being opened with this money. Wait until it is ready.",
   "clear.title": "Remove this node from this browser",
@@ -151,17 +186,20 @@ export const en = {
     "You have an open channel. Withdraw first: once this browser's data is gone, the balance in " +
     "your channel cannot be recovered, not even from a backup.",
   "clear.CLEAR_SETUP_IN_PROGRESS":
-    "A voucher is being redeemed into this node: its money may still be on its way to these keys, " +
-    "or a channel may still be opening with it. Nothing was removed. " +
-    "Open Redeem a voucher to follow the setup: let it finish, or choose Start again with a code. While the app is open, your node keeps checking it, and lets an open with no channel go about ten minutes after it was asked.",
+    "A voucher is being redeemed into this node: its money may still be on its way to these " +
+    "keys, or a channel may still be opening with it. Nothing was removed. Open Redeem a voucher " +
+    "to follow the setup: let it finish, or choose Start again with a code. While the app is " +
+    "open, your node keeps checking it, and lets an open with no channel go about ten minutes " +
+    "after it was asked.",
   "clear.CLEAR_SETUP_STOPPED_TRANSFER":
     "You stopped a voucher setup, and its money may still be on its way to this node's keys. " +
-    "Nothing was removed. " +
-    "Keep the app open and try again in about ten minutes: your node keeps checking the transfer. If the money does not arrive, contact the reseller who sold the voucher.",
+    "Nothing was removed. Keep the app open and try again in about ten minutes: your node keeps " +
+    "checking the transfer. If the money does not arrive, contact the reseller who sold the " +
+    "voucher.",
   "clear.CLEAR_SETUP_STOPPED_OPEN":
     "You stopped a voucher setup after this node asked for its channel, and that channel may " +
-    "still appear. Nothing was removed. " +
-    "Keep the app open and try again in about ten minutes: your node keeps checking for the channel.",
+    "still appear. Nothing was removed. Keep the app open and try again in about ten minutes: " +
+    "your node keeps checking for the channel.",
   "clear.CLEAR_NO_BACKUP":
     "You have not saved a backup of your keys. Without one, any money these keys hold on chain " +
     "is lost when you remove them.",
@@ -249,8 +287,8 @@ export const en = {
   "redeem.goOnWithStopped": "Go on with the stopped setup",
   "redeem.discard": "Start again with a code",
   "redeem.discardNote":
-    "Starting again stops this setup. Money already on its way stays with your node's keys; if it " +
-    "does not arrive, contact the reseller who sold the voucher.",
+    "Starting again stops this setup. Money already on its way stays with your node's keys; if " +
+    "it does not arrive, contact the reseller who sold the voucher.",
   "redeem.VOUCHER_FORMAT_INVALID": "This is not a voucher code. Check what you typed.",
   "redeem.VOUCHER_CHECKSUM_INVALID": "A character in this code is wrong. Check what you typed.",
   "redeem.VOUCHER_UNKNOWN":
@@ -289,10 +327,10 @@ export const en = {
   "redeem.SETUP_STOPPED_TRANSFER_PENDING":
     "This voucher is redeemed, and its money is on its way to your node's keys. A setup you " +
     "stopped may still have money on its way there too, so your node does not open a channel for " +
-    "this voucher yet. Keep the app open and enter this code again later: you get the same money, " +
-    "never twice, and the setup goes on. If this message shows again, your node is still checking " +
-    "the stopped setup. You can also go on with the stopped setup now. If money does not arrive, " +
-    "contact the reseller.",
+    "this voucher yet. Keep the app open and enter this code again later: you get the same " +
+    "money, never twice, and the setup goes on. If this message shows again, your node is still " +
+    "checking the stopped setup. You can also go on with the stopped setup now. If money does " +
+    "not arrive, contact the reseller.",
   "redeem.SETUP_NODE_UNSUPPORTED":
     "This browser can't run the payment node, so a voucher can't go into a channel here. Nothing " +
     "was sent. Open this page in Chrome or Edge on Android or a computer.",

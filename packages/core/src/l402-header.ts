@@ -12,6 +12,10 @@ const LOWERCASE_HEX_PATTERN = /^[0-9a-f]+$/;
 const CREDENTIALS_PATTERN = /^([0-9a-f]+):([0-9a-f]{64})$/;
 // Printable ASCII without the space, '"' and '\': the invoice needs no escaping when quoted.
 const INVOICE_PATTERN = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
+const CHALLENGE_MAX_LENGTH = 4096;
+const CHALLENGE_TOKEN_PATTERN = /(?:^|[\s,])token="([0-9a-f]+)"/;
+const CHALLENGE_INVOICE_PATTERN = /(?:^|[\s,])invoice="([\x21\x23-\x5b\x5d-\x7e]+)"/;
+const PREIMAGE_PATTERN = /^[0-9a-f]{64}$/;
 
 /** Throws `L402InputError` for a token not in lowercase hex or an invoice that needs escaping. */
 export function formatL402Challenge(input: {
@@ -29,6 +33,32 @@ export function formatL402Challenge(input: {
     );
   }
   return `L402 token="${token}", invoice="${invoice}"`;
+}
+
+export function parseL402Challenge(
+  header: string | null | undefined,
+): { readonly token: string; readonly invoice: string } | undefined {
+  if (typeof header !== "string" || header.length > CHALLENGE_MAX_LENGTH) return undefined;
+  if (header.slice(0, SCHEME_PREFIX.length).toLowerCase() !== SCHEME_PREFIX) return undefined;
+  const parameters = header.slice(SCHEME_PREFIX.length);
+  const token = CHALLENGE_TOKEN_PATTERN.exec(parameters)?.[1];
+  const invoice = CHALLENGE_INVOICE_PATTERN.exec(parameters)?.[1];
+  return token === undefined || invoice === undefined ? undefined : { token, invoice };
+}
+
+/** Accepts Fiber's `0x` preimage; throws `L402InputError` for a bad token or preimage. */
+export function formatL402Authorization(input: {
+  readonly token: string;
+  readonly preimageHex: string;
+}): string {
+  const preimage = input.preimageHex.replace(/^0x/i, "").toLowerCase();
+  if (!LOWERCASE_HEX_PATTERN.test(input.token)) {
+    throw new L402InputError("TOKEN_FIELD_INVALID", "The token must be lowercase hex.");
+  }
+  if (!PREIMAGE_PATTERN.test(preimage)) {
+    throw new L402InputError("PREIMAGE_INVALID", "The preimage must be 32 bytes of hex.");
+  }
+  return `L402 ${input.token}:${preimage}`;
 }
 
 function parseL402Authorization(

@@ -1,0 +1,417 @@
+import type {
+  LifecyclePayResult,
+  PaymentOutcome,
+  PaymentResult,
+  PayInput,
+} from "@payasyouask/fiber";
+import { mintL402Token } from "@payasyouask/core";
+import { describe, expect, it } from "vitest";
+import {
+  createChatSession,
+  type ChatSession,
+  type ChatSessionPorts,
+  type ChatState,
+} from "#src/chat/chat-session.ts";
+import type { PendingChat } from "#src/chat/pending-chat.ts";
+import type { ChatChallenge, ChatLine, ChatQuote, ChatReply } from "#src/chat/service-client.ts";
+
+const SERVICE_PUBKEY = `02${"bb".repeat(32)}`;
+const INVOICE = "fibt1example0invoice";
+const HASH = `0x${"12".repeat(32)}`;
+const PREIMAGE = `0x${"34".repeat(32)}`;
+const TOKEN = mintL402Token({
+  tokenId: new Uint8Array(16).fill(7),
+  l402RootKey: new Uint8Array(32).fill(1),
+  paymentHash: new Uint8Array(32).fill(0x12),
+  model: "fast-chat",
+  outputCapTokens: 1000,
+  priceShannons: 1_500_000_000n,
+  expiresAtMs: 1_800_000_600_000,
+});
+const NOW_MS = 1_800_000_000_000;
+const QUOTE: ChatQuote = {
+  model: "fast-chat",
+  priceUsdCents: 1n,
+  priceShannons: 1_500_000_000n,
+  feeShannons: 30_000_000n,
+  validUntilMs: NOW_MS + 60_000,
+};
+const CHALLENGE: ChatChallenge = {
+  token: TOKEN,
+  invoice: INVOICE,
+  priceShannons: QUOTE.priceShannons,
+  feeShannons: QUOTE.feeShannons,
+  validUntilMs: NOW_MS + 60_000,
+};
+const PAID_FEE_SHANNONS = 1_500_000n;
+const BALANCE_SHANNONS = 100_000_000_000n;
+const AUTHORIZATION = `L402 ${TOKEN}:${"34".repeat(32)}`;
+
+const payment = (status: PaymentResult["status"]): PaymentResult => ({
+  payment_hash: HASH,
+  payment_preimage: status === "Success" ? PREIMAGE : undefined,
+  status,
+  created_at: 0n,
+  last_updated_at: 0n,
+  failed_error: undefined,
+  fee: status === "Success" ? PAID_FEE_SHANNONS : 0n,
+});
+
+const REACHED: PaymentOutcome = {
+  outcome: "reached",
+  lastObserved: payment("Success"),
+  paymentHash: HASH,
+};
+const STALLED: PaymentOutcome = {
+  outcome: "timeout",
+  lastObserved: payment("Inflight"),
+  paymentHash: HASH,
+};
+const NEVER_SEEN: PaymentOutcome = {
+  outcome: "timeout",
+  lastObserved: undefined,
+  paymentHash: HASH,
+};
+
+async function* lines(...read: ChatLine[]): AsyncGenerator<ChatLine, void, undefined> {
+  for (const line of read) {
+    await Promise.resolve();
+    yield line;
+  }
+}
+
+const answered = (): ChatReply => ({
+  stream: lines({ delta: "Hi" }, { delta: " there" }, { done: true, isSimulated: true }),
+});
+
+type Options = {
+  readonly pay?: (input: PayInput, onHash: (hash: string) => void) => Promise<LifecyclePayResult>;
+  readonly waits?: readonly PaymentOutcome[];
+  readonly challenge?: ChatChallenge;
+  readonly paidReplies?: readonly ChatReply[];
+  readonly record?: PendingChat | undefined;
+  readonly quotesUnavailable?: boolean;
+};
+
+function harness(options: Options = {}) {
+  const calls = {
+    pay: [] as PayInput[],
+    wait: [] as string[],
+    chat: [] as (string | undefined)[],
+    quotes: 0,
+    refreshDelays: [] as number[],
+  };
+  const store: { record: PendingChat | undefined; savedBeforePay: boolean } = {
+    record: options.record,
+    savedBeforePay: false,
+  };
+  let balanceShannons = BALANCE_SHANNONS;
+  const waits = [...(options.waits ?? [])];
+  const paidReplies = [...(options.paidReplies ?? [answered()])];
+  const ports: ChatSessionPorts = {
+    servicePubkey: SERVICE_PUBKEY,
+    fetchQuotes: () => {
+      calls.quotes += 1;
+      if (options.quotesUnavailable === true) {
+        return Promise.resolve({ unavailable: "SERVICE_UNAVAILABLE" as const });
+      }
+      return Promise.resolve({ ok: { isSimulated: true, quotes: [QUOTE] } });
+    },
+    requestChat: (request) => {
+      calls.chat.push(request.authorization);
+      if (request.authorization === undefined) {
+        return Promise.resolve({ challenge: options.challenge ?? CHALLENGE });
+      }
+      return Promise.resolve(paidReplies.shift() ?? { unavailable: "ANSWER_UNAVAILABLE" });
+    },
+    pay: (input, onHash) => {
+      store.savedBeforePay ||= store.record?.invoice === input.invoice;
+      calls.pay.push(input);
+      const run = options.pay ?? (() => Promise.resolve(REACHED));
+      return run(input, onHash).then((result) => {
+        if ("outcome" in result && result.outcome === "reached") {
+          balanceShannons -= QUOTE.priceShannons + PAID_FEE_SHANNONS;
+        }
+        return result;
+      });
+    },
+    waitForPayment: (paymentHash) => {
+      calls.wait.push(paymentHash);
+      const outcome = waits.shift() ?? STALLED;
+      if (outcome.outcome === "reached") balanceShannons -= QUOTE.priceShannons + PAID_FEE_SHANNONS;
+      return Promise.resolve(outcome);
+    },
+    readBalanceShannons: () => Promise.resolve(balanceShannons),
+    store: {
+      load: () => Promise.resolve(store.record),
+      save: (record) => {
+        store.record = record;
+        return Promise.resolve();
+      },
+      clear: () => {
+        store.record = undefined;
+        return Promise.resolve();
+      },
+    },
+    nowMs: () => NOW_MS,
+    newMessageId: () => "message-1",
+    sleep: () => Promise.resolve(),
+    scheduleQuoteRefresh: (_, delayMs) => {
+      calls.refreshDelays.push(delayMs);
+      return () => undefined;
+    },
+    intervals: {
+      balancePollMs: 1000,
+      balanceTimeoutMs: 10_000,
+      answerRetryMs: 2000,
+      answerAttempts: 2,
+      quoteRefreshMinMs: 5000,
+    },
+  };
+  return { ports, calls, store };
+}
+
+async function started(ports: ChatSessionPorts): Promise<ChatSession> {
+  const session = createChatSession(ports);
+  await session.start();
+  return session;
+}
+
+const lastMessage = (state: ChatState) => state.messages.at(-1);
+
+describe("chat session: price and receipt", () => {
+  it("shows the quote before any message is sent", async () => {
+    const { ports, calls } = harness();
+    const session = await started(ports);
+    const { quote } = session.getState();
+    expect(quote).toMatchObject({
+      kind: "ready",
+      isSimulated: true,
+      model: "fast-chat",
+      quote: QUOTE,
+    });
+    expect(calls.pay).toHaveLength(0);
+  });
+
+  it("pays the 402's price once, then streams the answer with a receipt", async () => {
+    const { ports, calls, store } = harness();
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(calls.pay).toEqual([
+      {
+        invoice: INVOICE,
+        quote: {
+          amountShannons: CHALLENGE.priceShannons,
+          payeePublicKey: SERVICE_PUBKEY,
+          currency: "Fibt",
+          routingFeeShannons: CHALLENGE.feeShannons,
+        },
+        maxFeeRatePerThousand: 150n,
+      },
+    ]);
+    expect(store.savedBeforePay).toBe(true);
+    expect(calls.chat).toEqual([undefined, AUTHORIZATION]);
+    expect(lastMessage(session.getState())).toMatchObject({
+      status: "done",
+      answer: "Hi there",
+      isSimulated: true,
+      receipt: {
+        priceUsdCents: 1n,
+        priceShannons: QUOTE.priceShannons,
+        feeShannons: PAID_FEE_SHANNONS,
+        paymentHash: HASH,
+        paidAtMs: NOW_MS,
+      },
+    });
+    expect(store.record).toBeUndefined();
+    expect(session.getState().hasPending).toBe(false);
+  });
+
+  it("shows a balance lower by exactly the price plus the fee paid", async () => {
+    const { ports } = harness();
+    const session = await started(ports);
+    expect(session.getState().balanceShannons).toBe(BALANCE_SHANNONS);
+    await session.send("Hello");
+    expect(session.getState().balanceShannons).toBe(
+      BALANCE_SHANNONS - (QUOTE.priceShannons + PAID_FEE_SHANNONS),
+    );
+  });
+});
+
+describe("chat session: quotes", () => {
+  it("asks for the quote again after a failed read, never sooner than the floor", async () => {
+    const { ports, calls } = harness({ quotesUnavailable: true });
+    const session = await started(ports);
+    expect(session.getState().quote.kind).toBe("unavailable");
+    expect(calls.refreshDelays).toEqual([5000]);
+  });
+});
+
+describe("chat session: refusals", () => {
+  it.each([
+    ["price", { ...CHALLENGE, priceShannons: QUOTE.priceShannons + 1n }],
+    ["fee", { ...CHALLENGE, feeShannons: QUOTE.feeShannons + 1n }],
+  ])("refuses to pay when the 402 %s is above the shown quote", async (_, challenge) => {
+    const { ports, calls, store } = harness({ challenge });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(calls.pay).toHaveLength(0);
+    expect(calls.quotes).toBe(2);
+    expect(store.record).toBeUndefined();
+    expect(lastMessage(session.getState())?.status).toBe("price-changed");
+  });
+
+  it("shows a pay refusal and never asks for the answer", async () => {
+    const { ports, calls, store } = harness({
+      pay: () => Promise.resolve({ refuse: "INVOICE_PAYEE_MISMATCH" }),
+    });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())).toMatchObject({
+      status: "refused",
+      refusal: "INVOICE_PAYEE_MISMATCH",
+    });
+    expect(calls.chat).toEqual([undefined]);
+    expect(store.record).toBeUndefined();
+  });
+
+  it("says nothing was paid when the payment failed", async () => {
+    const failed: PaymentOutcome = {
+      outcome: "failed",
+      lastObserved: payment("Failed"),
+      paymentHash: HASH,
+    };
+    const { ports, calls, store } = harness({ pay: () => Promise.resolve(failed) });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("not-paid");
+    expect(lastMessage(session.getState())?.receipt).toBeUndefined();
+    expect(calls.chat).toEqual([undefined]);
+    expect(store.record).toBeUndefined();
+  });
+});
+
+describe("chat session: never pays twice", () => {
+  it("shows can't confirm yet on a stalled node, then only polls the same payment", async () => {
+    const { ports, calls } = harness({
+      pay: () => Promise.resolve(STALLED),
+      waits: [STALLED, REACHED],
+    });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("unknown");
+    expect(lastMessage(session.getState())?.receipt).toBeUndefined();
+    await session.checkAgain();
+    expect(lastMessage(session.getState())?.status).toBe("unknown");
+    await session.checkAgain();
+    expect(calls.pay).toHaveLength(1);
+    expect(calls.wait).toEqual([HASH, HASH]);
+    expect(calls.chat).toEqual([undefined, AUTHORIZATION]);
+    expect(lastMessage(session.getState())?.status).toBe("done");
+  });
+
+  it("retries the identical invoice when the node never recorded the payment", async () => {
+    const results: LifecyclePayResult[] = [NEVER_SEEN, REACHED];
+    const { ports, calls } = harness({
+      pay: () => Promise.resolve(results.shift() ?? REACHED),
+      waits: [NEVER_SEEN],
+    });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("unknown");
+    await session.checkAgain();
+    expect(calls.wait).toEqual([HASH]);
+    expect(calls.pay.map((input) => input.invoice)).toEqual([INVOICE, INVOICE]);
+    expect(calls.chat).toEqual([undefined, AUTHORIZATION]);
+  });
+
+  it("polls first after pay threw, and never re-sends once the poll sees the payment", async () => {
+    const { ports, calls } = harness({
+      pay: () => Promise.reject(new Error("lost reply")),
+      waits: [STALLED, REACHED],
+    });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("unknown");
+    await session.checkAgain();
+    await session.checkAgain();
+    expect(calls.pay).toHaveLength(1);
+    expect(calls.wait).toEqual([HASH, HASH]);
+    expect(lastMessage(session.getState())?.status).toBe("done");
+  });
+
+  it("shows can't confirm yet when the node tracks a payment in flight", async () => {
+    const { ports } = harness({ pay: () => Promise.resolve({ wait: "PAYMENT_IN_FLIGHT" }) });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("unknown");
+  });
+
+  it("saves the token's payment hash in the record before paying", async () => {
+    const seen: (string | undefined)[] = [];
+    const { ports, store } = harness({
+      pay: () => {
+        seen.push(store.record?.paymentHash);
+        return Promise.resolve(REACHED);
+      },
+    });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(seen).toEqual([HASH]);
+  });
+
+  it("asks a cut-off answer again with the same payment, never paying again", async () => {
+    const cut = (): ChatReply => ({ stream: lines({ delta: "Hi" }, { interrupted: true }) });
+    const { ports, calls, store } = harness({ paidReplies: [cut(), cut(), answered()] });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("answer-again");
+    expect(store.record?.preimageHex).toBe(PREIMAGE);
+    await session.checkAgain();
+    expect(calls.pay).toHaveLength(1);
+    expect(calls.chat).toEqual([undefined, AUTHORIZATION, AUTHORIZATION, AUTHORIZATION]);
+    expect(lastMessage(session.getState())).toMatchObject({ status: "done", answer: "Hi there" });
+    expect(store.record).toBeUndefined();
+  });
+
+  it("resumes after a reload by polling the saved payment, never a new invoice", async () => {
+    const first = harness({
+      pay: (_, onHash) => {
+        onHash(HASH);
+        return new Promise<LifecyclePayResult>(() => undefined);
+      },
+    });
+    const session = await started(first.ports);
+    void session.send("Hello");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(first.store.record).toMatchObject({ invoice: INVOICE, paymentHash: HASH });
+
+    const reloaded = harness({ record: first.store.record, waits: [REACHED] });
+    const resumed = await started(reloaded.ports);
+    expect(reloaded.calls.pay).toHaveLength(0);
+    expect(reloaded.calls.wait).toEqual([HASH]);
+    expect(reloaded.calls.chat).toEqual([AUTHORIZATION]);
+    expect(lastMessage(resumed.getState())?.status).toBe("done");
+  });
+
+  it("asks for the answer again with the same payment after ANSWER_UNAVAILABLE", async () => {
+    const { ports, calls } = harness({
+      paidReplies: [{ unavailable: "ANSWER_UNAVAILABLE" }, answered()],
+    });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(calls.pay).toHaveLength(1);
+    expect(calls.chat).toEqual([undefined, AUTHORIZATION, AUTHORIZATION]);
+    expect(lastMessage(session.getState())?.status).toBe("done");
+  });
+
+  it("shows the receipt and no second answer when the token was already used", async () => {
+    const { ports, store } = harness({ paidReplies: [{ refuse: "TOKEN_REUSED" }] });
+    const session = await started(ports);
+    await session.send("Hello");
+    const message = lastMessage(session.getState());
+    expect(message?.status).toBe("already-answered");
+    expect(message?.receipt?.paymentHash).toBe(HASH);
+    expect(store.record).toBeUndefined();
+  });
+});

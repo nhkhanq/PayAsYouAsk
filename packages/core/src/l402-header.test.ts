@@ -1,7 +1,12 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { describe, expect, it } from "vitest";
-import { formatL402Challenge, verifyL402Authorization } from "#src/l402-header.ts";
+import {
+  formatL402Authorization,
+  formatL402Challenge,
+  parseL402Challenge,
+  verifyL402Authorization,
+} from "#src/l402-header.ts";
 import { L402InputError, mintL402Token, type L402InputErrorCode } from "#src/l402-token.ts";
 
 const ROOT_KEY = new Uint8Array(32).fill(1);
@@ -127,5 +132,49 @@ describe("verifyL402Authorization", () => {
     expect(shown).not.toContain(TOKEN);
     expect(shown).not.toContain(PREIMAGE_HEX);
     expect(shown).not.toContain(bytesToHex(ROOT_KEY));
+  });
+});
+
+describe("parseL402Challenge", () => {
+  it("reads the token and the invoice that formatL402Challenge wrote", () => {
+    const header = formatL402Challenge({ token: TOKEN, invoice: INVOICE });
+    expect(parseL402Challenge(header)).toEqual({ token: TOKEN, invoice: INVOICE });
+  });
+
+  it.each<[string, string | null]>([
+    ["no header", null],
+    ["another scheme", `Bearer token="${TOKEN}", invoice="${INVOICE}"`],
+    ["no token", `L402 invoice="${INVOICE}"`],
+    ["no invoice", `L402 token="${TOKEN}"`],
+    ["an uppercase token", `L402 token="${TOKEN.toUpperCase()}", invoice="${INVOICE}"`],
+  ])("returns undefined for %s", (_, header) => {
+    expect(parseL402Challenge(header)).toBeUndefined();
+  });
+});
+
+describe("formatL402Authorization", () => {
+  it("writes credentials that verifyL402Authorization grants, from a 0x preimage", () => {
+    const authorization = formatL402Authorization({
+      token: TOKEN,
+      preimageHex: `0x${PREIMAGE_HEX}`,
+    });
+    expect(verify(authorization)).toEqual({ ok: { ...FIELDS, tokenId: bytesToHex(TOKEN_ID) } });
+  });
+
+  it.each([
+    ["a short preimage", `0x${PREIMAGE_HEX.slice(2)}`],
+    ["a non-hex preimage", `${PREIMAGE_HEX.slice(1)}g`],
+  ])("throws PREIMAGE_INVALID for %s", (_, preimageHex) => {
+    expectInputError(
+      () => formatL402Authorization({ token: TOKEN, preimageHex }),
+      "PREIMAGE_INVALID",
+    );
+  });
+
+  it("throws TOKEN_FIELD_INVALID for a token that is not lowercase hex", () => {
+    expectInputError(
+      () => formatL402Authorization({ token: "zz", preimageHex: PREIMAGE_HEX }),
+      "TOKEN_FIELD_INVALID",
+    );
   });
 });

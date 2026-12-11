@@ -1,5 +1,6 @@
 import type { StoredNode } from "@payasyouask/fiber";
 import { describe, expect, it } from "vitest";
+import type { PendingChat } from "#src/chat/pending-chat.ts";
 import { createIndexedDbNodeStore } from "#src/node/indexed-db-node-store.ts";
 import type { SetupRecord } from "#src/redeem/setup-record.ts";
 
@@ -117,5 +118,36 @@ describe("IndexedDB node store: redemption progress", () => {
     expect(data.has("redeem-setup")).toBe(false);
     expect(await store.loadBackupMark()).toEqual({ databasePrefix: NODE.databasePrefix });
     expect((await store.load())?.databasePrefix).toBe(NODE.databasePrefix);
+  });
+});
+
+describe("IndexedDB node store: pending chat", () => {
+  const PENDING: PendingChat = {
+    messageId: "message-1",
+    model: "fast-chat",
+    prompt: "Hello",
+    invoice: "fibt1example0invoice",
+    token: "ab".repeat(40),
+    priceUsdCents: 1n,
+    priceShannons: 1_500_000_000n,
+    quotedFeeShannons: 30_000_000n,
+    askedAtMs: 1,
+  };
+
+  it("saves, reads back and clears the pending message", async () => {
+    const { factory } = memoryIndexedDb();
+    const store = createIndexedDbNodeStore(() => factory);
+    await store.savePendingChat(PENDING);
+    expect(await store.loadPendingChat()).toEqual(PENDING);
+    await store.clearPendingChat();
+    expect(await store.loadPendingChat()).toBeUndefined();
+  });
+
+  it("drops the old keys' pending message when restored keys replace them", async () => {
+    const { factory, data } = memoryIndexedDb();
+    const store = createIndexedDbNodeStore(() => factory);
+    await store.savePendingChat(PENDING);
+    await store.replaceNode(NODE, { databasePrefix: NODE.databasePrefix });
+    expect(data.has("pending-chat")).toBe(false);
   });
 });

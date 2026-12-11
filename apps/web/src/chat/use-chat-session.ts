@@ -1,0 +1,120 @@
+// One chat session per page, kept outside React so leaving the screen never stops a payment.
+import type { NodeLifecycle } from "@payasyouask/fiber";
+import { useSyncExternalStore } from "react";
+import {
+  channelBalanceShannons,
+  createChatSession,
+  type ChatIntervals,
+  type ChatSession,
+  type ChatSessionPorts,
+  type ChatState,
+} from "#src/chat/chat-session.ts";
+import { fetchQuotes, requestChat } from "#src/chat/service-client.ts";
+import { configuredServicePubkey, SERVICE_PROXY_PATH } from "#src/chat/service-config.ts";
+import { getNodeRuntime, getPageNodeStore } from "#src/node/node-runtime.ts";
+import { configuredResellerNode } from "#src/redeem/reseller-node.ts";
+import type { FetchFn } from "#src/reseller-client.ts";
+
+const PAGE_INTERVALS: ChatIntervals = {
+  balancePollMs: 1000,
+  balanceTimeoutMs: 10_000,
+  answerRetryMs: 3000,
+  answerAttempts: 3,
+  quoteRefreshMinMs: 5000,
+};
+
+const browserFetch: FetchFn = (input, init) => fetch(input, init);
+
+let pageSession: ChatSession | undefined;
+
+// The hash is taken from the node's own tracking, so it is saved before the payment settles.
+// A hash already tracked before this call is another payment's, never this invoice's.
+function payTracked(lifecycle: NodeLifecycle): ChatSessionPorts["pay"] {
+  return async (input, onPaymentHash) => {
+    const trackedHash = (): string | undefined => {
+      const snapshot = lifecycle.getSnapshot();
+      return "phase" in snapshot ? snapshot.payment?.paymentHash : undefined;
+    };
+    const before = trackedHash();
+    const unsubscribe = lifecycle.subscribe(() => {
+      const hash = trackedHash();
+      if (hash !== undefined && hash !== before) onPaymentHash(hash);
+    });
+    try {
+      return await lifecycle.pay(input);
+    } finally {
+      unsubscribe();
+    }
+  };
+}
+
+function createPagePorts(): ChatSessionPorts {
+  const runtime = getNodeRuntime();
+  const store = getPageNodeStore();
+  const reseller = configuredResellerNode();
+  return {
+    servicePubkey: configuredServicePubkey(),
+    fetchQuotes: () => fetchQuotes(browserFetch, SERVICE_PROXY_PATH),
+    requestChat: (request) => requestChat(browserFetch, SERVICE_PROXY_PATH, request),
+    pay: (input, onPaymentHash) => {
+      const lifecycle = runtime.lifecycle();
+      if (lifecycle === undefined) return Promise.resolve({ wait: "NODE_NOT_READY" });
+      return payTracked(lifecycle)(input, onPaymentHash);
+    },
+    waitForPayment: (paymentHash) => {
+      const ops = runtime.lifecycle()?.channelOps();
+      if (ops === undefined) return Promise.resolve({ wait: "NODE_NOT_READY" });
+      return ops.waitForPayment(paymentHash);
+    },
+    readBalanceShannons: async () => {
+      const ops = runtime.lifecycle()?.channelOps();
+      if (ops === undefined || "refuse" in reseller) return undefined;
+      return channelBalanceShannons(await ops.listChannels({ pubkey: reseller.ok.pubkey }));
+    },
+    store: {
+      load: () => store.loadPendingChat(),
+      save: (record) => store.savePendingChat(record),
+      clear: () => store.clearPendingChat(),
+    },
+    nowMs: Date.now,
+    newMessageId: () => crypto.randomUUID(),
+    sleep: (ms) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      }),
+    scheduleQuoteRefresh: (run, delayMs) => {
+      const timer = setTimeout(run, delayMs);
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+    intervals: PAGE_INTERVALS,
+  };
+}
+
+// Started once the node is ready: the balance and a saved payment are read from the node.
+function startWhenNodeReady(session: ChatSession): void {
+  const runtime = getNodeRuntime();
+  const tryStart = (): boolean => {
+    const status = runtime.getStatus();
+    if (!("phase" in status) || status.phase !== "ready") return false;
+    void session.start();
+    return true;
+  };
+  if (tryStart()) return;
+  const unsubscribe = runtime.subscribe(() => {
+    if (tryStart()) unsubscribe();
+  });
+}
+
+export function getPageChatSession(): ChatSession {
+  if (pageSession === undefined) {
+    pageSession = createChatSession(createPagePorts());
+    startWhenNodeReady(pageSession);
+  }
+  return pageSession;
+}
+
+export function useChatSessionState(session: ChatSession): ChatState {
+  return useSyncExternalStore(session.subscribe, session.getState, session.getState);
+}

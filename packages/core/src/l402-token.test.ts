@@ -8,6 +8,7 @@ import {
   L402InputError,
   L402_REFUSAL_CODES,
   mintL402Token,
+  readL402TokenPaymentHash,
   type L402InputErrorCode,
 } from "#src/l402-token.ts";
 
@@ -289,5 +290,16 @@ describe("secrets in errors", () => {
       }
     }
     expect(error.cause).toBeUndefined();
+  });
+});
+
+describe("readL402TokenPaymentHash", () => {
+  it("reads the payment hash a token names, with Fiber's 0x", () => {
+    const token = mintL402Token({ ...FIELDS, tokenId: TOKEN_ID, l402RootKey: ROOT_KEY });
+    expect(readL402TokenPaymentHash(token)).toBe(`0x${bytesToHex(PAYMENT_HASH)}`);
+  });
+
+  it("returns undefined for a token that is not one", () => {
+    expect(readL402TokenPaymentHash("zz")).toBeUndefined();
   });
 });
