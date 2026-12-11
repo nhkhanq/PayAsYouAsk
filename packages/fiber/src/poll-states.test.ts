@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  channelAbandonedState,
   channelClosedState,
   channelReadyState,
   channelWithdrawnState,
@@ -144,5 +145,27 @@ describe("channelWithdrawnState", () => {
 
   it("keeps waiting when the channel is not listed", () => {
     expect(channelWithdrawnState(undefined)).toBe("pending");
+  });
+});
+
+describe("channelAbandonedState", () => {
+  it("reaches Closed, fails once funded, and waits while still opening", () => {
+    expect(
+      Object.fromEntries(CHANNEL_STATE_NAMES.map((s) => [s, channelAbandonedState(channelIn(s))])),
+    ).toEqual({
+      NegotiatingFunding: "pending",
+      CollaboratingFundingTx: "pending",
+      SigningCommitment: "pending",
+      AwaitingTxSignatures: "pending",
+      AwaitingChannelReady: "failed",
+      ChannelReady: "failed",
+      ShuttingDown: "failed",
+      Closed: "reached",
+      Stale: "pending",
+    });
+  });
+
+  it("reaches when the channel is no longer listed", () => {
+    expect(channelAbandonedState(undefined)).toBe("reached");
   });
 });

@@ -88,6 +88,13 @@ describe("withdrawChannel", () => {
     expect(calls).toEqual([]);
   });
 
+  it("closes a JoyID-funded bidirectional channel this node opened", async () => {
+    const funded = channel("ChannelReady", { is_one_way: false, is_acceptor: false });
+    const { ops, calls } = closeOps({ outcome: "timeout", lastObserved: undefined }, [funded]);
+    await withdrawChannel({ ops, snapshot: ready([]), closeScript: CLOSE_SCRIPT });
+    expect(calls).toEqual([`closeChannel ${CHANNEL_ID}`]);
+  });
+
   it("closes a channel opened after start, read fresh rather than from the snapshot", async () => {
     const older = channel("ChannelReady", { channel_id: "0x01", created_at: 1n });
     const newer = channel("ChannelReady", { created_at: 2n });

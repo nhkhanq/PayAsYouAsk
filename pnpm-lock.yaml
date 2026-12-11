@@ -70,6 +70,9 @@ importers:
       '@ckb-ccc/core':
         specifier: 1.23.0
         version: 1.23.0(typescript@6.0.3)(zod@4.6.7)
+      '@joyid/common':
+        specifier: 0.2.2
+        version: 0.2.2(typescript@6.0.3)(zod@4.6.7)
       '@nervosnetwork/fiber-js':
         specifier: 0.10.1
         version: 0.10.1

@@ -1,5 +1,16 @@
 export { toDecodedInvoice } from "#src/decoded-invoice.ts";
 export {
+  createExternalFundingOps,
+  type ExternalFundingInput,
+  type ExternalFundingOps,
+  type ExternalOpening,
+  type ExternalOpenResult,
+  type FundingPollOptions,
+  type FundingRefusalCode,
+  type SubmitFundingInput,
+  type SubmitFundingResult,
+} from "#src/external-funding.ts";
+export {
   createFiberClient,
   createFiberRpcClient,
   type FiberRpcClient,
@@ -37,12 +48,14 @@ export {
   type VisibilitySource,
 } from "#src/node-lifecycle.ts";
 export {
+  channelAbandonedState,
   channelClosedState,
   channelReadyState,
   channelWithdrawnState,
   invoiceHeldState,
   invoicePaidState,
   paymentSettledState,
+  PRE_FUNDING_STATES,
 } from "#src/poll-states.ts";
 export { pollUntil, type PollState, type PollUntilOptions } from "#src/poll-until.ts";
 export {

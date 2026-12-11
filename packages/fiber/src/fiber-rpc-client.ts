@@ -28,6 +28,7 @@ import {
 import {
   CHANNEL_STATE_NAMES,
   CKB_INVOICE_STATUSES,
+  DEP_TYPES,
   HASH_ALGORITHMS,
   INBOUND_TLC_STATUSES,
   OUTBOUND_TLC_STATUSES,
@@ -40,6 +41,7 @@ import {
   type ChannelState,
   type ChannelUpdateInfo,
   type CkbInvoice,
+  type CkbJsonRpcTransaction,
   type ConnectPeerParams,
   type GraphChannelsParams,
   type GraphChannelsResult,
@@ -53,6 +55,8 @@ import {
   type NodeInfo,
   type OpenChannelParams,
   type OpenChannelResult,
+  type OpenChannelWithExternalFundingParams,
+  type OpenChannelWithExternalFundingResult,
   type ParseInvoiceResult,
   type PaymentResult,
   type PeerInfo,
@@ -62,6 +66,8 @@ import {
   type SendPaymentWithRouterParams,
   type SettleInvoiceParams,
   type ShutdownChannelParams,
+  type SubmitSignedFundingTxParams,
+  type SubmitSignedFundingTxResult,
   type TlcStatus,
   type UdtCfgInfo,
   type UpdateChannelParams,
@@ -79,6 +85,15 @@ export type FiberRpcClient = {
   readonly openChannel: (params: OpenChannelParams) => Promise<OpenChannelResult>;
   readonly updateChannel: (params: UpdateChannelParams) => Promise<undefined>;
   readonly shutdownChannel: (params: ShutdownChannelParams) => Promise<undefined>;
+  readonly openChannelWithExternalFunding: (
+    params: OpenChannelWithExternalFundingParams,
+  ) => Promise<OpenChannelWithExternalFundingResult>;
+  /** Hands the signed funding transaction to the node; abandon is impossible afterwards. */
+  readonly submitSignedFundingTx: (
+    params: SubmitSignedFundingTxParams,
+  ) => Promise<SubmitSignedFundingTxResult>;
+  /** Only an opening that is not Ready or Closed can be abandoned (README:305-319). */
+  readonly abandonChannel: (channelId: string) => Promise<undefined>;
   readonly nodeInfo: () => Promise<NodeInfo>;
   readonly graphChannels: (params?: GraphChannelsParams) => Promise<GraphChannelsResult>;
   readonly connectPeer: (params: ConnectPeerParams) => Promise<undefined>;
@@ -381,6 +396,42 @@ function readBuildRouterResult(value: unknown, path: string): BuildRouterResult 
   };
 }
 
+function readOutPoint(value: unknown, path: string): void {
+  const record = readRecord(value, path);
+  readField(record, "tx_hash", path, readHash256);
+  readField(record, "index", path, readU64);
+}
+
+// Checked field by field, then returned as received: it goes back to fnn with only the witnesses
+// replaced, and a rebuilt copy could drop or reformat a field (external-funding.md:5-11).
+function readFundingTx(value: unknown, path: string): CkbJsonRpcTransaction {
+  const record = readRecord(value, path);
+  const each = (key: string, item: (entry: unknown, at: string) => unknown): void => {
+    readField(record, key, path, (entry, at) => readArray(entry, at, item));
+  };
+  readField(record, "version", path, readU64);
+  each("cell_deps", (entry, at) => {
+    const dep = readRecord(entry, at);
+    readField(dep, "out_point", at, readOutPoint);
+    readField(dep, "dep_type", at, (e, p) => readEnum(e, p, DEP_TYPES));
+  });
+  each("header_deps", readHash256);
+  each("inputs", (entry, at) => {
+    const input = readRecord(entry, at);
+    readField(input, "previous_output", at, readOutPoint);
+    readField(input, "since", at, readU64);
+  });
+  each("outputs", (entry, at) => {
+    const output = readRecord(entry, at);
+    readField(output, "capacity", at, readU64);
+    readField(output, "lock", at, readScript);
+    readOptional(output, "type", at, readScript);
+  });
+  each("outputs_data", readHexBytes);
+  each("witnesses", readHexBytes);
+  return record as CkbJsonRpcTransaction;
+}
+
 type Quantities = Readonly<Record<string, QuantityWidth>>;
 
 function toWire(params: object, quantities: Quantities): JsonRecord {
@@ -512,6 +563,42 @@ export function createFiberClient(transport: FiberRpcTransport): FiberRpcClient 
     async shutdownChannel(params) {
       assertHash256(params.channel_id, "channel_id");
       return call("shutdown_channel", toWire(params, { fee_rate: "u64" }), readNull);
+    },
+    async openChannelWithExternalFunding(params) {
+      assertPubkey(params.pubkey, "pubkey");
+      const wire = toWire(params, {
+        funding_amount: "u128",
+        commitment_delay_epoch: "u64",
+        commitment_fee_rate: "u64",
+        funding_fee_rate: "u64",
+        tlc_expiry_delta: "u64",
+        tlc_min_value: "u128",
+        tlc_fee_proportional_millionths: "u128",
+        max_tlc_value_in_flight: "u128",
+        max_tlc_number_in_flight: "u64",
+      });
+      return call("open_channel_with_external_funding", wire, (value, path) => {
+        const record = readRecord(value, path);
+        return {
+          channel_id: readField(record, "channel_id", path, readHash256),
+          unsigned_funding_tx: readField(record, "unsigned_funding_tx", path, readFundingTx),
+        };
+      });
+    },
+    async submitSignedFundingTx(params) {
+      assertHash256(params.channel_id, "channel_id");
+      const wire = { channel_id: params.channel_id, signed_funding_tx: params.signed_funding_tx };
+      return call("submit_signed_funding_tx", wire, (value, path) => {
+        const record = readRecord(value, path);
+        return {
+          channel_id: readField(record, "channel_id", path, readHash256),
+          funding_tx_hash: readField(record, "funding_tx_hash", path, readHash256),
+        };
+      });
+    },
+    async abandonChannel(channelId) {
+      assertHash256(channelId, "channel_id");
+      return call("abandon_channel", { channel_id: channelId }, readNull);
     },
     async nodeInfo() {
       return call("node_info", {}, readNodeInfo);

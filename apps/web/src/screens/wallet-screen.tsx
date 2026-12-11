@@ -1,5 +1,5 @@
 import type { ccc } from "@ckb-ccc/core";
-import { formatCkb } from "@payasyouask/core";
+import { formatCkb, SHANNONS_PER_CKB } from "@payasyouask/core";
 import type {
   Channel,
   NodeLockResult,
@@ -23,9 +23,25 @@ import {
   type NodeRuntime,
   type NodeStatus,
 } from "#src/node/node-runtime.ts";
+import { pageResellerNode } from "#src/reseller-node.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/wallet-screen.module.css";
 import { hasBackupFor } from "#src/wallet/backup-mark.ts";
+import {
+  createCccFundingChain,
+  prepareFunding,
+  resumeFunding,
+  type FundFromJoyIdDeps,
+  type FundingSession,
+  type FundOutcome,
+} from "#src/wallet/fund-from-joyid.ts";
+import {
+  connectJoyId,
+  isInstalledApp,
+  JOYID_TESTNET_APP_URL,
+  openSigningPopup,
+  signUrl,
+} from "#src/wallet/joyid-popup.ts";
 import { openPageCkbClient } from "#src/wallet/ckb-client.ts";
 import {
   checkClearData,
@@ -80,6 +96,8 @@ export type WalletServices = {
   readonly reload: () => void;
   readonly nowMs: () => number;
   readonly intervals: WalletIntervals;
+  /** Absent when the reseller's node is not configured: funding from JoyID is unavailable. */
+  readonly funding?: FundFromJoyIdDeps;
 };
 
 export type WalletIntervals = { readonly resumeDelayMs: number; readonly sweep: SweepIntervals };
@@ -113,13 +131,53 @@ function pageServices(): WalletServices {
   return pageWalletServices;
 }
 
+function pageFunding(
+  runtime: NodeRuntime,
+  client: () => ccc.Client,
+): FundFromJoyIdDeps | undefined {
+  const reseller = pageResellerNode();
+  if (!("ok" in reseller)) return undefined;
+  const joyidOrigin = new URL(JOYID_TESTNET_APP_URL).origin;
+  return {
+    joyId: {
+      isInstalledApp,
+      connect: () =>
+        connectJoyId({
+          joyidAppUrl: JOYID_TESTNET_APP_URL,
+          redirectUrl: window.location.href,
+          name: BRAND_NAME,
+        }),
+      openSigning: (request, deadlineMs) =>
+        openSigningPopup({
+          host: window,
+          url: signUrl(request, JOYID_TESTNET_APP_URL),
+          joyidOrigin,
+          deadlineMs,
+        }),
+    },
+    get chain() {
+      return createCccFundingChain(client());
+    },
+    ops: () => runtime.lifecycle()?.channelOps(),
+    rememberChannel: async (known) => {
+      await runtime.lifecycle()?.rememberChannel(known);
+    },
+    reseller: reseller.ok,
+    appName: BRAND_NAME,
+    redirectUrl: window.location.href,
+    nowMs: Date.now,
+  };
+}
+
 function createPageServices(): WalletServices {
   const runtime = getNodeRuntime();
   const ckbClient = (): ccc.Client => {
     pageCkbClient ??= openPageCkbClient(window.location.origin).value;
     return pageCkbClient;
   };
+  const funding = pageFunding(runtime, ckbClient);
   return {
+    ...(funding === undefined ? {} : { funding }),
     runtime,
     channelOps: () => runtime.lifecycle()?.channelOps(),
     store: getPageNodeStore(),
@@ -206,12 +264,240 @@ export function WalletScreen({
           {t("wallet.giftLink")}
         </a>
       </p>
+      <FundSection funding={services.funding} delayMs={services.intervals.resumeDelayMs} />
       {backup.node !== undefined && <BackupSection services={services} />}
       <WithdrawSection services={services} status={status} />
       <RestoreSection services={services} />
       <ClearSection services={services} status={status} backup={backup} />
     </section>
   );
+}
+
+type FundState =
+  | { readonly kind: "idle" | "opening" | "confirming" | "error" }
+  | { readonly kind: "awaiting"; readonly session: FundingSession; readonly isBlocked: boolean }
+  | { readonly kind: "outcome"; readonly outcome: FundOutcome };
+
+const WHOLE_CKB_PATTERN = /^[1-9][0-9]{0,11}$/;
+
+function waitMs(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(new DOMException("the wait was aborted", "AbortError"));
+      },
+      { once: true },
+    );
+  });
+}
+
+function FundSection({
+  funding,
+  delayMs,
+}: {
+  readonly funding: FundFromJoyIdDeps | undefined;
+  readonly delayMs: number;
+}): JSX.Element {
+  const { t } = useI18n();
+  const [state, setState] = useState<FundState>({ kind: "idle" });
+
+  // "We can't confirm yet" is checked again, never opened or submitted a second time.
+  useEffect(() => {
+    if (funding === undefined || state.kind !== "outcome") return;
+    const { outcome } = state;
+    if (outcome.kind !== "unconfirmed") return;
+    const controller = new AbortController();
+    waitMs(delayMs, controller.signal)
+      .then(() => resumeFunding(funding, outcome, controller.signal))
+      .then((next) => {
+        if (!controller.signal.aborted) setState({ kind: "outcome", outcome: next });
+      })
+      .catch(() => {
+        // Ended by unmount, or a read that failed: the timeout message stays.
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [funding, state, delayMs]);
+
+  if (funding === undefined) {
+    return (
+      <section className={styles.section} aria-labelledby="fund-title">
+        <h2 className={styles.sectionTitle} id="fund-title">
+          {t("fund.title")}
+        </h2>
+        <Result tone="refused" data-state="fund-unavailable" data-code="FUND_UNAVAILABLE">
+          {t("fund.FUND_UNAVAILABLE")}
+        </Result>
+      </section>
+    );
+  }
+  const deps = funding;
+
+  function run(step: Promise<FundOutcome>, session?: FundingSession): void {
+    step
+      .then((outcome) => {
+        const isBlocked = outcome.kind === "refused" && outcome.code === "JOYID_POPUP_BLOCKED";
+        if (session !== undefined && isBlocked) setState({ kind: "awaiting", session, isBlocked });
+        else if (outcome.kind === "connect-cancelled") setState({ kind: "idle" });
+        else setState({ kind: "outcome", outcome });
+      })
+      .catch(() => {
+        // Converted to a message: a throw is a definite refusal, or comes before any submit.
+        setState({ kind: "error" });
+      });
+  }
+
+  function start(form: HTMLFormElement): void {
+    const amount = formField(form, "amount").trim();
+    const fundingShannons = WHOLE_CKB_PATTERN.test(amount) ? BigInt(amount) * SHANNONS_PER_CKB : 0n;
+    setState({ kind: "opening" });
+    prepareFunding(deps, fundingShannons)
+      .then((prepared) => {
+        if (prepared.kind === "awaiting-signature") {
+          prepared.session.watch((update) => {
+            setState(
+              update.stage === "confirming"
+                ? { kind: "confirming" }
+                : { kind: "outcome", outcome: update.outcome },
+            );
+          });
+          setState({ kind: "awaiting", session: prepared.session, isBlocked: false });
+        } else run(Promise.resolve(prepared));
+      })
+      .catch(() => {
+        // Converted to a message: every throw comes before a funding transaction was signed.
+        setState({ kind: "error" });
+      });
+  }
+
+  const isBusy =
+    state.kind === "opening" || state.kind === "awaiting" || state.kind === "confirming";
+  const minimum = formatCkb(deps.reseller?.minFundingShannons ?? 0n).replace(/ CKB$/, "");
+
+  return (
+    <section className={styles.section} aria-labelledby="fund-title">
+      <h2 className={styles.sectionTitle} id="fund-title">
+        {t("fund.title")}
+      </h2>
+      <p>{t("fund.lead")}</p>
+      <form
+        className={styles.form}
+        onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          if (!isBusy) start(event.currentTarget);
+        }}
+      >
+        <label className={styles.label} htmlFor="fund-amount">
+          {t("fund.amount")}
+        </label>
+        <input
+          className={styles.input}
+          id="fund-amount"
+          name="amount"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-describedby="fund-reserve-note"
+          required
+        />
+        <p className={styles.note} id="fund-reserve-note">
+          {t("fund.reserveNote")}
+        </p>
+        <button className={styles.button} type="submit" disabled={isBusy}>
+          {t("fund.submit")}
+        </button>
+      </form>
+      {state.kind === "opening" && (
+        <Result tone="pending" data-state="fund-opening">
+          {t("fund.opening")}
+        </Result>
+      )}
+      {state.kind === "awaiting" && (
+        <>
+          <Result tone="pending" data-state="fund-awaiting">
+            {t("fund.waitingSignature")}
+          </Result>
+          {state.isBlocked && (
+            <Result tone="refused" data-state="refused" data-code="JOYID_POPUP_BLOCKED">
+              {t("fund.JOYID_POPUP_BLOCKED")}
+            </Result>
+          )}
+          <button
+            className={styles.button}
+            type="button"
+            data-action="fund-sign"
+            onClick={() => {
+              run(state.session.sign(), state.session);
+            }}
+          >
+            {t("fund.sign")}
+          </button>
+          <button
+            className={styles.button}
+            type="button"
+            data-action="fund-cancel"
+            onClick={() => {
+              run(state.session.cancel());
+            }}
+          >
+            {t("fund.cancel")}
+          </button>
+        </>
+      )}
+      {state.kind === "confirming" && (
+        <Result tone="pending" data-state="fund-confirming">
+          {t("fund.confirming")}
+        </Result>
+      )}
+      {state.kind === "error" && (
+        <Result tone="unknown" data-state="error">
+          {t("wallet.error")}
+        </Result>
+      )}
+      {state.kind === "outcome" && <FundResult outcome={state.outcome} minimum={minimum} />}
+    </section>
+  );
+}
+
+function FundResult(props: {
+  readonly outcome: FundOutcome;
+  readonly minimum: string;
+}): JSX.Element | null {
+  const { t } = useI18n();
+  const { outcome } = props;
+  switch (outcome.kind) {
+    case "connect-cancelled":
+      return null;
+    case "funded":
+      return (
+        <Result tone="paid" data-state="fund-ready">
+          {t("fund.ready", {
+            amount: formatCkb(outcome.channel.local_balance).replace(/ CKB$/, ""),
+          })}
+        </Result>
+      );
+    case "not-funded":
+      return (
+        <Result tone="refused" data-state="fund-not-funded">
+          {t("fund.notFunded")}
+        </Result>
+      );
+    case "unconfirmed":
+      return (
+        <Result tone="unknown" data-state="fund-timeout">
+          {t("fund.timeout")}
+        </Result>
+      );
+    case "refused":
+      return (
+        <Result tone="refused" data-state="refused" data-code={outcome.code}>
+          {t(`fund.${outcome.code}`, { amount: props.minimum })}
+        </Result>
+      );
+  }
 }
 
 type BackupFormState =

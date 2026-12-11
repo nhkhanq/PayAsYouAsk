@@ -17,7 +17,8 @@ pnpm check      # format, lint, typecheck, test, build
 Copy `.env.example` to `.env.local` and set `CKB_RPC_URL` to let the page reach a CKB node at `/ckb`, and
 `VITE_RESELLER_URL` to the reseller kit the page talks to (for example `https://reseller.example`). The kit must list
 the app's origin in its `APP_ORIGIN`. `VITE_RESELLER_NODE_PUBKEY` and `VITE_RESELLER_NODE_ADDRESS` name the reseller's
-Fiber node that the user's node opens its channel to: its public key and its `wss` multiaddr.
+Fiber node that the user's node opens its channel to: its public key and its `wss` multiaddr. `VITE_RESELLER_MIN_FUNDING_CKB`
+with the other two enables funding from JoyID (below).
 
 ## Hosting requirements
 
@@ -68,6 +69,10 @@ Fiber node that the user's node opens its channel to: its public key and its `ws
 | `src/wallet/restore-keys.ts`        | Restores keys only over keys that hold nothing                                                 |
 | `src/wallet/withdraw-address.ts`    | Checks a testnet address with CCC                                                              |
 | `src/wallet/withdraw.ts`            | Cooperative close to the named address, polled to three outcomes                               |
+| `src/wallet/fund-from-joyid.ts`     | Funds a channel from JoyID; abandons the opening on every way out before the submit            |
+| `src/wallet/funding-checks.ts`      | Checks the funding transaction: what JoyID loses, and that only witnesses changed              |
+| `src/wallet/joyid-popup.ts`         | JoyID's connect and signing popups, which keep their opener                                    |
+| `src/reseller-node.ts`              | The reseller's Fiber node from `VITE_RESELLER_NODE_*`                                          |
 | `src/wallet/sweep.ts`               | Sends the keys' on-chain money to the named address                                            |
 | `src/wallet/clear-data.ts`          | Removes the node's data from the browser, keys last                                            |
 | `src/wallet/ckb-client.ts`          | The page's CKB client, through `/ckb`                                                          |
@@ -120,6 +125,31 @@ screen links to it.
 
 `@ckb-ccc/core` 1.23.0 (the version `apps/reseller` pins) is a dependency for this: it checks the withdrawal address,
 reads the keys' on-chain balance, and builds, signs and sends the on-chain transfer from the node's CKB key.
+
+## Fund from JoyID
+
+People who already hold CKB can fund their channel from their JoyID wallet instead of buying a voucher. The wallet
+screen's "Fund from JoyID" section, and the development page's JoyID steps, run it on testnet.
+
+- Settings: `VITE_RESELLER_NODE_PUBKEY`, `VITE_RESELLER_NODE_ADDRESS` (a `ws` or `wss` multiaddr with a peer id) and
+  `VITE_RESELLER_MIN_FUNDING_CKB` (whole CKB). Without all three, the section says funding is unavailable.
+- The first tap connects JoyID in a popup. Then the in-page node opens a private channel to the reseller with
+  external funding: the JoyID lock funds it and receives the balance at a cooperative close. External funding has
+  no one-way option, so this channel is bidirectional; it pays and withdraws like a voucher channel. Only the
+  user's node pays from it.
+- Before anything is signed, the page checks the transaction the node built: what JoyID loses (its inputs minus the
+  change back to it) may not exceed the amount plus 1 CKB for the fee. The second tap opens JoyID's signing popup.
+  JoyID's reply may change only the witnesses; the node's own transaction is submitted once, with those witnesses.
+- Cancel, an error from JoyID, the 4-minute signing deadline or a failed check abandons the opening. "Not funded"
+  is shown only once the node no longer lists it; otherwise "we can't confirm yet", and the page keeps checking.
+  JoyID's signature never reaches the chain unless the node submits it.
+- Refused: an installed app (JoyID cannot open popups there), a blocked popup, a JoyID device key that is not the
+  account's first one (a sub key needs cell deps that the frozen transaction cannot take), a JoyID balance below the
+  amount plus 62 CKB, and an amount below the reseller's minimum. Right after a cancel, the reseller may refuse a new
+  channel for a few minutes.
+- `@joyid/common` 0.2.2 (already installed with `@ckb-ccc/core`) builds JoyID's URLs and runs the connect popup.
+  The signing popup has its own runner, because Android Chrome reports the popup closed while JoyID asks for a
+  fingerprint.
 
 ## Gift links
 

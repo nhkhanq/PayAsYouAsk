@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { createFiberRpcClient, type FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import {
+  ABANDON_CHANNEL_OK,
   BUILD_ROUTER,
   BUILD_ROUTER_NO_PATH,
   CANCEL_INVOICE_CANCELLED,
@@ -9,6 +10,8 @@ import {
   CANCEL_INVOICE_NOT_OPEN,
   FIXTURE_HOLD_PREIMAGE,
   FIXTURE_PREIMAGE,
+  FIXTURE_WALLET_CELL_DEPS,
+  FIXTURE_WALLET_LOCK,
   GET_INVOICE_NOT_FOUND,
   GET_PAYMENT_SUCCESS,
   GET_INVOICE_OPEN,
@@ -22,6 +25,7 @@ import {
   NEW_INVOICE_SHA256,
   NODE_INFO,
   OPEN_CHANNEL_OK,
+  OPEN_CHANNEL_WITH_EXTERNAL_FUNDING_OK,
   PARSE_INVOICE_SHA256,
   SEND_PAYMENT_DRY_RUN,
   SEND_PAYMENT_NO_PATH,
@@ -29,6 +33,7 @@ import {
   SETTLE_INVOICE_OK,
   SHUTDOWN_CHANNEL_OK,
   stubFetch,
+  SUBMIT_SIGNED_FUNDING_TX_OK,
   UNAUTHORIZED,
   UPDATE_CHANNEL_OK,
   type FetchStub,
@@ -461,6 +466,85 @@ describe("openChannel", () => {
     const error = await rejection(client.openChannel({ pubkey: PEER, funding_amount: 1n }));
 
     expect(error.code).toBe("RPC_UNAUTHORIZED");
+  });
+});
+
+describe("external funding", () => {
+  const opened = OPEN_CHANNEL_WITH_EXTERNAL_FUNDING_OK.reply.result;
+  const params = {
+    pubkey: PEER,
+    funding_amount: 20_000_000_000n,
+    public: false,
+    shutdown_script: FIXTURE_WALLET_LOCK,
+    funding_lock_script: FIXTURE_WALLET_LOCK,
+    funding_lock_script_cell_deps: FIXTURE_WALLET_CELL_DEPS,
+    funding_fee_rate: 3000n,
+  };
+
+  it("encodes the amount and fee rate as hex and passes scripts and deps unchanged", async () => {
+    const { client, stub } = clientWith(OPEN_CHANNEL_WITH_EXTERNAL_FUNDING_OK.reply);
+
+    await client.openChannelWithExternalFunding(params);
+
+    expect(stub.requests[0]?.body.method).toBe("open_channel_with_external_funding");
+    expect(stub.requests[0]?.body.params).toEqual([
+      {
+        pubkey: PEER,
+        funding_amount: "0x4a817c800",
+        public: false,
+        shutdown_script: FIXTURE_WALLET_LOCK,
+        funding_lock_script: FIXTURE_WALLET_LOCK,
+        funding_lock_script_cell_deps: FIXTURE_WALLET_CELL_DEPS,
+        funding_fee_rate: "0xbb8",
+      },
+    ]);
+  });
+
+  it("reads the channel id and the unsigned transaction with every string kept", async () => {
+    const { client } = clientWith(OPEN_CHANNEL_WITH_EXTERNAL_FUNDING_OK.reply);
+
+    const result = await client.openChannelWithExternalFunding(params);
+
+    expect(result.channel_id).toBe(opened.channel_id);
+    expect(result.unsigned_funding_tx).toEqual(opened.unsigned_funding_tx);
+  });
+
+  it("rejects an unsigned transaction without inputs as an invalid response", async () => {
+    const withoutInputs: Record<string, unknown> = { ...opened.unsigned_funding_tx };
+    delete withoutInputs.inputs;
+    const reply = {
+      ...OPEN_CHANNEL_WITH_EXTERNAL_FUNDING_OK.reply,
+      result: { ...opened, unsigned_funding_tx: withoutInputs },
+    };
+    const { client } = clientWith(reply);
+
+    const error = await rejection(client.openChannelWithExternalFunding(params));
+
+    expect(error.code).toBe("RPC_INVALID_RESPONSE");
+    expect(error.message).toContain("unsigned_funding_tx.inputs");
+  });
+
+  it("submits the signed transaction and returns the funding transaction hash", async () => {
+    const { client, stub } = clientWith(SUBMIT_SIGNED_FUNDING_TX_OK.reply);
+    const signed = { ...opened.unsigned_funding_tx, witnesses: ["0x10", "0x"] };
+
+    const result = await client.submitSignedFundingTx({
+      channel_id: opened.channel_id,
+      signed_funding_tx: signed,
+    });
+
+    expect(result.funding_tx_hash).toBe(SUBMIT_SIGNED_FUNDING_TX_OK.reply.result.funding_tx_hash);
+    expect(stub.requests[0]?.body.params).toEqual([
+      { channel_id: opened.channel_id, signed_funding_tx: signed },
+    ]);
+  });
+
+  it("abandons by channel id and reads null", async () => {
+    const { client, stub } = clientWith(ABANDON_CHANNEL_OK.reply);
+
+    await expect(client.abandonChannel(opened.channel_id)).resolves.toBeUndefined();
+    expect(stub.requests[0]?.body.method).toBe("abandon_channel");
+    expect(stub.requests[0]?.body.params).toEqual([{ channel_id: opened.channel_id }]);
   });
 });
 

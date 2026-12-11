@@ -64,3 +64,27 @@ export function channelWithdrawnState(channel: Channel | undefined): PollState {
   if (channel?.state.state_name !== "Closed") return "pending";
   return channel.state.state_flags.includes("COOPERATIVE") ? "reached" : "failed";
 }
+
+// Before these end, nothing is funded and the opening can be abandoned (README:305-319).
+export const PRE_FUNDING_STATES: ReadonlySet<ChannelStateName> = new Set([
+  "NegotiatingFunding",
+  "CollaboratingFundingTx",
+  "SigningCommitment",
+]);
+
+// The README says an abandoned channel is removed (:309) and also listed as failed (:1326-1327).
+const CHANNEL_ABANDONED: Readonly<Record<ChannelStateName, PollState>> = {
+  NegotiatingFunding: "pending",
+  CollaboratingFundingTx: "pending",
+  SigningCommitment: "pending",
+  AwaitingTxSignatures: "pending",
+  AwaitingChannelReady: "failed",
+  ChannelReady: "failed",
+  ShuttingDown: "failed",
+  Closed: "reached",
+  Stale: "pending",
+};
+
+export function channelAbandonedState(channel: Channel | undefined): PollState {
+  return channel === undefined ? "reached" : CHANNEL_ABANDONED[channel.state.state_name];
+}

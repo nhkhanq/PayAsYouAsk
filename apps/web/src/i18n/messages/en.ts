@@ -86,6 +86,48 @@ export const en = {
     "with this device's keys.",
   "withdraw.timeout":
     "We can't confirm yet that your channel is closed. Keep this page open; we keep checking.",
+  "fund.title": "Fund from JoyID",
+  "fund.lead":
+    "Already hold CKB? Move some from your JoyID wallet into your channel. It stays yours: " +
+    "unspent money comes back when you withdraw.",
+  "fund.amount": "Amount (CKB)",
+  "fund.reserveNote":
+    "100 CKB of this stays in your channel as a reserve and comes back when you withdraw. The " +
+    "reseller adds 100 CKB of its own.",
+  "fund.submit": "Fund from JoyID",
+  "fund.sign": "Sign in JoyID",
+  "fund.cancel": "Cancel",
+  "fund.opening": "Preparing your channel…",
+  "fund.waitingSignature":
+    "Sign the transaction in JoyID within 4 minutes. If you closed JoyID, tap Cancel.",
+  "fund.confirming": "Your channel is being opened. This takes about two minutes.",
+  "fund.ready": "Your channel is ready. The balance in your channel is {amount} CKB.",
+  "fund.notFunded": "Not funded. No channel was opened and nothing left your JoyID wallet.",
+  "fund.timeout":
+    "We can't confirm yet whether your channel is open. Keep this page open; we keep checking.",
+  "fund.FUND_BELOW_MINIMUM": "The reseller needs at least {amount} CKB to open a channel.",
+  "fund.JOYID_BALANCE_TOO_LOW":
+    "Your JoyID wallet does not hold enough CKB for this amount and the network fee.",
+  "fund.JOYID_POPUP_UNSUPPORTED":
+    "JoyID cannot open from the installed app. Open this page in your browser.",
+  "fund.JOYID_POPUP_BLOCKED":
+    "Your browser blocked the JoyID window. Allow pop-ups for this site and try again.",
+  "fund.JOYID_SUB_KEY_UNSUPPORTED":
+    "This JoyID device key cannot fund a channel yet. Use the device that created your JoyID " +
+    "account.",
+  "fund.FUND_OPEN_REFUSED":
+    "The reseller did not accept the channel now. Nothing left your wallet. Try again in a few " +
+    "minutes.",
+  "fund.FUND_SPEND_ABOVE_AMOUNT":
+    "This transaction would take more than you asked, so it was not signed. Nothing left your " +
+    "wallet.",
+  "fund.FUND_NO_WALLET_INPUT":
+    "This transaction would take more than you asked, so it was not signed. Nothing left your " +
+    "wallet.",
+  "fund.FUND_TX_CHANGED":
+    "This transaction would take more than you asked, so it was not signed. Nothing left your " +
+    "wallet.",
+  "fund.FUND_UNAVAILABLE": "Funding from JoyID is not available on this page yet.",
   "sweep.lead": "Money held on chain by this device's keys, outside your channel: {amount} CKB.",
   "sweep.submit": "Send it to this address",
   "sweep.reached": "Sent in transaction {txHash}.",

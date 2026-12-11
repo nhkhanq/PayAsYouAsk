@@ -6,6 +6,11 @@ import {
   type PollOutcome,
 } from "@payasyouask/core";
 import { toDecodedInvoice } from "#src/decoded-invoice.ts";
+import {
+  createExternalFundingOps,
+  retryOnRefusal,
+  type ExternalFundingOps,
+} from "#src/external-funding.ts";
 import type { FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import { channelReadyState, channelWithdrawnState, paymentSettledState } from "#src/poll-states.ts";
 import { pollUntil } from "#src/poll-until.ts";
@@ -22,7 +27,6 @@ const PER_THOUSAND = 1000n;
 // fnn answers so for a route whose fee is above max_fee_rate, or one not yet gossiped.
 const NO_PATH_PATTERN = /no path found/i;
 const PAYMENT_NOT_FOUND_PATTERN = /not found/i;
-const OPEN_ATTEMPTS = 3;
 
 export type UserChannelLogger = (line: string) => void;
 
@@ -79,7 +83,7 @@ export type CloseChannelInput = {
   readonly feeRate?: bigint;
 };
 
-export type UserChannelOps = {
+export type UserChannelOps = ExternalFundingOps & {
   readonly openOneWayChannel: (input: OpenOneWayChannelInput) => Promise<OpenResult>;
   readonly pay: (input: PayInput, options?: PaymentPollOptions) => Promise<PayResult>;
   readonly waitForPayment: (
@@ -99,11 +103,6 @@ export function maxFeeShannons(amountShannons: bigint, maxFeeRatePerThousand: bi
     throw new RangeError("maxFeeRatePerThousand must be between 1 and 1000");
   }
   return (amountShannons * maxFeeRatePerThousand) / PER_THOUSAND;
-}
-
-// An RPC_ERROR reply is a refusal: nothing was opened. Just after connect_peer the peer may lag.
-function isRefusal(error: unknown): boolean {
-  return error instanceof FiberRpcError && error.code === "RPC_ERROR";
 }
 
 function isNoPath(error: unknown): boolean {
@@ -166,19 +165,15 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
     return outcome;
   }
 
-  async function openChannelOnceReady(params: OpenChannelParams) {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await client.openChannel(params);
-      } catch (error) {
-        if (attempt >= OPEN_ATTEMPTS || !isRefusal(error)) throw error;
-        logger?.(`open_channel refused, retry ${String(attempt)}`);
-        await new Promise((resolve) => setTimeout(resolve, intervals.pollIntervalMs));
-      }
-    }
-  }
+  const openChannelOnceReady = (params: OpenChannelParams) =>
+    retryOnRefusal(() => client.openChannel(params), {
+      intervalMs: intervals.pollIntervalMs,
+      onRetry: (attempt) => logger?.(`open_channel refused, retry ${String(attempt)}`),
+    });
 
   return {
+    ...createExternalFundingOps({ client, intervals, ...(logger === undefined ? {} : { logger }) }),
+
     async openOneWayChannel(input) {
       if (input.fundingShannons < input.minFundingShannons) return { refuse: "OPEN_BELOW_MINIMUM" };
       const { resellerPubkey } = input;

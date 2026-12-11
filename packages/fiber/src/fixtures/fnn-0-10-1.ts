@@ -1,5 +1,7 @@
 // Replies of fnn 0.10.1 (README = crates/fiber-lib/src/rpc/README.md at v0.10.1). Recorded replies
 // hold only devnet data; the preimages below are throwaway values made for these fixtures.
+import type { CkbJsonRpcTransaction } from "#src/rpc-types.ts";
+
 export const FIXTURE_FNN_VERSION = "0.10.1";
 export const FIXTURE_PREIMAGE =
   "0x2222222222222222222222222222222222222222222222222222222222222222";
@@ -642,3 +644,90 @@ export function stubFetch(...replies: readonly object[]): FetchStub {
   };
   return { fetch: fetchStub, requests };
 }
+
+export const FIXTURE_WALLET_LOCK = {
+  code_hash: "0xd23761b364210735c19c60561d213fb3beae2fd6172743719eff6920e020baac",
+  hash_type: "type",
+  args: "0x0001f949a9cc83edefcd580eb3f0f3bae187c4d008db",
+} as const;
+
+export const FIXTURE_WALLET_CELL_DEPS = [
+  {
+    out_point: {
+      tx_hash: "0x4dcf3f3b09efac8995d6cbee87c5345e812d310094651e0c3d9a730f32dc9263",
+      index: "0x0",
+    },
+    dep_type: "dep_group",
+  },
+] as const;
+
+const FIXTURE_UNSIGNED_FUNDING_TX: CkbJsonRpcTransaction = {
+  version: "0x0",
+  cell_deps: [
+    ...FIXTURE_WALLET_CELL_DEPS,
+    {
+      out_point: {
+        tx_hash: "0xf8de3bb47d055cdf460d93a2a6e1b05f7432f9777c8c474abf4eec1d4aee5d37",
+        index: "0x0",
+      },
+      dep_type: "dep_group",
+    },
+  ],
+  header_deps: [],
+  inputs: [
+    {
+      previous_output: {
+        tx_hash: "0x9a1c1bd0b4c0a7e2b1d7d5a5f1d5a3b4c2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7",
+        index: "0x1",
+      },
+      since: "0x0",
+    },
+  ],
+  outputs: [
+    {
+      capacity: "0x4a817c800",
+      lock: {
+        code_hash: "0x6c67887fe201ee0c7853f1682c0b77c0e6214044c156c7558269390a8afa6d7c",
+        hash_type: "type",
+        args: "0x00ab5c6ea9e2b8b2d1c3e4f5a6b7c8d9e0f1a2b3c4",
+      },
+      type: null,
+    },
+    {
+      capacity: "0x1bf08eb000",
+      lock: FIXTURE_WALLET_LOCK,
+      type: null,
+    },
+  ],
+  outputs_data: ["0x", "0x"],
+  witnesses: ["0x", "0x"],
+};
+
+export const OPEN_CHANNEL_WITH_EXTERNAL_FUNDING_OK = {
+  source: "constructed from README:390-439 and fiber-js types/channel.ts:87-121",
+  reply: {
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      channel_id: "0x7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+      unsigned_funding_tx: FIXTURE_UNSIGNED_FUNDING_TX,
+    },
+  },
+};
+
+export const SUBMIT_SIGNED_FUNDING_TX_OK = {
+  source: "constructed from README:443-466",
+  reply: {
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      channel_id: OPEN_CHANNEL_WITH_EXTERNAL_FUNDING_OK.reply.result.channel_id,
+      funding_tx_hash: "0x3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+    },
+  },
+};
+
+export const ABANDON_CHANNEL_OK = {
+  source: "constructed from README:305-319 (returns None)",
+  reply: { jsonrpc: "2.0", id: 1, result: null },
+};
