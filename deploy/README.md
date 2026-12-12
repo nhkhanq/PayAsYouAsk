@@ -21,12 +21,30 @@ service/, reseller-a/      each node's config.yml, ckb/key, fiber/sk and store
 env/fnn.env                FIBER_SECRET_KEY_PASSWORD
 env/service.env            the service's settings (apps/service/README.md)
 env/reseller.env           the reseller kit's settings (apps/reseller/README.md)
-env/web.env                WEB_PORT, WEB_DIST, CKB_RPC_URL, SERVICE_URL, RESELLER_URL
+env/web.env                WEB_PORT, WEB_DIST, CKB_RPC_URL, SERVICE_URL, RESELLER_URL,
+                           CKB_RATE_LIMIT (default 300) per CKB_RATE_WINDOW_SEC (default 60)
 wallets/voucher-a.key      the reseller's voucher wallet key
 data/                      usage, served tokens, credit, vouchers, fee ledger
 ```
 
 Both nodes keep their RPC on `127.0.0.1`. Their P2P port accepts plain TCP and WebSocket on the same address.
+
+Every page is sent with `Document-Isolation-Policy: isolate-and-require-corp`, a content security policy, and never
+`Cross-Origin-Opener-Policy`, which would cut the JoyID pop-up off from the page. The policy allows what fiber-js needs:
+a worker made from a blob, WebAssembly, and `wss` peers on any host. `/ckb` answers `429` with `Retry-After` to a client
+that passes `CKB_RATE_LIMIT` requests in one window.
+
+## Reseller node
+
+`fnn/reseller.config.yml` is the reseller node's configuration, each value explained, with no secret in it. The
+commission is the routing fee on the channel to the service, set once the channel is open:
+
+```bash
+curl -s -X POST 127.0.0.1:8277 -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,
+  "method":"update_channel","params":[{"channel_id":"<id>","tlc_fee_proportional_millionths":"0x186a0"}]}'
+```
+
+`0x186a0` is 100000 parts per million, a 10% commission; `list_channels` shows it as `tlc_fee_proportional_millionths`.
 
 ## Build and start
 

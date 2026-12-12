@@ -13,7 +13,25 @@ const proxies = [
   ["/reseller", process.env.RESELLER_URL],
 ].filter(([, target]) => target);
 
+const ckbLimit = Number(process.env.CKB_RATE_LIMIT ?? 300);
+const ckbWindowMs = Number(process.env.CKB_RATE_WINDOW_SEC ?? 60) * 1000;
+
 const ISOLATION = { "Document-Isolation-Policy": "isolate-and-require-corp" };
+// fiber-js runs its node in a worker made from a blob and compiles WebAssembly; peers and the
+// node's wss addresses can be on any host.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  "connect-src 'self' https: wss:",
+  "img-src 'self' data: blob: https:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -29,6 +47,21 @@ const TYPES = {
 
 function clientAddress(req) {
   return req.headers["cf-connecting-ip"] ?? req.socket.remoteAddress ?? "";
+}
+
+const ckbWindows = new Map();
+
+function overCkbLimit(req) {
+  const now = Date.now();
+  const address = clientAddress(req);
+  let window = ckbWindows.get(address);
+  if (!window || now - window.start >= ckbWindowMs) {
+    if (ckbWindows.size > 10_000) ckbWindows.clear();
+    window = { start: now, count: 0 };
+    ckbWindows.set(address, window);
+  }
+  window.count += 1;
+  return window.count > ckbLimit ? Math.ceil((window.start + ckbWindowMs - now) / 1000) : 0;
 }
 
 function proxy(req, res, prefix, target) {
@@ -62,6 +95,8 @@ async function serveFile(req, res) {
     "content-type": TYPES[extname(file)] ?? "application/octet-stream",
     "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
     "x-content-type-options": "nosniff",
+    "content-security-policy": CSP,
+    "referrer-policy": "no-referrer",
     ...ISOLATION,
   });
   createReadStream(file).pipe(res);
@@ -72,6 +107,13 @@ http
     const match = proxies.find(
       ([prefix]) => req.url === prefix || req.url.startsWith(`${prefix}/`),
     );
+    if (match?.[0] === "/ckb") {
+      const retryAfter = overCkbLimit(req);
+      if (retryAfter) {
+        res.writeHead(429, { "retry-after": String(retryAfter), ...ISOLATION });
+        return res.end();
+      }
+    }
     if (match) return proxy(req, res, match[0], match[1]);
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, ISOLATION);
