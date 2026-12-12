@@ -1,7 +1,76 @@
 # deploy
 
-Hosting for the testnet demo: the service's Fiber node and two demo reseller nodes, an nginx proxy that gives each node
-a `wss` address browsers can dial, a same-origin `/ckb` proxy to a CKB node, and the service and apps on HTTPS with
-`Document-Isolation-Policy`. Secrets come from the environment; nothing secret is committed.
+Hosting for the testnet demo on one server: the service's Fiber node and a reseller's Fiber node, the service, the
+reseller kit, and the web app, all run by pm2 as an ordinary user. An nginx in front terminates TLS for two names: the
+app name and a node name that gives browsers a `wss` address for the reseller's node. Secrets come from files outside
+the repository; nothing secret is committed.
 
-Created on 4 December (ticket D-1).
+| File                   | What                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `ecosystem.config.cjs` | The five pm2 processes                                                                           |
+| `run-fnn.sh`           | Runs one `fnn` 0.10.1 node from `$PAYASYOUASK_HOME/<name>`                                       |
+| `web-server.mjs`       | Serves `apps/web/dist` with `Document-Isolation-Policy`; proxies `/ckb`, `/service`, `/reseller` |
+
+## Layout outside the repository
+
+`$PAYASYOUASK_HOME` (default `~/payasyouask`), every file mode 600:
+
+```
+bin/fnn                    fnn 0.10.1
+service/, reseller-a/      each node's config.yml, ckb/key, fiber/sk and store
+env/fnn.env                FIBER_SECRET_KEY_PASSWORD
+env/service.env            the service's settings (apps/service/README.md)
+env/reseller.env           the reseller kit's settings (apps/reseller/README.md)
+env/web.env                WEB_PORT, WEB_DIST, CKB_RPC_URL, SERVICE_URL, RESELLER_URL
+wallets/voucher-a.key      the reseller's voucher wallet key
+data/                      usage, served tokens, credit, vouchers, fee ledger
+```
+
+Both nodes keep their RPC on `127.0.0.1`. Their P2P port accepts plain TCP and WebSocket on the same address.
+
+## Build and start
+
+```bash
+corepack pnpm install --frozen-lockfile
+corepack pnpm --filter @payasyouask/web build   # reads apps/web/.env.production.local (VITE_*)
+pm2 start deploy/ecosystem.config.cjs
+pm2 save
+```
+
+## nginx
+
+Both names need a TLS certificate. Behind Cloudflare, use the proxied (orange) record and the "Full (strict)" mode.
+
+App name, everything to the web server:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8095;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_buffering off;          # chat answers stream
+    proxy_read_timeout 600s;
+}
+```
+
+Node name, WebSocket to the reseller node's P2P port:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8278;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}
+```
+
+A browser then dials `/dns4/<node name>/tcp/443/wss/p2p/<reseller peer id>`, the value of `VITE_RESELLER_NODE_ADDRESS`.
+
+## Not guaranteed
+
+- The web server passes `CF-Connecting-IP` (or the TCP peer) as `X-Forwarded-For`, which the service reads through
+  `CLIENT_ADDRESS_HEADER`. A caller who reaches the server without passing through Cloudflare can set that header.
+- Without a `PROVIDER_<NAME>_API_KEY`, the service offers only the simulated `test-model`, labelled as such.
