@@ -13,6 +13,11 @@
   fill: #ffffff;
 }
 
+.gaze {
+  transform: translate(var(--look-x, 0px), var(--look-y, 0px));
+  transition: transform 220ms var(--ease-out);
+}
+
 .eyes {
   transform-box: fill-box;
   transform-origin: center;

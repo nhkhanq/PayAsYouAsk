@@ -133,7 +133,7 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
         {t("app.notice")}
       </p>
       <header className={styles.header}>
-        <a className={styles.brand} href={routeHref("chat")}>
+        <a className={styles.brand} href={routeHref("home")}>
           <LogoMark mood="blink" />
           <span className={styles.brandWord}>
             <Wordmark />
