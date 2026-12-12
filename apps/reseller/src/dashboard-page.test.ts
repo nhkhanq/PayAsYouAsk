@@ -25,6 +25,7 @@ const VIEW: DashboardView = {
     takingsLockedShannons: 1_500_000_000n,
     serviceChannelsReadyCount: 2,
     serviceChannelsNotReadyCount: 0,
+    serviceInFlightCount: 0,
     floatShannons: 90_000_000_000n,
     staleChannelsCount: 0,
   },

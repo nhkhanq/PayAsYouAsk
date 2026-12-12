@@ -73,6 +73,7 @@ channel to the service when float runs low, if the operator turns that on.
 | `SERVICE_NODE_PUBKEY`            | required            | The service node's public key, 66 hex digits               |
 | `FEE_LEDGER_FILE`                | required            | The routing-fee ledger (JSON); not the voucher or key file |
 | `LOW_FLOAT_THRESHOLD_CKB`        | `1000`              | Alert when float is at or below this; a placeholder        |
+| `SERVICE_CHANNEL_MAX_IN_FLIGHT`  | `30`                | Payments in flight per channel to the service (1 to 120)   |
 | `CHANNEL_POLL_INTERVAL_SEC`      | `60`                | How often the node's channels are read (5 to 3,600)        |
 | `SERVICE_URL`                    | none                | The service; https, or http on loopback. Turns on credit   |
 | `RECYCLE_INTERVAL_SEC`           | `3600`              | How often a recycling pass runs (60 to 86,400)             |
@@ -86,6 +87,13 @@ The rate variable's full name is `VOUCHER_CKB_RATE_MICRO_USD_CENTS_PER_CKB`.
 
 The default of 1,000 CKB for `LOW_FLOAT_THRESHOLD_CKB` is a placeholder, not a recommendation: set it to what your
 customers spend between two top-ups of your channels to the service.
+
+**Parallel channels to the service.** When the payments in flight on the ready channels to the service reach
+`SERVICE_CHANNEL_MAX_IN_FLIGHT` times their number, the kit logs `open a parallel channel to the service`, and logs
+again when there is room. Open another public channel to the service then. On testnet, one channel carried 40 payments
+in flight at once (chat payments and image holds of 15 seconds, 5.7 payments a second) with none failing; fnn's
+practical limit is below 125. The default of 30 leaves room below the tested load. Holds share the channel: at this
+load they did not need one of their own.
 
 The voucher wallet is a plain CKB key the kit holds; keep the file outside the repository and
 readable by its owner only. The kit reads it once at start and never logs it.

@@ -1,6 +1,6 @@
 import { FiberRpcError, type Channel, type FiberRpcErrorCode } from "@payasyouask/fiber";
 import { describe, expect, it } from "vitest";
-import { createChannelMonitor } from "#src/channel-monitor.ts";
+import { createChannelMonitor, needsParallelChannel } from "#src/channel-monitor.ts";
 import { createFeeLedger, EMPTY_FEE_LEDGER } from "#src/fee-ledger.ts";
 import {
   createScriptedChannelClient,
@@ -53,6 +53,7 @@ function setup(steps: Step[]) {
     logger: createLogger({ secrets: [], write: (line) => lines.push(line) }),
     servicePubkey: FAKE_SERVICE_PUBKEY,
     lowFloatThresholdShannons: THRESHOLD_SHANNONS,
+    serviceChannelMaxInFlight: 30,
     intervalMs: 60_000,
     nowMs: () => nowMs,
     schedule: (tick) => {
@@ -73,6 +74,15 @@ function setup(steps: Step[]) {
 }
 
 const rpcError = (code: FiberRpcErrorCode) => new FiberRpcError(code, `list_channels: ${code}`);
+
+describe("parallel channel rule", () => {
+  it("asks for a parallel channel at the limit per ready channel, or with none ready", () => {
+    expect(needsParallelChannel(29, 1, 30)).toBe(false);
+    expect(needsParallelChannel(30, 1, 30)).toBe(true);
+    expect(needsParallelChannel(45, 2, 30)).toBe(false);
+    expect(needsParallelChannel(0, 0, 30)).toBe(true);
+  });
+});
 
 describe("channel monitor reads", () => {
   it("reached: a reply updates the channels, the read time and the status to fresh", async () => {
