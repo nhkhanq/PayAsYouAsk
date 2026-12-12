@@ -7,15 +7,22 @@ import type {
   MessageStatus,
   QuoteView,
   Receipt,
+  SpendingRefusal,
 } from "#src/chat/chat-session.ts";
+import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
 import { getPageChatSession, useChatSessionState } from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import styles from "#src/screens/chat-screen.module.css";
+import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
 
-export type ChatServices = { readonly session: ChatSession };
+export type ChatServices = {
+  readonly session: ChatSession;
+  readonly spending: SpendingStore;
+  readonly nowMs: () => number;
+};
 
 type Tone = "paid" | "pending" | "unknown" | "refused";
 
@@ -26,11 +33,18 @@ const STATUS_VIEW: Readonly<Record<MessageStatus, { key: MessageKey; tone: Tone 
   "not-paid": { key: "chat.state.notPaid", tone: "refused" },
   refused: { key: "chat.state.refused", tone: "refused" },
   "price-changed": { key: "chat.state.priceChanged", tone: "refused" },
+  "limit-reached": { key: "chat.limit.DAILY_LIMIT_REACHED", tone: "refused" },
   answering: { key: "chat.state.answering", tone: "paid" },
   "answer-again": { key: "chat.state.answerAgain", tone: "unknown" },
   done: { key: "chat.state.done", tone: "paid" },
   "already-answered": { key: "chat.state.alreadyAnswered", tone: "unknown" },
   "answer-refused": { key: "chat.state.answerRefused", tone: "refused" },
+};
+
+const LIMIT_KEYS: Readonly<Record<SpendingRefusal, MessageKey>> = {
+  DAILY_LIMIT_REACHED: "chat.limit.DAILY_LIMIT_REACHED",
+  MODEL_LIMIT_REACHED: "chat.limit.MODEL_LIMIT_REACHED",
+  SPENDING_UNREADABLE: "chat.limit.SPENDING_UNREADABLE",
 };
 
 const CAN_CHECK_AGAIN: ReadonlySet<MessageStatus> = new Set<MessageStatus>([
@@ -55,7 +69,11 @@ const QUOTE_KEYS: Readonly<Record<Exclude<QuoteView["kind"], "ready">, MessageKe
 let pageChatServices: ChatServices | undefined;
 
 function pageServices(): ChatServices {
-  pageChatServices ??= { session: getPageChatSession() };
+  pageChatServices ??= {
+    session: getPageChatSession(),
+    spending: getPageSpendingStore(),
+    nowMs: Date.now,
+  };
   return pageChatServices;
 }
 
@@ -103,6 +121,7 @@ function MessageItem(props: {
   const { t } = useI18n();
   const { message } = props;
   const view = STATUS_VIEW[message.status];
+  const key = message.limit === undefined ? view.key : LIMIT_KEYS[message.limit];
   const isAlert = view.tone === "refused" || view.tone === "unknown";
   return (
     <li className={styles.message} data-state={message.status}>
@@ -113,7 +132,9 @@ function MessageItem(props: {
         className={classNames(styles.status, TONE_CLASSES[view.tone])}
         role={isAlert ? "alert" : "status"}
       >
-        <p>{t(view.key, { code: message.refusal ?? "" })}</p>
+        <p data-code={message.limit}>
+          {t(key, { code: message.refusal ?? "", model: message.model })}
+        </p>
         {CAN_CHECK_AGAIN.has(message.status) ? (
           <button type="button" className={styles.secondary} onClick={props.onCheckAgain}>
             {t("chat.checkAgain")}
@@ -202,6 +223,12 @@ export function ChatScreen({
           {t("chat.send")}
         </button>
       </form>
+      <SpendingLimitsSection
+        store={services.spending}
+        models={quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : []}
+        nowMs={services.nowMs}
+        spendsKey={`${state.messages.length.toString()}:${String(state.hasPending)}`}
+      />
     </section>
   );
 }

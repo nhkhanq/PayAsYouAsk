@@ -7,6 +7,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ChatMessage, ChatSession, ChatState } from "#src/chat/chat-session.ts";
 import type { ChatQuote } from "#src/chat/service-client.ts";
+import type { Spending, SpendingStore } from "#src/chat/spending-store.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
 
@@ -43,6 +44,17 @@ const SERIOUS = new Set(["serious", "critical"]);
 
 let container: HTMLDivElement;
 let root: Root;
+let spending: Spending;
+
+const memorySpending: SpendingStore = {
+  load: () => spending,
+  saveLimits: (limits) => {
+    spending = { ...spending, limits };
+    return true;
+  },
+  recordSpend: () => true,
+  forgetSpend: () => true,
+};
 
 function fixedSession(state: ChatState): ChatSession {
   return {
@@ -60,7 +72,13 @@ async function show(state: ChatState): Promise<void> {
   await act(async () => {
     root.render(
       <I18nProvider>
-        <ChatScreen services={{ session: fixedSession(state) }} />
+        <ChatScreen
+          services={{
+            session: fixedSession(state),
+            spending: memorySpending,
+            nowMs: () => 1_800_000_000_000,
+          }}
+        />
       </I18nProvider>,
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -77,6 +95,7 @@ async function seriousViolations(): Promise<readonly string[]> {
 }
 
 beforeEach(() => {
+  spending = { limits: { perModelShannons: new Map() }, spends: [] };
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -124,5 +143,52 @@ describe("ChatScreen", () => {
     expect(item?.querySelector("[data-receipt]")).toBeNull();
     expect(item?.querySelector("button")).not.toBeNull();
     expect(await seriousViolations()).toEqual([]);
+  });
+
+  it("says which limit stopped a message, and that nothing was paid", async () => {
+    const stopped: ChatMessage = {
+      id: "message-3",
+      model: "fast-chat",
+      prompt: "Hello",
+      status: "limit-reached",
+      answer: "",
+      isSimulated: false,
+      limit: "MODEL_LIMIT_REACHED",
+    };
+    await show({ ...READY, messages: [stopped] });
+    const status = container.querySelector('[data-code="MODEL_LIMIT_REACHED"]');
+    expect(status?.textContent).toBe(
+      "Not sent: this message would go above your daily limit for fast-chat. Nothing was paid.",
+    );
+    expect(await seriousViolations()).toEqual([]);
+  });
+
+  it("saves the daily and per-model limits typed in CKB, and refuses other text", async () => {
+    await show(READY);
+    const field = (name: string): HTMLInputElement => {
+      const input = container.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+      if (input === null) throw new Error(`no ${name} field`);
+      return input;
+    };
+    field("daily").value = "2.5";
+    field("model:fast-chat").value = "1";
+    await act(async () => {
+      field("daily").form?.requestSubmit();
+      await Promise.resolve();
+    });
+    expect(spending.limits).toEqual({
+      dailyShannons: 250_000_000n,
+      perModelShannons: new Map([["fast-chat", 100_000_000n]]),
+    });
+    expect(container.querySelector('[data-state="limits-saved"]')).not.toBeNull();
+    field("daily").value = "lots";
+    await act(async () => {
+      field("daily").form?.requestSubmit();
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-state="limits-invalid"]')?.getAttribute("role")).toBe(
+      "alert",
+    );
+    expect(spending.limits.dailyShannons).toBe(250_000_000n);
   });
 });

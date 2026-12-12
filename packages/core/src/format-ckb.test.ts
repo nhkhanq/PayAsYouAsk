@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCkb } from "#src/format-ckb.ts";
+import { formatCkb, parseCkb } from "#src/format-ckb.ts";
 
 describe("formatCkb", () => {
   it("shows whole CKB without decimals", () => {
@@ -21,5 +21,17 @@ describe("formatCkb", () => {
 
   it("refuses a negative amount", () => {
     expect(() => formatCkb(-1n)).toThrow(RangeError);
+  });
+});
+
+describe("parseCkb", () => {
+  it("reads whole and decimal CKB as exact shannons", () => {
+    expect(parseCkb("12")).toBe(1_200_000_000n);
+    expect(parseCkb(" 1.5 ")).toBe(150_000_000n);
+    expect(parseCkb("0.00000001")).toBe(1n);
+  });
+
+  it.each(["", "-1", "1.123456789", "1,000", "1e3", "abc", "1."])("refuses %j", (text) => {
+    expect(parseCkb(text)).toBeUndefined();
   });
 });

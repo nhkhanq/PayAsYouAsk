@@ -87,6 +87,8 @@ uses the same proxy.
 | `src/chat/chat-session.ts`          | One paid message at a time: price, payment, answer, receipt and balance                        |
 | `src/chat/service-client.ts`        | Quotes, the 402 challenge and the streamed answer, through `/service`                          |
 | `src/chat/pending-chat.ts`          | The message whose payment or answer is not settled, saved before paying                        |
+| `src/chat/spending-store.ts`        | Spending limits and the last two days of spends in `localStorage`, validated on read           |
+| `src/screens/spending-limits.tsx`   | The chat screen's spending limits form and today's spending                                    |
 | `src/styles/tokens.css`             | Design tokens: every color, space, radius and size comes from here                             |
 | `src/styles/fonts.css`              | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)                                     |
 
@@ -351,4 +353,21 @@ price and fee are not above the price shown; otherwise nothing is paid and the n
 - **Answer after paying.** If the service cannot answer yet, the same payment asks again. If the answer was already
   delivered, the receipt stays and no second answer is shown.
 
-Free tries and spending limits are not part of this screen yet.
+### Spending limits
+
+Below the composer, the user sets a daily limit and, for each listed model, a daily limit per model, in CKB (price
+plus reseller fee; an empty field is no limit). They are saved on this device only, in `localStorage` under
+`payasyouask-spending`, with each payment of the last two days.
+
+- **Checked before paying.** Before a message asks for its invoice, the app adds the shown price and fee to what was
+  spent since local midnight. Above a limit, nothing is asked and nothing is paid, and the message says which limit
+  stopped it (`DAILY_LIMIT_REACHED`, `MODEL_LIMIT_REACHED`, from `checkSpendingLimits` in `@payasyouask/core`).
+- **What counts as spent.** A payment is recorded, at the price and fee quoted, before the node pays. It is updated to
+  the fee actually paid on `Success`, and removed when the payment failed or was refused before it was sent. A payment
+  we can't confirm yet keeps counting as spent, since it may have gone out.
+- **Unreadable limits.** If the saved value is corrupted, no message is paid (`SPENDING_UNREADABLE`) until limits
+  are saved again, which starts today's count from zero. A browser that blocks `localStorage` keeps no limits: saving
+  them says they could not be saved.
+- **Never block a withdrawal.** Limits only stop chat payments; the wallet screen never reads them.
+
+Free tries are not part of this screen yet.

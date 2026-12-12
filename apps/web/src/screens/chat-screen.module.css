@@ -168,3 +168,22 @@
   background: transparent;
   color: inherit;
 }
+
+.limits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-5);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.sectionTitle {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.hint {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}

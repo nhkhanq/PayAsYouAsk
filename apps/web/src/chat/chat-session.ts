@@ -1,5 +1,12 @@
 // One paid message at a time: quote, 402 challenge, check, save, pay, poll, answer, receipt.
-import { formatL402Authorization, readL402TokenPaymentHash } from "@payasyouask/core";
+import {
+  checkSpendingLimits,
+  formatL402Authorization,
+  hasSpendingLimit,
+  readL402TokenPaymentHash,
+  type Spend,
+  type SpendingLimitRefusalCode,
+} from "@payasyouask/core";
 import type { Channel, LifecyclePayResult, PaymentOutcome, PayInput } from "@payasyouask/fiber";
 import type { PendingChat } from "#src/chat/pending-chat.ts";
 import type {
@@ -10,6 +17,7 @@ import type {
   ChatRequest,
   QuotesResult,
 } from "#src/chat/service-client.ts";
+import type { SpendingStore } from "#src/chat/spending-store.ts";
 
 // The reseller's fee is a commission above Fiber's default cap of 5 per thousand.
 export const MAX_FEE_RATE_PER_THOUSAND = 150n;
@@ -21,6 +29,7 @@ export type MessageStatus =
   | "not-paid"
   | "refused"
   | "price-changed"
+  | "limit-reached"
   | "answering"
   | "answer-again"
   | "done"
@@ -35,6 +44,8 @@ export type Receipt = {
   readonly paidAtMs: number;
 };
 
+export type SpendingRefusal = SpendingLimitRefusalCode | "SPENDING_UNREADABLE";
+
 export type ChatMessage = {
   readonly id: string;
   readonly model: string;
@@ -44,6 +55,7 @@ export type ChatMessage = {
   readonly isSimulated: boolean;
   readonly receipt?: Receipt;
   readonly refusal?: string;
+  readonly limit?: SpendingRefusal;
 };
 
 export type QuoteView =
@@ -92,6 +104,7 @@ export type ChatSessionPorts = {
   readonly waitForPayment: (paymentHash: string) => Promise<WaitResult>;
   readonly readBalanceShannons: () => Promise<bigint | undefined>;
   readonly store: PendingChatStore;
+  readonly spending: SpendingStore;
   readonly nowMs: () => number;
   readonly newMessageId: () => string;
   readonly sleep: (ms: number) => Promise<void>;
@@ -139,7 +152,7 @@ function receiptOf(record: PendingChat): Receipt | undefined {
 }
 
 export function createChatSession(ports: ChatSessionPorts): ChatSession {
-  const { store, intervals, logger } = ports;
+  const { store, spending, intervals, logger } = ports;
   const listeners = new Set<() => void>();
   let state: ChatState = {
     quote: ports.servicePubkey === undefined ? { kind: "not-configured" } : { kind: "loading" },
@@ -160,6 +173,21 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       message.id === id ? { ...message, ...change } : message,
     );
     setState({ ...state, messages });
+  }
+
+  function limitReached(model: string, nextShannons: bigint): SpendingRefusal | undefined {
+    const current = spending.load();
+    if (current === undefined) return "SPENDING_UNREADABLE";
+    const check = checkSpendingLimits({ ...current, model, nextShannons, nowMs: ports.nowMs() });
+    return "refuse" in check ? check.refuse : undefined;
+  }
+
+  function keepSpend(spend: Spend): void {
+    if (!spending.recordSpend(spend)) logger?.(`spend not saved ${spend.id}`);
+  }
+
+  function dropSpend(id: string): void {
+    if (!spending.forgetSpend(id)) logger?.(`spend not removed ${id}`);
   }
 
   async function refreshQuotes(): Promise<void> {
@@ -271,7 +299,10 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     balanceBefore: bigint | undefined,
   ): Promise<void> {
     const id = record.messageId;
-    if ("refuse" in result) return finish(id, { status: "refused", refusal: result.refuse });
+    if ("refuse" in result) {
+      dropSpend(id);
+      return finish(id, { status: "refused", refusal: result.refuse });
+    }
     if ("wait" in result) {
       // The node tracks an unsettled payment, which may be this message's own.
       const isTracked = result.wait === "PAYMENT_IN_FLIGHT";
@@ -286,7 +317,10 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
         ? {}
         : { isPaymentObserved: true }),
     };
-    if (result.outcome === "failed") return finish(id, { status: "not-paid" });
+    if (result.outcome === "failed") {
+      dropSpend(id);
+      return finish(id, { status: "not-paid" });
+    }
     const preimageHex = observed?.payment_preimage;
     if (result.outcome === "timeout" || observed === undefined || preimageHex === undefined) {
       await store.save(withHash);
@@ -300,6 +334,13 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       paidAtMs: ports.nowMs(),
     };
     await store.save(paid);
+    keepSpend({
+      id,
+      model: record.model,
+      totalShannons: record.priceShannons + observed.fee,
+      atMs: record.askedAtMs,
+      isConfirmed: true,
+    });
     logger?.(`chat payment ${result.paymentHash} reached`);
     const receipt = receiptOf(paid);
     updateMessage(id, { status: "answering", ...(receipt === undefined ? {} : { receipt }) });
@@ -405,6 +446,14 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       answer: "",
       isSimulated: false,
     };
+    const limit = limitReached(quote.model, quote.priceShannons + quote.feeShannons);
+    if (limit !== undefined) {
+      setState({
+        ...state,
+        messages: [...state.messages, { ...message, status: "limit-reached", limit }],
+      });
+      return;
+    }
     setState({ ...state, messages: [...state.messages, message], hasPending: true });
     const reply = await ports.requestChat({ model: quote.model, prompt, idempotencyKey: id });
     if (!("challenge" in reply)) {
@@ -438,11 +487,29 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       askedAtMs: ports.nowMs(),
       paymentHash,
     };
+    const spend: Spend = {
+      id,
+      model: quote.model,
+      totalShannons: challenge.priceShannons + challenge.feeShannons,
+      atMs: record.askedAtMs,
+      isConfirmed: false,
+    };
+    // Counted as spent before paying, so an unconfirmed payment still counts against a limit.
+    const limits = spending.load()?.limits;
+    if (!spending.recordSpend(spend)) {
+      logger?.(`spend not saved ${id}`);
+      if (limits === undefined || hasSpendingLimit(limits)) {
+        updateMessage(id, { status: "refused", refusal: "STORE_UNAVAILABLE" });
+        setState({ ...state, hasPending: false });
+        return;
+      }
+    }
     try {
       await store.save(record);
     } catch (error) {
       // Never paid without a saved record: a reload could otherwise ask for a second invoice.
       logger?.(`chat record not saved ${errorName(error)}`);
+      dropSpend(id);
       updateMessage(id, { status: "refused", refusal: "STORE_UNAVAILABLE" });
       setState({ ...state, hasPending: false });
       return;

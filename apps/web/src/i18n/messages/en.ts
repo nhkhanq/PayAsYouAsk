@@ -46,6 +46,28 @@ export const en = {
   "chat.receipt": "Paid {cents} US cents ({ckb}) + fee {fee} · payment {hash} · {time}",
   "chat.balance": "{amount} in your channel",
   "chat.simulatedAnswer": "Simulated answer",
+  "chat.limit.DAILY_LIMIT_REACHED":
+    "Not sent: this message would go above your daily limit. Nothing was paid.",
+  "chat.limit.MODEL_LIMIT_REACHED":
+    "Not sent: this message would go above your daily limit for {model}. Nothing was paid.",
+  "chat.limit.SPENDING_UNREADABLE":
+    "Not sent: your spending limits could not be read on this device. Save them again below. " +
+    "Nothing was paid.",
+  "limits.title": "Spending limits",
+  "limits.lead":
+    "Set the most this device may pay in a day, price and reseller fee included. A message " +
+    "that would go above a limit is not sent. Limits never stop a withdrawal.",
+  "limits.spentToday":
+    "Spent today: {amount}. A payment we can't confirm yet counts as spent until we can.",
+  "limits.unreadable":
+    "Your saved limits could not be read. Saving limits again starts today's count from zero.",
+  "limits.daily": "Daily limit (CKB)",
+  "limits.model": "Daily limit for {model} (CKB)",
+  "limits.hint": "Leave a field empty for no limit. A day starts at midnight on this device.",
+  "limits.save": "Save limits",
+  "limits.saved": "Limits saved on this device.",
+  "limits.invalid": "Enter each limit in CKB, like 20 or 2.5, or leave it empty.",
+  "limits.notSaved": "Limits could not be saved on this device. Nothing changed.",
   "images.title": "Images",
   "images.empty": "Images are charged only when they are delivered.",
   "wallet.title": "Wallet",

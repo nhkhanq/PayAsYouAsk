@@ -11,6 +11,7 @@ import {
 } from "#src/chat/chat-session.ts";
 import { fetchQuotes, requestChat } from "#src/chat/service-client.ts";
 import { configuredServicePubkey, SERVICE_PROXY_PATH } from "#src/chat/service-config.ts";
+import { getPageSpendingStore } from "#src/chat/spending-store.ts";
 import { getNodeRuntime, getPageNodeStore } from "#src/node/node-runtime.ts";
 import { configuredResellerNode } from "#src/redeem/reseller-node.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
@@ -76,6 +77,7 @@ function createPagePorts(): ChatSessionPorts {
       save: (record) => store.savePendingChat(record),
       clear: () => store.clearPendingChat(),
     },
+    spending: getPageSpendingStore(),
     nowMs: Date.now,
     newMessageId: () => crypto.randomUUID(),
     sleep: (ms) =>
