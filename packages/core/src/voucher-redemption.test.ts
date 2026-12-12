@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { VOUCHER_BYTES, VoucherInputError } from "#src/voucher-code.ts";
 import {
+  CHANGE_CELL_ALLOWANCE_SHANNONS,
   ONE_WAY_CHANNEL_RESERVE_SHANNONS,
   redemptionAmountShannons,
   VOUCHER_REDEEM_REFUSAL_CODES,
@@ -11,18 +12,21 @@ const SIMULATED_RATE = 100_000n;
 const BYTES = Uint8Array.from({ length: VOUCHER_BYTES }, (_, index) => index);
 
 describe("redemptionAmountShannons", () => {
-  it("adds the 100 CKB reserve to the value converted at the rate", () => {
+  it("adds the 100 CKB reserve and the 62 CKB change cell to the value at the rate", () => {
     expect(ONE_WAY_CHANNEL_RESERVE_SHANNONS).toBe(10_000_000_000n);
+    expect(CHANGE_CELL_ALLOWANCE_SHANNONS).toBe(6_200_000_000n);
     expect(
       redemptionAmountShannons({ valueUsdCents: 10n, ckbRateMicroUsdCentsPerCkb: SIMULATED_RATE }),
-    ).toEqual({ ok: 20_000_000_000n });
+    ).toEqual({ ok: 26_200_000_000n });
   });
 
   it("rounds the converted value up so the user is never underpaid", () => {
     // 1 cent at 0.3 cent per CKB is 3.333... CKB.
     expect(
       redemptionAmountShannons({ valueUsdCents: 1n, ckbRateMicroUsdCentsPerCkb: 300_000n }),
-    ).toEqual({ ok: 333_333_334n + ONE_WAY_CHANNEL_RESERVE_SHANNONS });
+    ).toEqual({
+      ok: 333_333_334n + ONE_WAY_CHANNEL_RESERVE_SHANNONS + CHANGE_CELL_ALLOWANCE_SHANNONS,
+    });
   });
 
   it("refuses a missing or non-positive rate", () => {

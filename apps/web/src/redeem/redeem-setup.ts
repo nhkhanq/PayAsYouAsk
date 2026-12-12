@@ -2,9 +2,9 @@
 // one-way channel the node opens to the reseller. Each step is saved, so a reopened app resumes.
 import {
   formatVoucherCode,
+  CHANGE_CELL_ALLOWANCE_SHANNONS,
   ONE_WAY_CHANNEL_RESERVE_SHANNONS,
   parseVoucherCode,
-  SHANNONS_PER_CKB,
   type VoucherRedeemRefusalCode,
 } from "@payasyouask/core";
 import {
@@ -28,8 +28,11 @@ import {
 import type { RedeemUnavailableCode, RedeemVoucherResult } from "#src/reseller-client.ts";
 import { onChainTxState } from "#src/wallet/sweep.ts";
 
-/** Kept back from the transfer for the funding transaction's fee; to be confirmed on testnet. */
-export const FUNDING_FEE_HEADROOM_SHANNONS = SHANNONS_PER_CKB;
+/**
+ * Kept back from the transfer as the funding transaction's change cell and fee: with 1 CKB left,
+ * fnn 0.10.1 refused on testnet ("can not create change cell, left capacity=0.99999645").
+ */
+export const FUNDING_FEE_HEADROOM_SHANNONS = CHANGE_CELL_ALLOWANCE_SHANNONS;
 // The reserve stays on the user's side and cannot be spent, so a channel needs more than it.
 export const MIN_FUNDING_SHANNONS = ONE_WAY_CHANNEL_RESERVE_SHANNONS + 1n;
 

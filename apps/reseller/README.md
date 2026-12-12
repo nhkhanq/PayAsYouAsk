@@ -98,8 +98,10 @@ readable by its owner only. The kit reads it once at start and never logs it.
 SHA-256 of each code's bytes, never the code.
 
 `POST /v1/redeem`: body `{ "code": "PAYA-...", "address": "ckt1..." }`, the address of the user's node. The kit pays
-the voucher's value converted to CKB (rounded up) plus the 100 CKB reserve a one-way channel keeps on the opener's side
-and returns at close. Amounts in answers are strings of shannons.
+the voucher's value converted to CKB (rounded up), plus the 100 CKB reserve a one-way channel keeps on the opener's side
+and returns at close, plus 62 CKB that the user's node keeps back as the change cell of its funding transaction (a cell
+holds at least 61 CKB; with less left over, the node cannot build that transaction). The change stays on the user's key
+and returns with the withdrawal. Amounts in answers are strings of shannons.
 
 | Status | Body                                                 | Meaning                                          |
 | ------ | ---------------------------------------------------- | ------------------------------------------------ |

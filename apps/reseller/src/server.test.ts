@@ -214,7 +214,7 @@ describe("POST /v1/redeem", () => {
     expect(await response.json()).toEqual({
       status: "confirmed",
       txHash: `0x${"01".repeat(32)}`,
-      amountShannons: "20000000000",
+      amountShannons: "26200000000",
       reserveShannons: "10000000000",
       valueUsdCents: "10",
       rateSimulated: true,

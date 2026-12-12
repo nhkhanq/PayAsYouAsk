@@ -23,7 +23,8 @@ const USER_ADDRESS = "ckt1qyqexample";
 const TX_HASH = `0x${"ab".repeat(32)}`;
 const CHANNEL_ID = `0x${"cd".repeat(32)}`;
 const OLD_CHANNEL_ID = `0x${"ef".repeat(32)}`;
-const AMOUNT_SHANNONS = 150n * SHANNONS_PER_CKB;
+// 50 CKB of value, the 100 CKB reserve and the 62 CKB change cell.
+const AMOUNT_SHANNONS = 212n * SHANNONS_PER_CKB;
 const BALANCE_SHANNONS = 149n * SHANNONS_PER_CKB;
 const READY: NodeStatus = { phase: "ready", channels: [] };
 
