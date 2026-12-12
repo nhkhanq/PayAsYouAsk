@@ -8,6 +8,7 @@ import type {
   ChatQuote,
   ChatReply,
   ChatRequest,
+  ContentCategory,
   QuotesResult,
 } from "#src/chat/service-client.ts";
 
@@ -20,6 +21,7 @@ export type MessageStatus =
   | "not-yet"
   | "not-paid"
   | "refused"
+  | "content-refused"
   | "price-changed"
   | "answering"
   | "answer-again"
@@ -44,6 +46,7 @@ export type ChatMessage = {
   readonly isSimulated: boolean;
   readonly receipt?: Receipt;
   readonly refusal?: string;
+  readonly contentCategory?: ContentCategory;
 };
 
 export type QuoteView =
@@ -407,6 +410,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     };
     setState({ ...state, messages: [...state.messages, message], hasPending: true });
     const reply = await ports.requestChat({ model: quote.model, prompt, idempotencyKey: id });
+    if ("contentRefused" in reply) {
+      updateMessage(id, { status: "content-refused", contentCategory: reply.contentRefused });
+      setState({ ...state, hasPending: false });
+      return;
+    }
     if (!("challenge" in reply)) {
       const refusal = "refuse" in reply ? reply.refuse : "SERVICE_UNAVAILABLE";
       updateMessage(id, { status: "refused", refusal });

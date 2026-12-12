@@ -26,6 +26,7 @@ import type { GeneratedImage, ImageGenerator } from "#src/image-generator.ts";
 import type { ImageContentRefusal, ImageJobs } from "#src/image-jobs.ts";
 import type { AuthorizeResult, ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
+import { ModerationUnavailableError, type Moderation } from "#src/moderation.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
 import { clientKeyFromHeader, clientKeyOf, isLocalAddress } from "#src/client-address.ts";
@@ -106,6 +107,8 @@ export type ServiceServerOptions = {
   readonly channelRoutes?: () => Promise<ChannelRoutesResult>;
   /** Without it, the `/v1/credit` routes do not exist and `Authorization: Credit` is refused. */
   readonly credit?: CreditOptions;
+  /** Checks every chat and image prompt before anything is charged; without it, none is checked. */
+  readonly moderation?: Moderation;
 };
 
 const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 3000;
@@ -187,6 +190,15 @@ const unavailableReply = (message: string): Reply => ({
   body: { error: "ANSWER_UNAVAILABLE", message },
   headers: { "retry-after": String(RETRY_AFTER_SEC) },
 });
+
+const moderationUnavailableReply: Reply = {
+  status: 503,
+  body: {
+    error: "MODERATION_UNAVAILABLE",
+    message: "We could not check this request yet. Not charged: send it again shortly.",
+  },
+  headers: { "retry-after": String(RETRY_AFTER_SEC) },
+};
 
 const alreadyServedReply: Reply = {
   status: 409,
@@ -823,6 +835,30 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     };
   };
 
+  // Before any invoice, hold, free try or credit: a refused or unchecked prompt is never charged.
+  const screenPrompt = async (prompt: string, logger: Logger): Promise<Reply | undefined> => {
+    if (options.moderation === undefined) return undefined;
+    let verdict;
+    try {
+      verdict = await options.moderation(prompt);
+    } catch (error) {
+      if (!(error instanceof ModerationUnavailableError)) throw error;
+      logger.warn("moderation unavailable", { error });
+      return moderationUnavailableReply;
+    }
+    if ("allow" in verdict) return undefined;
+    const { refuse, category } = verdict;
+    logger.info("prompt refused", { code: refuse, category });
+    return {
+      status: 422,
+      body: {
+        error: refuse,
+        category,
+        message: `This request was refused by moderation (${category}). Not charged.`,
+      },
+    };
+  };
+
   const creditChat = async (
     credit: CreditOptions,
     creditKey: string,
@@ -884,6 +920,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
     const imageRequest = parseChatRequest(body);
     if (imageRequest === undefined) return bodyRefusal("BODY_INVALID");
+    const refused = await screenPrompt(imageRequest.prompt, logger);
+    if (refused !== undefined) return refused;
     const client = clientOf(request, logger);
     const controller = new AbortController();
     response.on("close", () => {
@@ -959,6 +997,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const { authorization } = request.headers;
     const creditKey = creditKeyOf(authorization);
     if (creditKey !== undefined && options.credit !== undefined) {
+      const refused = await screenPrompt(chatRequest.prompt, logger);
+      if (refused !== undefined) return refused;
       return creditChat(options.credit, creditKey, chatRequest, request, response, logger);
     }
     if (authorization !== undefined) {
@@ -995,6 +1035,9 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
       return bodyRefusal("IDEMPOTENCY_KEY_INVALID");
     }
+    // A paid token's prompt was checked here, when its challenge was issued, and is not again.
+    const refused = await screenPrompt(chatRequest.prompt, logger);
+    if (refused !== undefined) return refused;
     const bodyHash = createHash("sha256").update(body).digest("hex");
     const deviceId = request.headers["free-try-device"];
     let notFree: Record<string, string> = {};
@@ -1045,6 +1088,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
       return bodyRefusal("IDEMPOTENCY_KEY_INVALID");
     }
+    const refused = await screenPrompt(imageRequest.prompt, logger);
+    if (refused !== undefined) return refused;
     const client = clientOf(request, logger);
     const result = await images.challenge({
       ...imageRequest,

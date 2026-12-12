@@ -20,6 +20,8 @@ export type ServiceConfig = {
   /** In order: the primary source, then the fallback. Empty means a simulated rate. */
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
+  /** Unset: prompts are not checked before they are charged. */
+  readonly moderation?: ModerationConfig;
   readonly usageFile: string;
   readonly usedTokensFile: string;
   /** Simulated: a placeholder for the price of one large voucher until voucher sizes are set. */
@@ -35,6 +37,8 @@ export type ServiceConfig = {
   readonly clientAddressHeader?: string;
   readonly secretValues: readonly string[];
 };
+
+export type ModerationConfig = { readonly baseUrl: string; readonly providerApiKey: string };
 
 export type RateSourceConfig = {
   readonly url: string;
@@ -99,6 +103,8 @@ const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 // Bounds the table of device hashes kept for the day.
 const MAX_DEVICES_PER_DAY = 100_000;
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/;
+const DEFAULT_MODERATION_BASE_URL = "https://api.openai.com/v1";
+const PROVIDER_NAME_PATTERN = /^[a-z0-9_]+$/;
 const PROVIDER_API_KEY_PATTERN = /^PROVIDER_([A-Z0-9_]+)_API_KEY$/;
 
 function optional(env: Env, variable: string): string | undefined {
@@ -339,6 +345,37 @@ function readProviderApiKeys(env: Env): Record<string, string> {
   return providerApiKeys;
 }
 
+function readModeration(
+  env: Env,
+  providerApiKeys: Readonly<Record<string, string>>,
+): ModerationConfig | undefined {
+  const provider = optional(env, "MODERATION_PROVIDER")?.toLowerCase();
+  const baseUrl = optional(env, "MODERATION_BASE_URL");
+  if (provider === undefined) {
+    if (baseUrl !== undefined) throw invalid("MODERATION_BASE_URL", "set with MODERATION_PROVIDER");
+    return undefined;
+  }
+  const providerApiKey =
+    PROVIDER_NAME_PATTERN.test(provider) && Object.hasOwn(providerApiKeys, provider)
+      ? providerApiKeys[provider]
+      : undefined;
+  if (providerApiKey === undefined) {
+    throw invalid("MODERATION_PROVIDER", "a provider name with its PROVIDER_<NAME>_API_KEY set");
+  }
+  const url = URL.parse(baseUrl ?? DEFAULT_MODERATION_BASE_URL);
+  // The provider key goes with every check, so it never travels over plain http.
+  if (
+    url?.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    throw invalid("MODERATION_BASE_URL", "an https URL without credentials, query or fragment");
+  }
+  return { baseUrl: url.href.replace(/\/+$/, ""), providerApiKey };
+}
+
 export function loadServiceConfig(env: Env): ServiceConfig {
   const fiberRpcToken = optional(env, "FIBER_RPC_TOKEN");
   const fiberRpcUrl = readRpcUrl(env, fiberRpcToken !== undefined);
@@ -373,6 +410,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const rateSources = readRateSources(env);
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
   const usageLimits = readUsageLimits(env, providerApiKeys);
+  const moderation = readModeration(env, providerApiKeys);
   const operatorToken = readOperatorToken(env);
   const clientAddressHeader = readClientAddressHeader(env);
   // A rate URL may carry an API key, so it is redacted like a secret.
@@ -397,6 +435,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     resellerFeePpm,
     rateSources,
     providerApiKeys,
+    ...(moderation === undefined ? {} : { moderation }),
     usageFile: optional(env, "USAGE_FILE") ?? DEFAULT_USAGE_FILE,
     usedTokensFile: optional(env, "USED_TOKENS_FILE") ?? DEFAULT_USED_TOKENS_FILE,
     creditCapUsdCents: readCreditCapUsdCents(env),
