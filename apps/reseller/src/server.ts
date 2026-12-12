@@ -251,7 +251,7 @@ export function createResellerServer(options: ResellerServerOptions): Server {
         body: {
           status: "credited",
           valueUsdCents: String(result.credited.valueUsdCents),
-          balanceUsdCents: String(result.credited.balanceUsdCents),
+          balanceUsdMicros: String(result.credited.balanceUsdMicros),
           heldBy: CREDIT_HELD_BY,
         },
       };

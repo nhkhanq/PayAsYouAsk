@@ -21,7 +21,7 @@ export type RateFreshness =
   | { readonly refuse: "RATE_MISSING" | "RATE_NOT_POSITIVE" | "RATE_STALE" };
 
 export type RateQuote = {
-  readonly priceUsdCents: bigint;
+  readonly priceUsdMicros: bigint;
   readonly ckbRateMicroUsdCentsPerCkb: bigint;
   readonly rateObservedAtMs: number;
   /** What the invoice asks. */
@@ -59,23 +59,23 @@ export function checkRateFresh(input: {
 }
 
 export function buildRateQuote(input: {
-  readonly priceUsdCents: bigint;
+  readonly priceUsdMicros: bigint;
   readonly reading: RateReading | undefined;
   readonly feeRatePpm: bigint;
   readonly nowMs: number;
   readonly maxRateAgeMs: number;
   readonly validitySec: number;
 }): RateQuoteResult {
-  const { priceUsdCents, reading, feeRatePpm, nowMs, maxRateAgeMs, validitySec } = input;
+  const { priceUsdMicros, reading, feeRatePpm, nowMs, maxRateAgeMs, validitySec } = input;
   assertWholeMs("validitySec", validitySec, 1);
   const fresh = checkRateFresh({ reading, nowMs, maxAgeMs: maxRateAgeMs });
   if ("refuse" in fresh) return fresh;
   const { ckbRateMicroUsdCentsPerCkb, observedAtMs } = fresh.ok;
-  const priced = quoteUse({ priceUsdCents, ckbRateMicroUsdCentsPerCkb, feeRatePpm });
+  const priced = quoteUse({ priceUsdMicros, ckbRateMicroUsdCentsPerCkb, feeRatePpm });
   if ("refuse" in priced) return priced;
   return {
     ok: {
-      priceUsdCents,
+      priceUsdMicros,
       ckbRateMicroUsdCentsPerCkb,
       rateObservedAtMs: observedAtMs,
       ...priced.ok,

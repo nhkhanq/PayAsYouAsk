@@ -87,9 +87,9 @@ describe("createServiceClient", () => {
 
   it("confirms a top-up and reads the balance", async () => {
     const { client, calls } = clientWith(
-      json(200, { status: "credited", balanceUsdCents: "500", heldBy: "PayAsYouAsk" }),
+      json(200, { status: "credited", balanceUsdMicros: "5000000", heldBy: "PayAsYouAsk" }),
     );
-    expect(await client.confirmTopUp(HASH)).toEqual({ ok: { balanceUsdCents: 500n } });
+    expect(await client.confirmTopUp(HASH)).toEqual({ ok: { balanceUsdMicros: 5_000_000n } });
     expect(calls[0]?.url).toBe(`${SERVICE_URL}/v1/credit/topups/${HASH}/confirm`);
   });
 

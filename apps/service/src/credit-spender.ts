@@ -16,7 +16,7 @@ export type SpendRefusalCode =
 export type CreditUse = {
   readonly accountId: string;
   readonly model: string;
-  readonly priceUsdCents: bigint;
+  readonly priceUsdMicros: bigint;
   readonly outputCapTokens: number;
 };
 
@@ -24,7 +24,7 @@ export type CreditUse = {
 export type Served<T> = { readonly charge: T } | { readonly release: T };
 
 export type SpendResult<T> =
-  | { readonly ok: T; readonly use: CreditUse; readonly chargedUsdCents: bigint }
+  | { readonly ok: T; readonly use: CreditUse; readonly chargedUsdMicros: bigint }
   | { readonly refuse: SpendRefusalCode; readonly resumesAtMs?: number };
 
 export type CreditSpender = {
@@ -61,7 +61,7 @@ export function createCreditSpender(options: {
       const capped = budget?.reserve(model, useId, nowMs + holdMs, nowMs, client);
       if (capped !== undefined && "refuse" in capped) return capped;
       // Credit is held only after every refusal that costs nothing, and before any provider call.
-      const held = ledger.reserveUse(accountId, useId, entry.priceUsdCents);
+      const held = ledger.reserveUse(accountId, useId, entry.priceUsdMicros);
       if ("refuse" in held) {
         budget?.release(useId);
         return held;
@@ -70,7 +70,7 @@ export function createCreditSpender(options: {
       const use: CreditUse = {
         accountId,
         model,
-        priceUsdCents: entry.priceUsdCents,
+        priceUsdMicros: entry.priceUsdMicros,
         outputCapTokens: entry.outputCapTokens,
       };
       let served: Served<T>;
@@ -85,12 +85,12 @@ export function createCreditSpender(options: {
       if ("release" in served) {
         ledger.releaseUse(useId);
         budget?.release(useId);
-        return { ok: served.release, use, chargedUsdCents: 0n };
+        return { ok: served.release, use, chargedUsdMicros: 0n };
       }
       const committedAtMs = now();
       ledger.commitUse(useId, model, committedAtMs);
       budget?.commit(useId, model, committedAtMs);
-      return { ok: served.charge, use, chargedUsdCents: entry.priceUsdCents };
+      return { ok: served.charge, use, chargedUsdMicros: entry.priceUsdMicros };
     },
   };
 }

@@ -4,6 +4,7 @@ import {
   CREDIT_HELD_BY,
   creditAccountId,
   formatL402Challenge,
+  isPromptWithinCap,
   parseCreditKey,
   type L402Grant,
 } from "@payasyouask/core";
@@ -137,7 +138,11 @@ const IMAGE_CONTENT_STATUS: Readonly<Record<ImageContentRefusal, number>> = {
 };
 
 type BodyRefusalCode =
-  "BODY_TOO_LARGE" | "BODY_INVALID" | "IDEMPOTENCY_KEY_INVALID" | "FREE_TRY_DEVICE_INVALID";
+  | "BODY_TOO_LARGE"
+  | "BODY_INVALID"
+  | "PROMPT_TOO_LONG"
+  | "IDEMPOTENCY_KEY_INVALID"
+  | "FREE_TRY_DEVICE_INVALID";
 
 async function probeWithin(probeNode: NodeProbe, timeoutMs: number): Promise<NodeReachability> {
   let timer: NodeJS.Timeout | undefined;
@@ -304,7 +309,9 @@ const rateReply = (code: "RATE_STALE" | "RATE_MISSING"): Reply => ({
 
 const quoteView = (quote: Quote) => ({
   model: quote.model,
-  priceUsdCents: String(quote.priceUsdCents),
+  // An image has no output tokens, so a model capped at none is an image model.
+  kind: quote.outputCapTokens === 0 ? "image" : "chat",
+  priceUsdMicros: String(quote.priceUsdMicros),
   priceShannons: String(quote.priceShannons),
   // An estimate of the reseller's routing fee, paid on top of the invoice by the payer's node.
   feeShannons: String(quote.feeShannons),
@@ -469,17 +476,19 @@ function challengeReply(
   };
 }
 
-function parseChatRequest(body: Buffer): ChatRequest | undefined {
+// A use is priced at the prompt cap, so a longer prompt is refused before anything is charged.
+function parseChatRequest(body: Buffer): ChatRequest | "BODY_INVALID" | "PROMPT_TOO_LONG" {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body.toString("utf8"));
   } catch {
     // Not JSON is a client error, answered as BODY_INVALID.
-    return undefined;
+    return "BODY_INVALID";
   }
-  if (typeof parsed !== "object" || parsed === null) return undefined;
+  if (typeof parsed !== "object" || parsed === null) return "BODY_INVALID";
   const { model, prompt } = parsed as Record<string, unknown>;
-  return typeof model === "string" && typeof prompt === "string" ? { model, prompt } : undefined;
+  if (typeof model !== "string" || typeof prompt !== "string") return "BODY_INVALID";
+  return isPromptWithinCap(prompt) ? { model, prompt } : "PROMPT_TOO_LONG";
 }
 
 type CreditRefusalCode = TopUpRefusalCode | ConfirmRefusalCode | SpendRefusalCode;
@@ -513,9 +522,9 @@ const CREDIT_REFUSAL_MESSAGE: Partial<Record<CreditRefusalCode, string>> = {
   CREDIT_CAP_REACHED: "This would take the credit above its cap. Nothing was paid.",
 };
 
-const heldByHeaders = (chargedUsdCents: bigint): Record<string, string> => ({
+const heldByHeaders = (chargedUsdMicros: bigint): Record<string, string> => ({
   "x-credit-held-by": CREDIT_HELD_BY,
-  "x-credit-charged-usd-cents": String(chargedUsdCents),
+  "x-credit-charged-usd-micros": String(chargedUsdMicros),
 });
 
 const creditWaitReply = (code: CreditWaitCode): Reply => ({
@@ -543,10 +552,10 @@ function creditRefusalReply(
 
 const historyView = (entry: CreditHistoryEntry) => ({
   kind: entry.kind,
-  amountUsdCents: String(entry.amountUsdCents),
+  amountUsdMicros: String(entry.amountUsdMicros),
   ...(entry.model === undefined ? {} : { model: entry.model }),
   atMs: entry.atMs,
-  balanceAfterUsdCents: String(entry.balanceAfterUsdCents),
+  balanceAfterUsdMicros: String(entry.balanceAfterUsdMicros),
 });
 
 const creditKeyOf = (authorization: string | undefined): string | undefined =>
@@ -764,9 +773,9 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       status: 200,
       body: {
         heldBy: CREDIT_HELD_BY,
-        balanceUsdCents: String(view.balanceUsdCents),
-        reservedUsdCents: String(view.reservedUsdCents),
-        pendingTopUpUsdCents: String(view.pendingTopUpUsdCents),
+        balanceUsdMicros: String(view.balanceUsdMicros),
+        reservedUsdMicros: String(view.reservedUsdMicros),
+        pendingTopUpUsdMicros: String(view.pendingTopUpUsdMicros),
         capUsdCents: String(credit.capUsdCents),
         history: view.history.map(historyView),
         ...(credit.isSimulated ? { simulated: true } : {}),
@@ -825,7 +834,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       status: 200,
       body: {
         status: "credited",
-        balanceUsdCents: String(result.ok.balanceUsdCents),
+        balanceUsdMicros: String(result.ok.balanceUsdMicros),
         heldBy: CREDIT_HELD_BY,
       },
     };
@@ -875,7 +884,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
             response,
             {
               "x-credit-held-by": CREDIT_HELD_BY,
-              "x-credit-price-usd-cents": String(use.priceUsdCents),
+              "x-credit-price-usd-micros": String(use.priceUsdMicros),
             },
             { notCharged: true },
           );
@@ -896,11 +905,11 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       logger.info("credit use refused", { code: result.refuse });
       return creditRefusalReply(result, now());
     }
-    const chargedUsdCents = String(result.chargedUsdCents);
-    stream?.finish(result.use.model, result.ok, { chargedUsdCents, heldBy: CREDIT_HELD_BY });
+    const chargedUsdMicros = String(result.chargedUsdMicros);
+    stream?.finish(result.use.model, result.ok, { chargedUsdMicros, heldBy: CREDIT_HELD_BY });
     logger.info("credit use served", {
       account: result.use.accountId.slice(0, 12),
-      chargedUsdCents,
+      chargedUsdMicros,
     });
     return SERVED;
   };
@@ -915,7 +924,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const body = await readBody(request);
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
     const imageRequest = parseChatRequest(body);
-    if (imageRequest === undefined) return bodyRefusal("BODY_INVALID");
+    if (typeof imageRequest === "string") return bodyRefusal(imageRequest);
     const refused = await screenPrompt(imageRequest.prompt, logger);
     if (refused !== undefined) return refused;
     const client = clientOf(request, logger);
@@ -969,12 +978,12 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     }
     logger.info("credit image delivered", {
       account: result.use.accountId.slice(0, 12),
-      chargedUsdCents: String(result.chargedUsdCents),
+      chargedUsdMicros: String(result.chargedUsdMicros),
     });
     response.writeHead(200, {
       "content-type": generated.ok.mimeType,
       "cache-control": "no-store",
-      ...heldByHeaders(result.chargedUsdCents),
+      ...heldByHeaders(result.chargedUsdMicros),
       ...(generated.simulated === true ? { "x-simulated": "true" } : {}),
     });
     response.end(generated.ok.bytes);
@@ -989,7 +998,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const body = await readBody(request);
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
     const chatRequest = parseChatRequest(body);
-    if (chatRequest === undefined) return bodyRefusal("BODY_INVALID");
+    if (typeof chatRequest === "string") return bodyRefusal(chatRequest);
     const { authorization } = request.headers;
     const creditKey = creditKeyOf(authorization);
     if (creditKey !== undefined && options.credit !== undefined) {
@@ -1078,7 +1087,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const body = await readBody(request);
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
     const imageRequest = parseChatRequest(body);
-    if (imageRequest === undefined) return bodyRefusal("BODY_INVALID");
+    if (typeof imageRequest === "string") return bodyRefusal(imageRequest);
     const header = request.headers["idempotency-key"];
     const idempotencyKey = header === undefined ? undefined : String(header);
     if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {

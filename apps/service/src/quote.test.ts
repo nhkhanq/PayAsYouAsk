@@ -4,14 +4,14 @@ import { PLACEHOLDER_IMAGE_QUOTE_TABLE, PLACEHOLDER_QUOTE_TABLE } from "#src/quo
 describe("the placeholder quote tables", () => {
   it("price the test model at 1 US cent with output capped at 1,024 tokens", () => {
     expect(PLACEHOLDER_QUOTE_TABLE.get("test-model")).toEqual({
-      priceUsdCents: 1n,
+      priceUsdMicros: 10_000n,
       outputCapTokens: 1024,
     });
   });
 
   it("price the test image model at 4 US cents and keep it out of the chat table", () => {
     expect(PLACEHOLDER_IMAGE_QUOTE_TABLE.get("test-image-model")).toEqual({
-      priceUsdCents: 4n,
+      priceUsdMicros: 40_000n,
       outputCapTokens: 0,
     });
     expect(PLACEHOLDER_QUOTE_TABLE.has("test-image-model")).toBe(false);

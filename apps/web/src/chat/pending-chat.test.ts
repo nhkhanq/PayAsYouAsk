@@ -7,7 +7,7 @@ const PAID: PendingChat = {
   prompt: "Hello",
   invoice: "fibt1example0invoice",
   token: "ab".repeat(40),
-  priceUsdCents: 1n,
+  priceUsdMicros: 1_200n,
   priceShannons: 1_500_000_000n,
   quotedFeeShannons: 30_000_000n,
   askedAtMs: 1_800_000_000_000,
@@ -21,6 +21,14 @@ const PAID: PendingChat = {
 describe("pending chat record", () => {
   it("reads back what it stored", () => {
     expect(readPendingChat(toStoredPendingChat(PAID))).toEqual(PAID);
+  });
+
+  it("reads a record saved in whole cents as millionths of a dollar", () => {
+    const stored = { ...toStoredPendingChat(PAID), priceUsdMicros: undefined, priceUsdCents: "1" };
+    expect(readPendingChat(stored)).toEqual({
+      ...PAID,
+      priceUsdMicros: 10_000n,
+    });
   });
 
   it.each([

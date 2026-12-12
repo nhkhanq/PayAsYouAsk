@@ -1,8 +1,8 @@
+import { formatUsdMicrosAsCents } from "@payasyouask/core";
 import { useState } from "react";
 import type { JSX, SubmitEvent } from "react";
 import { Select } from "#src/components/select.tsx";
 import {
-  CREDIT_IMAGE_MODEL,
   sendCreditChat,
   type CreditChatPaid,
   type CreditUseOutcome,
@@ -40,7 +40,7 @@ export function CreditChatScreen({
   const creditKey = "ok" in stored ? stored.ok?.creditKey : undefined;
   const chatQuotes =
     quotes !== undefined && "ok" in quotes
-      ? quotes.ok.filter((quote) => quote.model !== CREDIT_IMAGE_MODEL)
+      ? quotes.ok.filter((quote) => quote.kind === "chat")
       : [];
   const quote = chatQuotes.find((each) => each.model === model) ?? chatQuotes[0];
 
@@ -92,8 +92,11 @@ export function CreditChatScreen({
         </label>
         <textarea className={styles.textarea} id="credit-chat-prompt" name="prompt" required />
         {quote !== undefined && (
-          <p className={styles.note} data-price={quote.priceUsdCents.toString()}>
-            {t("credit.price", { model: quote.model, cents: quote.priceUsdCents.toString() })}
+          <p className={styles.note} data-price={quote.priceUsdMicros.toString()}>
+            {t("credit.price", {
+              model: quote.model,
+              cents: formatUsdMicrosAsCents(quote.priceUsdMicros),
+            })}
           </p>
         )}
         <button
@@ -127,7 +130,7 @@ function ChatOutcome(props: { readonly outcome: CreditUseOutcome<CreditChatPaid>
   return (
     <Result tone="paid" data-state="paid">
       <p className={styles.resultText}>
-        {t("credit.chat.paid", { cents: outcome.paid.chargedUsdCents.toString() })}
+        {t("credit.chat.paid", { cents: formatUsdMicrosAsCents(outcome.paid.chargedUsdMicros) })}
       </p>
       {outcome.paid.isSimulated && <p className={styles.note}>{t("credit.chat.simulated")}</p>}
     </Result>

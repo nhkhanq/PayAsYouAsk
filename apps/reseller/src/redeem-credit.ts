@@ -43,7 +43,7 @@ export type RedeemCreditResult =
   /** Nothing was paid and the code is untouched: ask again later. */
   | { readonly unavailable: "SERVICE_UNAVAILABLE" | "PAYMENT_UNAVAILABLE" }
   | {
-      readonly credited: { readonly valueUsdCents: bigint; readonly balanceUsdCents: bigint };
+      readonly credited: { readonly valueUsdCents: bigint; readonly balanceUsdMicros: bigint };
     }
   /** "We can't confirm yet": the same code and account resume the same payment, never a new one. */
   | { readonly unconfirmed: { readonly valueUsdCents: bigint } };
@@ -122,7 +122,7 @@ export function createRedeemCredit(options: {
     }
     log.info("voucher redeemed to credit", { valueUsdCents: record.valueUsdCents });
     const { valueUsdCents } = record;
-    return { credited: { valueUsdCents, balanceUsdCents: confirmed.ok.balanceUsdCents } };
+    return { credited: { valueUsdCents, balanceUsdMicros: confirmed.ok.balanceUsdMicros } };
   };
 
   const settle = async (

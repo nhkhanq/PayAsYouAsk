@@ -3,7 +3,8 @@ import type { FetchFn } from "#src/reseller-client.ts";
 
 export type ChatQuote = {
   readonly model: string;
-  readonly priceUsdCents: bigint;
+  readonly kind: "chat" | "image";
+  readonly priceUsdMicros: bigint;
   readonly priceShannons: bigint;
   readonly feeShannons: bigint;
   readonly validUntilMs: number;
@@ -78,15 +79,16 @@ function readQuote(value: unknown): ChatQuote | undefined {
   if (!isRecord(value) || typeof value.model !== "string" || !isTime(value.validUntilMs)) {
     return undefined;
   }
-  const priceUsdCents = readAmount(value.priceUsdCents);
+  const priceUsdMicros = readAmount(value.priceUsdMicros);
   const priceShannons = readAmount(value.priceShannons);
   const feeShannons = readAmount(value.feeShannons);
-  if (priceUsdCents === undefined || priceShannons === undefined || feeShannons === undefined) {
+  if (priceUsdMicros === undefined || priceShannons === undefined || feeShannons === undefined) {
     return undefined;
   }
   return {
     model: value.model,
-    priceUsdCents,
+    kind: value.kind === "image" ? "image" : "chat",
+    priceUsdMicros,
     priceShannons,
     feeShannons,
     validUntilMs: value.validUntilMs,

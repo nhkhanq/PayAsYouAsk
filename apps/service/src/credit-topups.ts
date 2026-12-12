@@ -35,7 +35,7 @@ export type IssueResult =
   | { readonly wait: CreditWaitCode };
 
 export type ConfirmResult =
-  | { readonly ok: { readonly balanceUsdCents: bigint } }
+  | { readonly ok: { readonly balanceUsdMicros: bigint } }
   | { readonly refuse: ConfirmRefusalCode }
   | { readonly wait: CreditWaitCode };
 
@@ -201,7 +201,7 @@ export function createCreditTopUps(options: {
       }
       const credited = ledger.creditTopUp(paymentHashHex, now());
       if ("refuse" in credited) return credited;
-      return saved({ ok: { balanceUsdCents: credited.ok } });
+      return saved({ ok: { balanceUsdMicros: credited.ok } });
     },
   };
 }

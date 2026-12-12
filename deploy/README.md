@@ -55,6 +55,18 @@ pm2 start deploy/ecosystem.config.cjs
 pm2 save
 ```
 
+## Real models
+
+With `PROVIDER_OPENROUTER_API_KEY` in `env/service.env`, the service offers the real chat and image models and no
+simulated one. The demo is on testnet, so its payments have no value while every use costs the provider in real money:
+bound the spending before turning it on.
+
+- Give the OpenRouter key a credit limit in OpenRouter's settings, so it stops when the limit is spent.
+- Set `GLOBAL_DAILY_CAP`, `MODEL_DAILY_CAPS` (for example `premium-image:30,premium-chat:200`) and
+  `FREE_TRY_DAILY_CAP` in `env/service.env`; a free try uses `fast-chat`.
+- Set `MODERATION_PROVIDER` with its key so prompts are checked before any charge.
+- Run `smoke:chat` and `smoke:image` once with the key (`apps/service/README.md`), then `pm2 restart service`.
+
 ## nginx
 
 Both names need a TLS certificate. Behind Cloudflare, use the proxied (orange) record and the "Full (strict)" mode.
@@ -91,4 +103,5 @@ A browser then dials `/dns4/<node name>/tcp/443/wss/p2p/<reseller peer id>`, the
 
 - The web server passes `CF-Connecting-IP` (or the TCP peer) as `X-Forwarded-For`, which the service reads through
   `CLIENT_ADDRESS_HEADER`. A caller who reaches the server without passing through Cloudflare can set that header.
-- Without a `PROVIDER_<NAME>_API_KEY`, the service offers only the simulated `test-model`, labelled as such.
+- Without a `PROVIDER_<NAME>_API_KEY`, the service offers only the simulated `test-model` and `test-image-model`,
+  labelled as such.

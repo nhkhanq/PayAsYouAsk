@@ -173,7 +173,7 @@ export const REDEEM_CREDIT_REFUSAL_CODES = [
 export type RedeemCreditRefusalCode = (typeof REDEEM_CREDIT_REFUSAL_CODES)[number];
 
 export type RedeemToCreditResult =
-  | { readonly credited: { readonly valueUsdCents: bigint; readonly balanceUsdCents: bigint } }
+  | { readonly credited: { readonly valueUsdCents: bigint; readonly balanceUsdMicros: bigint } }
   /** "We can't confirm yet"; the same code and account again never pay twice. */
   | { readonly unconfirmed: { readonly valueUsdCents: bigint } }
   | { readonly refuse: RedeemCreditRefusalCode }
@@ -191,11 +191,11 @@ function readCreditReply(
   const valueUsdCents = readUnsignedInteger(body.valueUsdCents);
   if (valueUsdCents === undefined) return undefined;
   if (status === 202 && body.status === "unconfirmed") return { unconfirmed: { valueUsdCents } };
-  const balanceUsdCents = readUnsignedInteger(body.balanceUsdCents);
-  if (status !== 200 || body.status !== "credited" || balanceUsdCents === undefined) {
+  const balanceUsdMicros = readUnsignedInteger(body.balanceUsdMicros);
+  if (status !== 200 || body.status !== "credited" || balanceUsdMicros === undefined) {
     return undefined;
   }
-  return { credited: { valueUsdCents, balanceUsdCents } };
+  return { credited: { valueUsdCents, balanceUsdMicros } };
 }
 
 // The code goes in the body only, never in the URL, so no proxy or access log keeps it.

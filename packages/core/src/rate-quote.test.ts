@@ -19,7 +19,7 @@ const reading = (ageMs: number, rate = RATE): RateReading => ({
 });
 const build = (overrides: Partial<Parameters<typeof buildRateQuote>[0]> = {}) =>
   buildRateQuote({
-    priceUsdCents: 2n,
+    priceUsdMicros: 20_000n,
     reading: reading(0),
     feeRatePpm: 100_000n,
     nowMs: NOW_MS,
@@ -123,7 +123,7 @@ describe("buildRateQuote", () => {
   });
 
   it("keeps the code of a price or fee refusal", () => {
-    expect(build({ priceUsdCents: -1n })).toEqual({ refuse: "PRICE_NEGATIVE" });
+    expect(build({ priceUsdMicros: -1n })).toEqual({ refuse: "PRICE_NEGATIVE" });
     expect(build({ feeRatePpm: 1_000_001n })).toEqual({ refuse: "FEE_RATE_INVALID" });
   });
 

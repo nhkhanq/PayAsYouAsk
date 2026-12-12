@@ -31,6 +31,7 @@ export const en = {
   "chat.suggestion.email": "Make my email sound polite",
   "chat.priceShort": "{cents}¢ a message",
   "chat.priceCompact": "{cents}¢",
+  "composer.tooLong": "Too long to send: shorten it by about {over} characters.",
   "chat.priceInfo": "Price details",
   "chat.price": "{model}: {cents}¢ ({ckb}) per message, plus a reseller fee of up to {fee}.",
   "chat.priceSimulated": "Simulated price",
@@ -84,6 +85,7 @@ export const en = {
   "images.hero": "Dream it up.",
   "images.empty": "Pay only when your image is delivered. If it fails, it's free.",
   "images.prompt": "Describe the image",
+  "images.model": "Image model",
   "images.placeholder": "Describe your image…",
   "images.priceShort": "{cents}¢ an image",
   "images.priceInfo": "Price details",
@@ -519,6 +521,7 @@ export const en = {
   "credit.notCharged.DAILY_CAP_REACHED": "Today's limit is reached. Not charged.",
   "credit.notCharged.MODEL_UNKNOWN": "This model isn't offered. Not charged.",
   "credit.notCharged.BODY_INVALID": "The service couldn't read this request. Not charged.",
+  "credit.notCharged.PROMPT_TOO_LONG": "This prompt is too long. Shorten it. Not charged.",
   "credit.notCharged.CONTENT_REFUSED": "This was refused. Not charged.",
   "credit.notCharged.MODERATION_UNAVAILABLE":
     "We couldn't check this request yet. Not charged: send it again shortly.",

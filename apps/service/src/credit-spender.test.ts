@@ -9,6 +9,7 @@ const NOON_MS = Date.UTC(2026, 11, 7, 12);
 const KEY_BYTES = new Uint8Array(32).fill(7);
 const CREDIT_KEY = formatCreditKey(KEY_BYTES);
 const ACCOUNT = creditAccountId(KEY_BYTES);
+const c = (cents: bigint): bigint => cents * 10_000n;
 
 const limits = (override: Partial<LedgerLimits> = {}): LedgerLimits => ({
   freeTriesPerDevicePerDay: 5,
@@ -69,12 +70,12 @@ describe("createCreditSpender", () => {
     const { spender, ledger, budget } = setup(500n);
     expect(await spender.spend(request, delivered)).toMatchObject({
       ok: "answer",
-      chargedUsdCents: 1n,
+      chargedUsdMicros: c(1n),
     });
-    expect(ledger.balanceOf(ACCOUNT)).toBe(499n);
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(499n));
     expect(ledger.view(ACCOUNT, NOON_MS)?.history.at(-1)).toMatchObject({
       kind: "use",
-      amountUsdCents: 1n,
+      amountUsdMicros: c(1n),
       model: "test-model",
     });
     expect(budget.snapshot(NOON_MS, 1).days[0]?.paidUses).toBe(1);
@@ -84,11 +85,11 @@ describe("createCreditSpender", () => {
     const { images, ledger } = setup(500n);
     const imageRequest = { creditKey: CREDIT_KEY, model: "test-image-model" };
     await images.spend(imageRequest, delivered);
-    expect(ledger.balanceOf(ACCOUNT)).toBe(496n);
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(496n));
     expect(
       await images.spend(imageRequest, () => Promise.resolve({ release: "CONTENT_REFUSED" })),
-    ).toMatchObject({ ok: "CONTENT_REFUSED", chargedUsdCents: 0n });
-    expect(ledger.balanceOf(ACCOUNT)).toBe(496n);
+    ).toMatchObject({ ok: "CONTENT_REFUSED", chargedUsdMicros: c(0n) });
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(496n));
   });
 
   it("charges nothing and frees the cap unit when serving throws", async () => {
@@ -96,8 +97,8 @@ describe("createCreditSpender", () => {
     await expect(
       spender.spend(request, () => Promise.reject(new Error("provider down"))),
     ).rejects.toThrow("provider down");
-    expect(ledger.balanceOf(ACCOUNT)).toBe(500n);
-    expect(ledger.view(ACCOUNT, NOON_MS)?.reservedUsdCents).toBe(0n);
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(500n));
+    expect(ledger.view(ACCOUNT, NOON_MS)?.reservedUsdMicros).toBe(c(0n));
     expect(budget.snapshot(NOON_MS, 1).caps.global.reserved).toBe(0);
   });
 
@@ -128,14 +129,14 @@ describe("createCreditSpender", () => {
     expect(await spender.spend({ ...request, model: "nope" }, delivered)).toEqual({
       refuse: "MODEL_UNKNOWN",
     });
-    expect(ledger.view(ACCOUNT, NOON_MS)?.reservedUsdCents).toBe(0n);
+    expect(ledger.view(ACCOUNT, NOON_MS)?.reservedUsdMicros).toBe(c(0n));
   });
 
   it("refuses MODEL_CAP_REACHED without holding any credit", async () => {
     const { spender, ledger } = setup(500n, { defaultModelDailyCap: 0 });
     expect(await spender.spend(request, delivered)).toMatchObject({ refuse: "MODEL_CAP_REACHED" });
-    expect(ledger.balanceOf(ACCOUNT)).toBe(500n);
-    expect(ledger.view(ACCOUNT, NOON_MS)?.reservedUsdCents).toBe(0n);
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(500n));
+    expect(ledger.view(ACCOUNT, NOON_MS)?.reservedUsdMicros).toBe(c(0n));
   });
 
   it("serves one of two concurrent uses on a balance of 1 cent", async () => {
@@ -149,7 +150,7 @@ describe("createCreditSpender", () => {
     const second = await spender.spend(request, slow);
     release();
     expect(second).toEqual({ refuse: "CREDIT_INSUFFICIENT" });
-    expect(await first).toMatchObject({ chargedUsdCents: 1n });
-    expect(ledger.balanceOf(ACCOUNT)).toBe(0n);
+    expect(await first).toMatchObject({ chargedUsdMicros: c(1n) });
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(0n));
   });
 });

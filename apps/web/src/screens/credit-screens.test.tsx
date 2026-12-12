@@ -54,7 +54,7 @@ function servicesWith(fetchFn: FetchFn, hasKey: boolean): CreditServices {
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status });
 
-const QUOTES = { simulated: true, quotes: [{ model: "test-model", priceUsdCents: "1" }] };
+const QUOTES = { simulated: true, quotes: [{ model: "test-model", priceUsdMicros: "10000" }] };
 
 function chatServices(lines: () => ReadableStream<Uint8Array>): CreditServices {
   return servicesWith(
@@ -131,7 +131,7 @@ describe("credit screens", () => {
     await settle();
     expect(text()).toContain("Hi there");
     expect(text()).not.toContain("Paid from credit");
-    push({ done: true, model: "test-model", chargedUsdCents: "1", heldBy: "PayAsYouAsk" });
+    push({ done: true, model: "test-model", chargedUsdMicros: "10000", heldBy: "PayAsYouAsk" });
     end();
     await settle();
     expect(text()).toContain("Paid from credit: 1¢");

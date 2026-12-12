@@ -17,6 +17,8 @@ export type ServiceConfig = {
   readonly quoteValiditySec: number;
   /** The reseller's routing fee in parts per million, shown on a quote as an estimate. */
   readonly resellerFeePpm: bigint;
+  /** Added to a provider model's cost at its caps to set its price. */
+  readonly priceMarkupPercent: number;
   /** In order: the primary source, then the fallback. Empty means a simulated rate. */
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
@@ -74,6 +76,10 @@ const RATE_REFRESH_SEC_RANGE = { min: 5, max: 3600 };
 const DEFAULT_QUOTE_VALID_SEC = 60;
 const QUOTE_VALID_SEC_RANGE = { min: 5, max: 3600 };
 const DEFAULT_RESELLER_FEE_PPM = 100_000;
+// It pays the provider's top-up fee, the CKB rate moving before the CKB is sold, free tries and
+// images the provider billed but that were not delivered.
+const DEFAULT_PRICE_MARKUP_PERCENT = 20;
+const PRICE_MARKUP_PERCENT_MAX = 300;
 const RATE_SOURCE_VARIABLES = [
   { url: "RATE_SOURCE_URL", field: "RATE_SOURCE_FIELD" },
   { url: "RATE_FALLBACK_SOURCE_URL", field: "RATE_FALLBACK_SOURCE_FIELD" },
@@ -95,7 +101,6 @@ const DEFAULT_FREE_TRIES_PER_DEVICE_PER_DAY = 5;
 const DEFAULT_FREE_TRY_DAILY_CAP = 200;
 const DEFAULT_MODEL_DAILY_CAP = 500;
 const DEFAULT_GLOBAL_DAILY_CAP = 1000;
-const DEFAULT_FREE_TRY_MODEL = "test-model";
 // Enough for a person retrying or opening a few tabs; low enough that one client cannot fill a cap.
 const DEFAULT_UNPAID_CHALLENGES_PER_CLIENT = 10;
 // An HTTP header name (RFC 9110 token).
@@ -279,13 +284,27 @@ function readModelCaps(env: Env): Map<string, number> {
   return caps;
 }
 
+function readPriceMarkupPercent(env: Env): number {
+  const value = optional(env, "PRICE_MARKUP_PERCENT");
+  if (value === undefined) return DEFAULT_PRICE_MARKUP_PERCENT;
+  const percent = /^\d{1,3}$/.test(value) ? Number(value) : -1;
+  if (percent < 0 || percent > PRICE_MARKUP_PERCENT_MAX) {
+    throw invalid(
+      "PRICE_MARKUP_PERCENT",
+      `an integer from 0 to ${String(PRICE_MARKUP_PERCENT_MAX)}`,
+    );
+  }
+  return percent;
+}
+
 function readUsageLimits(
   env: Env,
   providerApiKeys: Readonly<Record<string, string>>,
 ): LedgerLimits {
-  const freeTryModel = optional(env, "FREE_TRY_MODEL") ?? DEFAULT_FREE_TRY_MODEL;
   // A free try is served without a quote, so its model must be one that is priced and answered.
-  const offered = offeredChatModels(CHAT_MODELS, providerApiKeys).map((model) => model.name);
+  // By default the first offered model: the cheapest provider model, or the simulated one.
+  const offered = offeredChatModels(CHAT_MODELS, providerApiKeys, 0).map((model) => model.name);
+  const freeTryModel = optional(env, "FREE_TRY_MODEL") ?? offered[0] ?? "";
   if (!MODEL_NAME_PATTERN.test(freeTryModel) || !offered.includes(freeTryModel)) {
     throw invalid(
       "FREE_TRY_MODEL",
@@ -407,6 +426,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     throw invalid("RATE_REFRESH_SEC", "smaller than RATE_STALE_AFTER_SEC");
   }
   const resellerFeePpm = readResellerFeePpm(env);
+  const priceMarkupPercent = readPriceMarkupPercent(env);
   const rateSources = readRateSources(env);
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
   const usageLimits = readUsageLimits(env, providerApiKeys);
@@ -433,6 +453,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     rateRefreshMs: rateRefreshSec * 1000,
     quoteValiditySec,
     resellerFeePpm,
+    priceMarkupPercent,
     rateSources,
     providerApiKeys,
     ...(moderation === undefined ? {} : { moderation }),

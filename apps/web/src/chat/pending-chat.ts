@@ -1,3 +1,5 @@
+import { USD_MICROS_PER_CENT } from "@payasyouask/core";
+
 // The one message whose payment is not settled or whose answer is not shown yet. Saved before
 // paying, so a reload resumes the same invoice and never asks for, or pays, a second one.
 export const PENDING_CHAT_VERSION = 1;
@@ -8,7 +10,7 @@ export type PendingChat = {
   readonly prompt: string;
   readonly invoice: string;
   readonly token: string;
-  readonly priceUsdCents: bigint;
+  readonly priceUsdMicros: bigint;
   readonly priceShannons: bigint;
   readonly quotedFeeShannons: bigint;
   readonly askedAtMs: number;
@@ -27,7 +29,7 @@ export type StoredPendingChat = {
   readonly prompt: string;
   readonly invoice: string;
   readonly token: string;
-  readonly priceUsdCents: string;
+  readonly priceUsdMicros: string;
   readonly priceShannons: string;
   readonly quotedFeeShannons: string;
   readonly askedAtMs: number;
@@ -55,7 +57,7 @@ export function toStoredPendingChat(record: PendingChat): StoredPendingChat {
     prompt: record.prompt,
     invoice: record.invoice,
     token: record.token,
-    priceUsdCents: record.priceUsdCents.toString(),
+    priceUsdMicros: record.priceUsdMicros.toString(),
     priceShannons: record.priceShannons.toString(),
     quotedFeeShannons: record.quotedFeeShannons.toString(),
     askedAtMs: record.askedAtMs,
@@ -102,10 +104,15 @@ export function readPendingChat(value: unknown): PendingChat | undefined {
   if (!matches(model, MODEL_PATTERN) || !matches(invoice, INVOICE_PATTERN)) return undefined;
   if (!matches(token, TOKEN_PATTERN) || !isTime(askedAtMs)) return undefined;
   if (typeof prompt !== "string" || prompt.length > PROMPT_MAX_LENGTH) return undefined;
-  const priceUsdCents = readAmount(fields.priceUsdCents);
+  // A record kept before prices had decimals holds whole cents.
+  const legacyCents = readAmount(fields.priceUsdCents);
+  const priceUsdMicros =
+    fields.priceUsdMicros === undefined && legacyCents !== undefined
+      ? legacyCents * USD_MICROS_PER_CENT
+      : readAmount(fields.priceUsdMicros);
   const priceShannons = readAmount(fields.priceShannons);
   const quotedFeeShannons = readAmount(fields.quotedFeeShannons);
-  if (priceUsdCents === undefined || priceShannons === undefined) return undefined;
+  if (priceUsdMicros === undefined || priceShannons === undefined) return undefined;
   if (quotedFeeShannons === undefined) return undefined;
   if (paymentHash !== undefined && !matches(paymentHash, HASH_PATTERN)) return undefined;
   if (isPaymentObserved !== undefined && isPaymentObserved !== true) return undefined;
@@ -117,7 +124,7 @@ export function readPendingChat(value: unknown): PendingChat | undefined {
     prompt,
     invoice,
     token,
-    priceUsdCents,
+    priceUsdMicros,
     priceShannons,
     quotedFeeShannons,
     askedAtMs,

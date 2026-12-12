@@ -35,7 +35,7 @@ function providerApiKeys(): Record<string, string> {
 
 async function main(): Promise<void> {
   const keys = providerApiKeys();
-  const offered = offeredChatModels(CHAT_MODELS, keys).filter((model) => !model.simulated);
+  const offered = offeredChatModels(CHAT_MODELS, keys, 0).filter((model) => !model.simulated);
   if (offered.length === 0) {
     console.log("FAIL no provider key set: set PROVIDER_OPENROUTER_API_KEY");
     process.exitCode = 1;

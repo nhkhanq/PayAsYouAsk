@@ -1,3 +1,4 @@
+import { isPromptWithinCap, PROMPT_MAX_BYTES, promptByteLength } from "@payasyouask/core";
 import { useEffect, useRef } from "react";
 import type { JSX, KeyboardEvent, ReactNode, RefObject, SubmitEvent } from "react";
 import styles from "#src/components/composer.module.css";
@@ -12,6 +13,8 @@ type ComposerProps = {
   readonly canSend: boolean;
   readonly sendLabel: string;
   readonly sendIcon?: IconName;
+  /** Shown while the prompt is longer than the service accepts; {over} is the excess. */
+  readonly tooLongMessage: (over: number) => string;
   readonly children?: ReactNode;
   readonly textareaRef?: RefObject<HTMLTextAreaElement | null>;
 };
@@ -26,6 +29,9 @@ function sendsOnEnter(): boolean {
 export function Composer(props: ComposerProps): JSX.Element {
   const ownRef = useRef<HTMLTextAreaElement>(null);
   const ref = props.textareaRef ?? ownRef;
+  // A use is priced at the prompt cap, so a longer prompt is never sent.
+  const isTooLong = !isPromptWithinCap(props.value);
+  const canSend = props.canSend && !isTooLong;
 
   useEffect(() => {
     const area = ref.current;
@@ -38,7 +44,7 @@ export function Composer(props: ComposerProps): JSX.Element {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     if (!sendsOnEnter()) return;
     event.preventDefault();
-    if (props.canSend) props.onSubmit();
+    if (canSend) props.onSubmit();
   }
 
   return (
@@ -46,7 +52,7 @@ export function Composer(props: ComposerProps): JSX.Element {
       className={styles.composer}
       onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (props.canSend) props.onSubmit();
+        if (canSend) props.onSubmit();
       }}
     >
       <textarea
@@ -61,14 +67,21 @@ export function Composer(props: ComposerProps): JSX.Element {
           props.onChange(event.target.value);
         }}
         onKeyDown={onKeyDown}
+        aria-invalid={isTooLong}
+        aria-describedby={isTooLong ? "composer-too-long" : undefined}
       />
+      {isTooLong ? (
+        <p id="composer-too-long" className={styles.tooLong} role="status">
+          {props.tooLongMessage(promptByteLength(props.value) - PROMPT_MAX_BYTES)}
+        </p>
+      ) : null}
       <div className={styles.toolbar}>
         <div className={styles.tools}>{props.children}</div>
         <button
           type="submit"
           className={styles.send}
           aria-label={props.sendLabel}
-          disabled={!props.canSend}
+          disabled={!canSend}
         >
           <Icon name={props.sendIcon ?? "send"} size={20} />
         </button>

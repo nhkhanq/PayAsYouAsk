@@ -82,15 +82,15 @@ export function isCreditAccountId(text: unknown): text is string {
 
 // Credit is capped at one large voucher; pending top-ups count, so concurrent ones cannot pass it.
 export function checkCreditTopUp(input: {
-  readonly balanceUsdCents: bigint;
-  readonly pendingUsdCents: bigint;
-  readonly valueUsdCents: bigint;
-  readonly capUsdCents: bigint;
+  readonly balanceUsdMicros: bigint;
+  readonly pendingUsdMicros: bigint;
+  readonly valueUsdMicros: bigint;
+  readonly capUsdMicros: bigint;
 }): CreditTopUpCheck {
-  const { balanceUsdCents, pendingUsdCents, valueUsdCents, capUsdCents } = input;
-  if (typeof valueUsdCents !== "bigint" || valueUsdCents <= 0n) {
+  const { balanceUsdMicros, pendingUsdMicros, valueUsdMicros, capUsdMicros } = input;
+  if (typeof valueUsdMicros !== "bigint" || valueUsdMicros <= 0n) {
     return { refuse: "CREDIT_VALUE_INVALID" };
   }
-  const afterUsdCents = balanceUsdCents + pendingUsdCents + valueUsdCents;
-  return afterUsdCents > capUsdCents ? { refuse: "CREDIT_CAP_REACHED" } : { ok: afterUsdCents };
+  const afterUsdMicros = balanceUsdMicros + pendingUsdMicros + valueUsdMicros;
+  return afterUsdMicros > capUsdMicros ? { refuse: "CREDIT_CAP_REACHED" } : { ok: afterUsdMicros };
 }

@@ -3,9 +3,11 @@ import { formatCkb } from "#src/format-ckb.ts";
 import { checkInvoice, type DecodedInvoice } from "#src/invoice-check.ts";
 import {
   convertUsdCentsToShannons,
+  convertUsdMicrosToShannons,
   FEE_RATE_PPM_DENOMINATOR,
   PRICE_CONVERSION_REFUSAL_CODES,
   quoteUse,
+  USD_MICROS_PER_CENT,
   routingFeeShannons,
   SHANNONS_PER_CKB,
 } from "#src/price-conversion.ts";
@@ -138,6 +140,48 @@ describe("convertUsdCentsToShannons", () => {
   });
 });
 
+describe("convertUsdMicrosToShannons", () => {
+  it("prices a hundredth of a cent exactly", () => {
+    expect(
+      convertUsdMicrosToShannons({
+        priceUsdMicros: 100n,
+        ckbRateMicroUsdCentsPerCkb: ONE_CENT_PER_CKB,
+      }),
+    ).toEqual({ ok: SHANNONS_PER_CKB / 100n });
+  });
+
+  it("agrees with the cent conversion for a whole number of cents", () => {
+    for (const cents of [1n, 7n, 250n]) {
+      expect(
+        convertUsdMicrosToShannons({
+          priceUsdMicros: cents * USD_MICROS_PER_CENT,
+          ckbRateMicroUsdCentsPerCkb: POINT_SEVEN_CENTS_PER_CKB,
+        }),
+      ).toEqual(
+        convertUsdCentsToShannons({
+          priceUsdCents: cents,
+          ckbRateMicroUsdCentsPerCkb: POINT_SEVEN_CENTS_PER_CKB,
+        }),
+      );
+    }
+  });
+
+  it("rounds a fraction of a shannon up", () => {
+    expect(
+      convertUsdMicrosToShannons({ priceUsdMicros: 1n, ckbRateMicroUsdCentsPerCkb: 3n }),
+    ).toEqual({ ok: ceil(100n * SHANNONS_PER_CKB, 3n) });
+  });
+
+  it("refuses a negative price", () => {
+    expect(
+      convertUsdMicrosToShannons({ priceUsdMicros: -1n, ckbRateMicroUsdCentsPerCkb: 1n }),
+    ).toEqual({ refuse: "PRICE_NEGATIVE" });
+  });
+});
+
+const ceil = (numerator: bigint, denominator: bigint): bigint =>
+  (numerator + denominator - 1n) / denominator;
+
 describe("routingFeeShannons", () => {
   const hundredCkb = 100n * SHANNONS_PER_CKB;
 
@@ -196,7 +240,7 @@ describe("routingFeeShannons", () => {
 describe("quoteUse", () => {
   it("adds the fee on top of the price", () => {
     const quote = quoteUse({
-      priceUsdCents: 100n,
+      priceUsdMicros: 100n * USD_MICROS_PER_CENT,
       ckbRateMicroUsdCentsPerCkb: ONE_CENT_PER_CKB,
       feeRatePpm: TEN_PERCENT_PPM,
     });
@@ -211,7 +255,7 @@ describe("quoteUse", () => {
 
   it("uses the standalone conversion for the price and the fee on that price", () => {
     const quote = quoteUse({
-      priceUsdCents: 1n,
+      priceUsdMicros: 1n * USD_MICROS_PER_CENT,
       ckbRateMicroUsdCentsPerCkb: POINT_SEVEN_CENTS_PER_CKB,
       feeRatePpm: TEN_PERCENT_PPM,
     });
@@ -223,7 +267,7 @@ describe("quoteUse", () => {
 
   it("returns only bigint amounts", () => {
     const quote = quoteUse({
-      priceUsdCents: 3n,
+      priceUsdMicros: 3n * USD_MICROS_PER_CENT,
       ckbRateMicroUsdCentsPerCkb: POINT_SEVEN_CENTS_PER_CKB,
       feeRatePpm: TEN_PERCENT_PPM,
     });
@@ -236,7 +280,7 @@ describe("quoteUse", () => {
   it("quotes zero for a zero price", () => {
     expect(
       quoteUse({
-        priceUsdCents: 0n,
+        priceUsdMicros: 0n,
         ckbRateMicroUsdCentsPerCkb: ONE_CENT_PER_CKB,
         feeRatePpm: TEN_PERCENT_PPM,
       }),
@@ -246,28 +290,28 @@ describe("quoteUse", () => {
   it("checks the price, then the rate, then the fee rate", () => {
     expect(
       quoteUse({
-        priceUsdCents: -1n,
+        priceUsdMicros: -1n * USD_MICROS_PER_CENT,
         ckbRateMicroUsdCentsPerCkb: undefined,
         feeRatePpm: -1n,
       }),
     ).toEqual({ refuse: "PRICE_NEGATIVE" });
     expect(
       quoteUse({
-        priceUsdCents: 1n,
+        priceUsdMicros: 1n * USD_MICROS_PER_CENT,
         ckbRateMicroUsdCentsPerCkb: undefined,
         feeRatePpm: -1n,
       }),
     ).toEqual({ refuse: "RATE_MISSING" });
     expect(
       quoteUse({
-        priceUsdCents: 1n,
+        priceUsdMicros: 1n * USD_MICROS_PER_CENT,
         ckbRateMicroUsdCentsPerCkb: 0n,
         feeRatePpm: -1n,
       }),
     ).toEqual({ refuse: "RATE_NOT_POSITIVE" });
     expect(
       quoteUse({
-        priceUsdCents: 1n,
+        priceUsdMicros: 1n * USD_MICROS_PER_CENT,
         ckbRateMicroUsdCentsPerCkb: ONE_CENT_PER_CKB,
         feeRatePpm: -1n,
       }),
@@ -277,7 +321,7 @@ describe("quoteUse", () => {
   it("refuses a non-integer price with PRICE_NOT_INTEGER", () => {
     expect(
       quoteUse({
-        priceUsdCents: 2.5 as unknown as bigint,
+        priceUsdMicros: 2.5 as unknown as bigint,
         ckbRateMicroUsdCentsPerCkb: ONE_CENT_PER_CKB,
         feeRatePpm: TEN_PERCENT_PPM,
       }),
@@ -309,7 +353,7 @@ describe("quoteUse", () => {
 
     it("accepts an invoice for the price and refuses one for the total", () => {
       const quote = quoteUse({
-        priceUsdCents: 100n,
+        priceUsdMicros: 100n * USD_MICROS_PER_CENT,
         ckbRateMicroUsdCentsPerCkb: ONE_CENT_PER_CKB,
         feeRatePpm: TEN_PERCENT_PPM,
       });

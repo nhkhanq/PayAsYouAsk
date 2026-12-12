@@ -1,7 +1,7 @@
+import { formatUsdMicrosAsCents } from "@payasyouask/core";
 import { useEffect, useRef, useState } from "react";
 import type { JSX, SubmitEvent } from "react";
 import {
-  CREDIT_IMAGE_MODEL,
   makeCreditImage,
   type CreditImagePaid,
   type CreditUseOutcome,
@@ -49,13 +49,13 @@ export function CreditImagesScreen({
   const creditKey = "ok" in stored ? stored.ok?.creditKey : undefined;
   const quote =
     quotes !== undefined && "ok" in quotes
-      ? quotes.ok.find((each) => each.model === CREDIT_IMAGE_MODEL)
+      ? quotes.ok.find((each) => each.kind === "image")
       : undefined;
 
   async function make(prompt: string): Promise<void> {
     if (creditKey === undefined || quote === undefined) return;
     setState({ kind: "making" });
-    const outcome = await makeCreditImage(fetchFn, creditKey, prompt);
+    const outcome = await makeCreditImage(fetchFn, creditKey, { model: quote.model, prompt });
     if (imageUrl.current !== undefined) URL.revokeObjectURL(imageUrl.current);
     imageUrl.current = "paid" in outcome ? URL.createObjectURL(outcome.paid.image) : undefined;
     setState({ kind: "done", outcome, imageUrl: imageUrl.current });
@@ -85,8 +85,11 @@ export function CreditImagesScreen({
         </label>
         <textarea className={styles.textarea} id="credit-image-prompt" name="prompt" required />
         {quote !== undefined && (
-          <p className={styles.note} data-price={quote.priceUsdCents.toString()}>
-            {t("credit.price", { model: quote.model, cents: quote.priceUsdCents.toString() })}
+          <p className={styles.note} data-price={quote.priceUsdMicros.toString()}>
+            {t("credit.price", {
+              model: quote.model,
+              cents: formatUsdMicrosAsCents(quote.priceUsdMicros),
+            })}
           </p>
         )}
         <button
@@ -128,7 +131,7 @@ function DeliveredImage(props: {
     <Result tone="paid" data-state="delivered">
       {url !== undefined && <img className={styles.image} src={url} alt={t("credit.images.alt")} />}
       <p className={styles.resultText}>
-        {t("credit.images.delivered", { cents: paid.chargedUsdCents.toString() })}
+        {t("credit.images.delivered", { cents: formatUsdMicrosAsCents(paid.chargedUsdMicros) })}
       </p>
       {paid.isSimulated && <p className={styles.note}>{t("credit.images.simulated")}</p>}
     </Result>

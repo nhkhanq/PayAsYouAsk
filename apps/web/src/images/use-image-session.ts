@@ -1,11 +1,7 @@
 // One image session per page, kept outside React so leaving the screen never stops a payment.
 import { useSyncExternalStore } from "react";
 import { fetchQuotes } from "#src/chat/service-client.ts";
-import {
-  configuredServicePubkey,
-  IMAGE_MODEL,
-  SERVICE_PROXY_PATH,
-} from "#src/chat/service-config.ts";
+import { configuredServicePubkey, SERVICE_PROXY_PATH } from "#src/chat/service-config.ts";
 import { startWhenNodeReady } from "#src/chat/use-chat-session.ts";
 import {
   fetchHoldChannel,
@@ -46,8 +42,7 @@ function createPagePorts(): ImageSessionPorts {
   const servicePubkey = configuredServicePubkey();
   return {
     servicePubkey,
-    model: IMAGE_MODEL,
-    fetchQuote: () => fetchQuotes(browserFetch, SERVICE_PROXY_PATH, IMAGE_MODEL),
+    fetchQuote: () => fetchQuotes(browserFetch, SERVICE_PROXY_PATH),
     requestImage: (request) => requestImage(browserFetch, SERVICE_PROXY_PATH, request),
     readStatus: (hash) => fetchImageStatus(browserFetch, SERVICE_PROXY_PATH, hash),
     fetchImage: (hash, authorization) =>

@@ -19,8 +19,9 @@ import { createCreditSpender } from "#src/credit-spender.ts";
 import { CreditStoreError, loadCreditState, saveCreditState } from "#src/credit-store.ts";
 import { createCreditTopUps } from "#src/credit-topups.ts";
 import { createHttpRateSource, createUsdPerCkbParser } from "#src/http-rate-source.ts";
-import { createSimulatedImageGenerator } from "#src/image-generator.ts";
+import { createSimulatedImageGenerator, type ImageGenerator } from "#src/image-generator.ts";
 import { createImageJobs } from "#src/image-jobs.ts";
+import { IMAGE_MODELS, imageQuoteTable, offeredImageModels } from "#src/image-models.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
 import { createLogger } from "#src/logger.ts";
@@ -28,8 +29,12 @@ import { buildOperatorView } from "#src/operator-view.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
 import { createOpenAiCompatibleModeration } from "#src/moderation.ts";
 import { createOpenAiCompatibleChatProvider } from "#src/openai-compatible-chat-provider.ts";
+import {
+  createOpenRouterImageGenerator,
+  routeImageGenerators,
+} from "#src/openrouter-image-generator.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
-import { PLACEHOLDER_IMAGE_QUOTE_TABLE, type QuoteTable } from "#src/quote.ts";
+import type { QuoteTable } from "#src/quote.ts";
 import { createRateProvider, createSingleFlight, type RateSource } from "#src/rate-source.ts";
 import { startupLogFields } from "#src/startup-log.ts";
 import { createServiceServer, serveFromGateway, type ServeFreeTry } from "#src/server.ts";
@@ -267,7 +272,18 @@ function main(): void {
   };
   refreshRate();
   setInterval(refreshRate, config.rateRefreshMs).unref();
-  // Simulated: the prices are placeholders, so every quote says so.
+  const offeredChat = offeredChatModels(
+    CHAT_MODELS,
+    config.providerApiKeys,
+    config.priceMarkupPercent,
+  );
+  const offeredImages = offeredImageModels(
+    IMAGE_MODELS,
+    config.providerApiKeys,
+    config.priceMarkupPercent,
+  );
+  // Simulated models have placeholder prices, so every quote of a table holding one says so.
+  const isPriceSimulated = [...offeredChat, ...offeredImages].some((model) => model.simulated);
   const bookFor = (prices: QuoteTable) =>
     createQuoteBook({
       prices,
@@ -276,9 +292,8 @@ function main(): void {
       now: nowMs,
       maxRateAgeMs: config.rateStaleAfterMs,
       validitySec: config.quoteValiditySec,
-      isSimulated: true,
+      isSimulated: isPriceSimulated,
     });
-  const offeredChat = offeredChatModels(CHAT_MODELS, config.providerApiKeys);
   const chatPrices = chatQuoteTable(offeredChat);
   const chatGateway = createChatGateway({ routes: chatRoutes(offeredChat) });
   const gate = createL402Gate({
@@ -290,12 +305,31 @@ function main(): void {
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
     budget: ledger,
   });
-  const imageGenerator = createSimulatedImageGenerator();
+  const imagePrices = imageQuoteTable(offeredImages);
+  const providerImages = offeredImages.flatMap((model) =>
+    model.connection === undefined ? [] : [model.connection],
+  );
+  const providerGenerator = createOpenRouterImageGenerator({
+    models: providerImages,
+    fetch,
+    onCost: (model, costUsd) => {
+      logger.info("image provider cost", { model, costUsd });
+    },
+  });
+  const simulatedGenerator = createSimulatedImageGenerator();
+  const imageGenerator = routeImageGenerators(
+    new Map<string, ImageGenerator>(
+      offeredImages.map((model) => [
+        model.name,
+        model.simulated ? simulatedGenerator : providerGenerator,
+      ]),
+    ),
+  );
   const images = createImageJobs({
     node: invoiceNode,
     generator: imageGenerator,
     l402RootKey: config.l402RootKey,
-    quotes: bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
+    quotes: bookFor(imagePrices),
     holdLimitMs: config.imageHoldLimitMs,
     budget: ledger,
     now: () => Date.now(),
@@ -304,7 +338,7 @@ function main(): void {
       logger.error("image job error", { paymentHash, error });
     },
   });
-  const imageQuotes = bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE);
+  const imageQuotes = bookFor(imagePrices);
   const channelRoutes = createChannelRoutes({
     listChannels: () => client.listChannels(),
     now: () => Date.now(),
@@ -335,7 +369,7 @@ function main(): void {
     gate,
     serveUse: serveFromGateway(chatGateway),
     images,
-    quotes: bookFor(new Map([...chatPrices, ...PLACEHOLDER_IMAGE_QUOTE_TABLE])),
+    quotes: bookFor(new Map([...chatPrices, ...imagePrices])),
     freeTries: {
       ledger,
       deviceKey: config.l402RootKey,
@@ -350,7 +384,7 @@ function main(): void {
           operator: {
             token: config.operatorToken,
             view: (nowMs, days) =>
-              buildOperatorView(ledger.snapshot(nowMs, days), { simulated: true }),
+              buildOperatorView(ledger.snapshot(nowMs, days), { simulated: isPriceSimulated }),
           },
         }),
     channelRoutes,
@@ -363,7 +397,6 @@ function main(): void {
             timeoutMs: MODERATION_TIMEOUT_MS,
           }),
         }),
-    // Simulated: the cap and the prices are placeholders.
     credit: {
       ledger: creditLedger,
       topUps: createCreditTopUps({
@@ -378,12 +411,12 @@ function main(): void {
       chat: creditSpenderFor(chatPrices),
       serveChat: (request, sink, signal) => chatGateway.answer(request, sink, signal),
       images: {
-        spender: creditSpenderFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
+        spender: creditSpenderFor(imagePrices),
         generate: imageGenerator,
         timeoutMs: config.imageHoldLimitMs,
       },
       capUsdCents: config.creditCapUsdCents,
-      isSimulated: true,
+      isSimulated: isPriceSimulated,
     },
   });
   server.once("error", (error: NodeJS.ErrnoException) => {
@@ -396,7 +429,12 @@ function main(): void {
   server.listen(config.port, config.host, () => {
     logger.info(
       "service started",
-      startupLogFields({ ...config, isRateSimulated, chatModels: offeredChat }),
+      startupLogFields({
+        ...config,
+        isRateSimulated,
+        chatModels: offeredChat,
+        imageModels: offeredImages,
+      }),
     );
   });
   // On a normal stop: take no new requests, let running ones finish (and count their uses), then

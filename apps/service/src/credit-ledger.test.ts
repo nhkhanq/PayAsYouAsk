@@ -8,6 +8,7 @@ import {
 const ACCOUNT = "a".repeat(64);
 const OTHER_ACCOUNT = "b".repeat(64);
 const CAP = 1000n;
+const c = (cents: bigint): bigint => cents * 10_000n;
 const NOW = 1_000_000;
 const HOLD_UNTIL = NOW + 60_000;
 
@@ -34,16 +35,16 @@ function creditedLedger(valueUsdCents: bigint, ledger = createCreditLedger({})):
 describe("createCreditLedger", () => {
   it("shows a credited top-up of 500 as a balance of 500 with one history entry", () => {
     const ledger = creditedLedger(500n);
-    expect(ledger.balanceOf(ACCOUNT)).toBe(500n);
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(500n));
     expect(ledger.view(ACCOUNT, NOW)?.history).toEqual([
-      { kind: "topup", amountUsdCents: 500n, atMs: NOW, balanceAfterUsdCents: 500n },
+      { kind: "topup", amountUsdMicros: c(500n), atMs: NOW, balanceAfterUsdMicros: c(500n) },
     ]);
   });
 
   it("credits the same payment hash once", () => {
     const ledger = creditedLedger(500n);
-    expect(ledger.creditTopUp(`0x${"500".padStart(64, "0")}`, NOW + 1)).toEqual({ ok: 500n });
-    expect(ledger.balanceOf(ACCOUNT)).toBe(500n);
+    expect(ledger.creditTopUp(`0x${"500".padStart(64, "0")}`, NOW + 1)).toEqual({ ok: c(500n) });
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(500n));
     expect(ledger.view(ACCOUNT, NOW)?.history).toHaveLength(1);
   });
 
@@ -55,38 +56,48 @@ describe("createCreditLedger", () => {
 
   it("refuses a second use beyond the available credit until the first is released", () => {
     const ledger = creditedLedger(7n);
-    expect(ledger.reserveUse(ACCOUNT, "use-1", 5n)).toEqual({ ok: true });
-    expect(ledger.reserveUse(ACCOUNT, "use-2", 5n)).toEqual({ refuse: "CREDIT_INSUFFICIENT" });
-    expect(ledger.view(ACCOUNT, NOW)?.reservedUsdCents).toBe(5n);
+    expect(ledger.reserveUse(ACCOUNT, "use-1", c(5n))).toEqual({ ok: true });
+    expect(ledger.reserveUse(ACCOUNT, "use-2", c(5n))).toEqual({ refuse: "CREDIT_INSUFFICIENT" });
+    expect(ledger.view(ACCOUNT, NOW)?.reservedUsdMicros).toBe(c(5n));
     ledger.releaseUse("use-1");
-    expect(ledger.reserveUse(ACCOUNT, "use-2", 5n)).toEqual({ ok: true });
+    expect(ledger.reserveUse(ACCOUNT, "use-2", c(5n))).toEqual({ ok: true });
   });
 
   it("deducts exactly the price of a committed use and records it", () => {
     const ledger = creditedLedger(500n);
-    ledger.reserveUse(ACCOUNT, "use-1", 5n);
+    ledger.reserveUse(ACCOUNT, "use-1", c(5n));
     ledger.commitUse("use-1", "premium-chat", NOW + 10);
-    expect(ledger.balanceOf(ACCOUNT)).toBe(495n);
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(495n));
     expect(ledger.view(ACCOUNT, NOW)?.history.at(-1)).toEqual({
       kind: "use",
-      amountUsdCents: 5n,
+      amountUsdMicros: c(5n),
       model: "premium-chat",
       atMs: NOW + 10,
-      balanceAfterUsdCents: 495n,
+      balanceAfterUsdMicros: c(495n),
     });
+  });
+
+  it("deducts a price below one cent exactly and refuses a use the rest cannot cover", () => {
+    const ledger = creditedLedger(1n);
+    for (let index = 0; index < 8; index += 1) {
+      expect(ledger.reserveUse(ACCOUNT, `use-${String(index)}`, 1_200n)).toEqual({ ok: true });
+      ledger.commitUse(`use-${String(index)}`, "fast-chat", NOW);
+    }
+    expect(ledger.balanceOf(ACCOUNT)).toBe(400n);
+    expect(ledger.reserveUse(ACCOUNT, "use-9", 1_200n)).toEqual({ refuse: "CREDIT_INSUFFICIENT" });
   });
 
   it("leaves the balance and history unchanged when a use is released", () => {
     const ledger = creditedLedger(500n);
-    ledger.reserveUse(ACCOUNT, "use-1", 5n);
+    ledger.reserveUse(ACCOUNT, "use-1", c(5n));
     ledger.releaseUse("use-1");
     ledger.commitUse("use-1", "premium-chat", NOW);
-    expect(ledger.balanceOf(ACCOUNT)).toBe(500n);
+    expect(ledger.balanceOf(ACCOUNT)).toBe(c(500n));
     expect(ledger.view(ACCOUNT, NOW)?.history).toHaveLength(1);
   });
 
   it("refuses CREDIT_ACCOUNT_UNKNOWN for an account never credited", () => {
-    expect(createCreditLedger({}).reserveUse(OTHER_ACCOUNT, "use-1", 1n)).toEqual({
+    expect(createCreditLedger({}).reserveUse(OTHER_ACCOUNT, "use-1", c(1n))).toEqual({
       refuse: "CREDIT_ACCOUNT_UNKNOWN",
     });
     expect(createCreditLedger({}).view(OTHER_ACCOUNT, NOW)).toBeUndefined();
@@ -101,7 +112,7 @@ describe("createCreditLedger", () => {
         NOW,
       );
     expect(request("1".repeat(64), 500n)).toHaveProperty("ok");
-    expect(ledger.view(ACCOUNT, NOW)?.pendingTopUpUsdCents).toBe(500n);
+    expect(ledger.view(ACCOUNT, NOW)?.pendingTopUpUsdMicros).toBe(c(500n));
     expect(request("2".repeat(64), 200n)).toEqual({ refuse: "CREDIT_CAP_REACHED" });
   });
 
@@ -121,7 +132,7 @@ describe("createCreditLedger", () => {
     });
     expect(request("2".repeat(64), NOW)).toEqual({ refuse: "CREDIT_CAP_REACHED" });
     expect(request("2".repeat(64), HOLD_UNTIL)).toHaveProperty("ok");
-    expect(ledger.creditTopUp(hashOf("1"), HOLD_UNTIL + 1)).toEqual({ ok: 600n });
+    expect(ledger.creditTopUp(hashOf("1"), HOLD_UNTIL + 1)).toEqual({ ok: c(600n) });
   });
 
   it("returns the same top-up for the same redemption, and refuses it for another account", () => {
@@ -195,12 +206,12 @@ describe("createCreditLedger", () => {
   it("keeps the newest 100 history entries", () => {
     const ledger = creditedLedger(1000n);
     for (let index = 0; index < CREDIT_HISTORY_MAX_ENTRIES + 5; index += 1) {
-      ledger.reserveUse(ACCOUNT, `use-${String(index)}`, 1n);
+      ledger.reserveUse(ACCOUNT, `use-${String(index)}`, c(1n));
       ledger.commitUse(`use-${String(index)}`, "test-model", NOW + index);
     }
     const history = ledger.view(ACCOUNT, NOW)?.history ?? [];
     expect(history).toHaveLength(CREDIT_HISTORY_MAX_ENTRIES);
-    expect(history.at(-1)?.balanceAfterUsdCents).toBe(1000n - 105n);
+    expect(history.at(-1)?.balanceAfterUsdMicros).toBe(c(1000n - 105n));
     expect(history[0]?.kind).toBe("use");
   });
 
@@ -211,7 +222,7 @@ describe("createCreditLedger", () => {
       createCreditLedger({ persistence: { request: () => (requests += 1) } }),
     );
     expect(requests).toBe(2);
-    ledger.reserveUse(ACCOUNT, "use-1", 1n);
+    ledger.reserveUse(ACCOUNT, "use-1", c(1n));
     ledger.commitUse("use-1", "test-model", NOW);
     expect(requests).toBe(3);
   });
@@ -237,9 +248,9 @@ describe("createCreditLedger", () => {
     expect(state.topUps).toHaveLength(2);
     const restored = createCreditLedger({ state });
     expect(restored.exportState()).toEqual(state);
-    expect(restored.view(ACCOUNT, NOW)?.pendingTopUpUsdCents).toBe(100n);
-    expect(restored.creditTopUp(`0x${"500".padStart(64, "0")}`, NOW)).toEqual({ ok: 500n });
-    expect(restored.creditTopUp(hashOf("9"), NOW)).toEqual({ ok: 600n });
+    expect(restored.view(ACCOUNT, NOW)?.pendingTopUpUsdMicros).toBe(c(100n));
+    expect(restored.creditTopUp(`0x${"500".padStart(64, "0")}`, NOW)).toEqual({ ok: c(500n) });
+    expect(restored.creditTopUp(hashOf("9"), NOW)).toEqual({ ok: c(600n) });
   });
 
   describe("unpaid top-up limits", () => {

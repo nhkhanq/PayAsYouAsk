@@ -1,17 +1,17 @@
-import { checkCreditTopUp } from "@payasyouask/core";
+import { checkCreditTopUp, USD_MICROS_PER_CENT } from "@payasyouask/core";
 
 export const CREDIT_HISTORY_MAX_ENTRIES = 100;
 
 export type CreditHistoryEntry = {
   readonly kind: "topup" | "use";
-  readonly amountUsdCents: bigint;
+  readonly amountUsdMicros: bigint;
   readonly model?: string;
   readonly atMs: number;
-  readonly balanceAfterUsdCents: bigint;
+  readonly balanceAfterUsdMicros: bigint;
 };
 
 export type CreditAccountState = {
-  readonly balanceUsdCents: bigint;
+  readonly balanceUsdMicros: bigint;
   readonly history: readonly CreditHistoryEntry[];
 };
 
@@ -40,9 +40,9 @@ export type CreditState = {
 };
 
 export type CreditView = {
-  readonly balanceUsdCents: bigint;
-  readonly reservedUsdCents: bigint;
-  readonly pendingTopUpUsdCents: bigint;
+  readonly balanceUsdMicros: bigint;
+  readonly reservedUsdMicros: bigint;
+  readonly pendingTopUpUsdMicros: bigint;
   readonly history: readonly CreditHistoryEntry[];
 };
 
@@ -82,15 +82,15 @@ export type CreditLedger = {
   readonly creditTopUp: (paymentHashHex: string, nowMs: number) => CreditTopUpResult;
   readonly markNotPaid: (paymentHashHex: string) => void;
   readonly balanceOf: (accountId: string) => bigint | undefined;
-  readonly reserveUse: (accountId: string, useId: string, priceUsdCents: bigint) => ReserveUse;
+  readonly reserveUse: (accountId: string, useId: string, priceUsdMicros: bigint) => ReserveUse;
   readonly commitUse: (useId: string, model: string, nowMs: number) => void;
   readonly releaseUse: (useId: string) => void;
   readonly view: (accountId: string, nowMs: number) => CreditView | undefined;
   readonly exportState: () => CreditState;
 };
 
-type Account = { balanceUsdCents: bigint; history: CreditHistoryEntry[] };
-type Use = { readonly accountId: string; readonly priceUsdCents: bigint };
+type Account = { balanceUsdMicros: bigint; history: CreditHistoryEntry[] };
+type Use = { readonly accountId: string; readonly priceUsdMicros: bigint };
 
 export function createCreditLedger(options: {
   readonly state?: CreditState;
@@ -102,7 +102,7 @@ export function createCreditLedger(options: {
   const accounts = new Map<string, Account>(
     Object.entries(options.state?.accounts ?? {}).map(([id, account]) => [
       id,
-      { balanceUsdCents: account.balanceUsdCents, history: [...account.history] },
+      { balanceUsdMicros: account.balanceUsdMicros, history: [...account.history] },
     ]),
   );
   const byHash = new Map<string, TopUp>();
@@ -142,20 +142,21 @@ export function createCreditLedger(options: {
   }
 
   function pendingOf(accountId: string, nowMs: number): bigint {
-    let pendingUsdCents = 0n;
+    let pendingUsdMicros = 0n;
     for (const topUp of byRedemption.values()) {
       const isHeld = topUp.status === "pending" && topUp.holdUntilMs > nowMs;
-      if (isHeld && topUp.accountId === accountId) pendingUsdCents += topUp.valueUsdCents;
+      if (isHeld && topUp.accountId === accountId)
+        pendingUsdMicros += topUp.valueUsdCents * USD_MICROS_PER_CENT;
     }
-    return pendingUsdCents;
+    return pendingUsdMicros;
   }
 
   function reservedOf(accountId: string): bigint {
-    let reservedUsdCents = 0n;
+    let reservedUsdMicros = 0n;
     for (const use of uses.values()) {
-      if (use.accountId === accountId) reservedUsdCents += use.priceUsdCents;
+      if (use.accountId === accountId) reservedUsdMicros += use.priceUsdMicros;
     }
-    return reservedUsdCents;
+    return reservedUsdMicros;
   }
 
   function record(account: Account, entry: CreditHistoryEntry): void {
@@ -182,10 +183,10 @@ export function createCreditLedger(options: {
       const limited = checkLimits(client, nowMs);
       if (limited !== undefined) return limited;
       const checked = checkCreditTopUp({
-        balanceUsdCents: accounts.get(accountId)?.balanceUsdCents ?? 0n,
-        pendingUsdCents: pendingOf(accountId, nowMs),
-        valueUsdCents,
-        capUsdCents,
+        balanceUsdMicros: accounts.get(accountId)?.balanceUsdMicros ?? 0n,
+        pendingUsdMicros: pendingOf(accountId, nowMs),
+        valueUsdMicros: valueUsdCents * USD_MICROS_PER_CENT,
+        capUsdMicros: capUsdCents * USD_MICROS_PER_CENT,
       });
       if ("refuse" in checked) return checked;
       const topUp: TopUp = {
@@ -219,19 +220,19 @@ export function createCreditLedger(options: {
     creditTopUp(paymentHashHex, nowMs) {
       const topUp = byHash.get(paymentHashHex);
       if (topUp === undefined) return { refuse: "TOPUP_UNKNOWN" };
-      const account = accounts.get(topUp.accountId) ?? { balanceUsdCents: 0n, history: [] };
-      if (topUp.status === "credited") return { ok: account.balanceUsdCents };
-      account.balanceUsdCents += topUp.valueUsdCents;
+      const account = accounts.get(topUp.accountId) ?? { balanceUsdMicros: 0n, history: [] };
+      if (topUp.status === "credited") return { ok: account.balanceUsdMicros };
+      account.balanceUsdMicros += topUp.valueUsdCents * USD_MICROS_PER_CENT;
       record(account, {
         kind: "topup",
-        amountUsdCents: topUp.valueUsdCents,
+        amountUsdMicros: topUp.valueUsdCents * USD_MICROS_PER_CENT,
         atMs: nowMs,
-        balanceAfterUsdCents: account.balanceUsdCents,
+        balanceAfterUsdMicros: account.balanceUsdMicros,
       });
       accounts.set(topUp.accountId, account);
       store(topUp, { ...topUp, status: "credited" });
       save();
-      return { ok: account.balanceUsdCents };
+      return { ok: account.balanceUsdMicros };
     },
 
     markNotPaid(paymentHashHex) {
@@ -241,17 +242,17 @@ export function createCreditLedger(options: {
       save();
     },
 
-    balanceOf: (accountId) => accounts.get(accountId)?.balanceUsdCents,
+    balanceOf: (accountId) => accounts.get(accountId)?.balanceUsdMicros,
 
     // Synchronous, and counts every held use, so concurrent uses can never overdraw the credit.
-    reserveUse(accountId, useId, priceUsdCents) {
+    reserveUse(accountId, useId, priceUsdMicros) {
       const account = accounts.get(accountId);
       if (account === undefined) return { refuse: "CREDIT_ACCOUNT_UNKNOWN" };
       if (uses.has(useId)) return { ok: true };
-      if (account.balanceUsdCents - reservedOf(accountId) < priceUsdCents) {
+      if (account.balanceUsdMicros - reservedOf(accountId) < priceUsdMicros) {
         return { refuse: "CREDIT_INSUFFICIENT" };
       }
-      uses.set(useId, { accountId, priceUsdCents });
+      uses.set(useId, { accountId, priceUsdMicros });
       return { ok: true };
     },
 
@@ -260,13 +261,13 @@ export function createCreditLedger(options: {
       const account = use === undefined ? undefined : accounts.get(use.accountId);
       if (use === undefined || account === undefined) return;
       uses.delete(useId);
-      account.balanceUsdCents -= use.priceUsdCents;
+      account.balanceUsdMicros -= use.priceUsdMicros;
       record(account, {
         kind: "use",
-        amountUsdCents: use.priceUsdCents,
+        amountUsdMicros: use.priceUsdMicros,
         model,
         atMs: nowMs,
-        balanceAfterUsdCents: account.balanceUsdCents,
+        balanceAfterUsdMicros: account.balanceUsdMicros,
       });
       save();
     },
@@ -279,9 +280,9 @@ export function createCreditLedger(options: {
       const account = accounts.get(accountId);
       if (account === undefined) return undefined;
       return {
-        balanceUsdCents: account.balanceUsdCents,
-        reservedUsdCents: reservedOf(accountId),
-        pendingTopUpUsdCents: pendingOf(accountId, nowMs),
+        balanceUsdMicros: account.balanceUsdMicros,
+        reservedUsdMicros: reservedOf(accountId),
+        pendingTopUpUsdMicros: pendingOf(accountId, nowMs),
         history: [...account.history],
       };
     },
@@ -295,7 +296,7 @@ export function createCreditLedger(options: {
         accounts: Object.fromEntries(
           [...accounts].map(([id, account]) => [
             id,
-            { balanceUsdCents: account.balanceUsdCents, history: [...account.history] },
+            { balanceUsdMicros: account.balanceUsdMicros, history: [...account.history] },
           ]),
         ),
         topUps,

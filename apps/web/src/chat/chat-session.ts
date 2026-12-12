@@ -40,7 +40,7 @@ export type MessageStatus =
   | "answer-refused";
 
 export type Receipt = {
-  readonly priceUsdCents: bigint;
+  readonly priceUsdMicros: bigint;
   readonly priceShannons: bigint;
   readonly feeShannons: bigint;
   readonly paymentHash: string;
@@ -147,7 +147,7 @@ function receiptOf(record: PendingChat): Receipt | undefined {
     return undefined;
   }
   return {
-    priceUsdCents: record.priceUsdCents,
+    priceUsdMicros: record.priceUsdMicros,
     priceShannons: record.priceShannons,
     feeShannons: paidFeeShannons,
     paymentHash,
@@ -207,7 +207,8 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       schedule(0);
       return;
     }
-    const { quotes, isSimulated } = result.ok;
+    const { isSimulated } = result.ok;
+    const quotes = result.ok.quotes.filter((listed) => listed.kind === "chat");
     const shown = state.quote.kind === "ready" ? state.quote.model : undefined;
     const quote = quotes.find((listed) => listed.model === shown) ?? quotes[0];
     if (quote === undefined) return;
@@ -506,7 +507,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       prompt,
       invoice: challenge.invoice,
       token: challenge.token,
-      priceUsdCents: quote.priceUsdCents,
+      priceUsdMicros: quote.priceUsdMicros,
       priceShannons: challenge.priceShannons,
       quotedFeeShannons: challenge.feeShannons,
       askedAtMs: ports.nowMs(),

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { formatCkb } from "@payasyouask/core";
+import { formatCkb, PROMPT_MAX_BYTES } from "@payasyouask/core";
 import axe from "axe-core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,7 +14,8 @@ import { ChatScreen } from "#src/screens/chat-screen.tsx";
 const HASH = `0x${"12".repeat(32)}`;
 const QUOTE: ChatQuote = {
   model: "fast-chat",
-  priceUsdCents: 1n,
+  kind: "chat",
+  priceUsdMicros: 1_200n,
   priceShannons: 1_500_000_000n,
   feeShannons: 30_000_000n,
   validUntilMs: 1_800_000_060_000,
@@ -33,7 +34,7 @@ const MESSAGE: ChatMessage = {
   answer: "Hi there",
   isSimulated: true,
   receipt: {
-    priceUsdCents: 1n,
+    priceUsdMicros: 1_200n,
     priceShannons: QUOTE.priceShannons,
     feeShannons: 1_500_000n,
     paymentHash: HASH,
@@ -109,11 +110,29 @@ afterEach(() => {
 });
 
 describe("ChatScreen", () => {
+  it("refuses to send a prompt above the cap and says by how much", async () => {
+    await show(READY);
+    const area = container.querySelector("textarea");
+    const send = container.querySelector('button[type="submit"]');
+    const type = (text: string) => {
+      act(() => {
+        const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+        setValue?.set?.call(area, text);
+        area?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    type("hello");
+    expect(send?.hasAttribute("disabled")).toBe(false);
+    type("x".repeat(PROMPT_MAX_BYTES + 5));
+    expect(send?.hasAttribute("disabled")).toBe(true);
+    expect(container.textContent).toContain("shorten it by about 5 characters");
+  });
+
   it("shows the next message's price, fee and simulated label before sending", async () => {
     await show(READY);
     const price = container.querySelector('[data-state="ready"]')?.textContent ?? "";
     expect(price).toContain("fast-chat");
-    expect(price).toContain("1¢");
+    expect(price).toContain("0.12¢");
     expect(price).toContain(formatCkb(QUOTE.priceShannons));
     expect(price).toContain(formatCkb(QUOTE.feeShannons));
     expect(price).toContain("Simulated price");

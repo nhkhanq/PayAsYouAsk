@@ -211,10 +211,10 @@ describe("createCreditTopUps confirm", () => {
     const topUp = await issued(context, 500n);
     context.statuses.set(topUp.paymentHashHex, "Paid");
     expect(await context.topUps.confirm(topUp.paymentHashHex)).toEqual({
-      ok: { balanceUsdCents: 500n },
+      ok: { balanceUsdMicros: 5_000_000n },
     });
     expect(await context.topUps.confirm(topUp.paymentHashHex)).toEqual({
-      ok: { balanceUsdCents: 500n },
+      ok: { balanceUsdMicros: 5_000_000n },
     });
     expect(context.ledger.view(ACCOUNT, START_MS)?.history).toHaveLength(1);
   });
@@ -253,7 +253,7 @@ describe("createCreditTopUps confirm", () => {
     });
     expect(context.ledger.balanceOf(ACCOUNT)).toBeUndefined();
     expect(await context.topUps.confirm(topUp.paymentHashHex)).toEqual({
-      ok: { balanceUsdCents: 500n },
+      ok: { balanceUsdMicros: 5_000_000n },
     });
   });
 
@@ -275,7 +275,7 @@ describe("createCreditTopUps confirm", () => {
     });
     context.disk.isWritable = true;
     expect(await context.topUps.confirm(topUp.paymentHashHex)).toEqual({
-      ok: { balanceUsdCents: 500n },
+      ok: { balanceUsdMicros: 5_000_000n },
     });
     expect(context.ledger.view(ACCOUNT, START_MS)?.history).toHaveLength(1);
   });
@@ -290,7 +290,7 @@ describe("createCreditTopUps confirm", () => {
     await context.topUps.confirm(other.ok.paymentHashHex);
     context.statuses.set(late.paymentHashHex, "Paid");
     expect(await context.topUps.confirm(late.paymentHashHex)).toEqual({
-      ok: { balanceUsdCents: 1200n },
+      ok: { balanceUsdMicros: 12_000_000n },
     });
   });
 });
