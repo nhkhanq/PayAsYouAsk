@@ -29,7 +29,8 @@ export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 // Provider prices as OpenRouter's model list (GET /api/v1/models) gave them on 2026-12-12. The
 // model ids and the max-tokens field are confirmed by `smoke:chat`, not by a local source. Haiku 5.5
 // reasons by default on OpenRouter and its reasoning tokens count against max_tokens: at a cap of 16
-// they took all 16 and the answer was empty, so reasoning is turned off.
+// they took all 16 and the answer was empty, so reasoning is turned off. Sonnet 5.5 refuses that
+// ("Reasoning is mandatory"), so it reasons at minimal effort.
 export const CHAT_MODELS: readonly ChatModel[] = [
   {
     name: "fast-chat",
@@ -48,7 +49,7 @@ export const CHAT_MODELS: readonly ChatModel[] = [
     providerModelId: "anthropic/claude-sonnet-5.5",
     baseUrl: OPENROUTER_BASE_URL,
     maxTokensField: "max_tokens",
-    extraBody: { reasoning: { enabled: false } },
+    extraBody: { reasoning: { effort: "minimal" } },
     outputCapTokens: 1024,
     inputUsdMicrosPerMillionTokens: 2_000_000n,
     outputUsdMicrosPerMillionTokens: 10_000_000n,
