@@ -121,7 +121,7 @@
 .amount {
   display: inline-block;
   font-variant-numeric: tabular-nums;
-  animation: tick 620ms var(--ease-spring);
+  animation: global(tick) 620ms var(--ease-spring);
 }
 
 .balanceLabel {
@@ -222,7 +222,7 @@
 
 .current .navIcon {
   transform: translateY(-1px) scale(1.08);
-  animation: nav-pop 520ms var(--ease-spring);
+  animation: global(nav-pop) 520ms var(--ease-spring);
 }
 
 .side {
@@ -258,16 +258,16 @@
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
-  animation: screen-in var(--duration-reveal) var(--ease-out) both;
+  animation: global(screen-in) var(--duration-reveal) var(--ease-out) both;
 }
 
 .view[data-direction="forward"] {
-  animation-name: screen-in-forward;
+  animation-name: global(screen-in-forward);
   animation-duration: 420ms;
 }
 
 .view[data-direction="back"] {
-  animation-name: screen-in-back;
+  animation-name: global(screen-in-back);
   animation-duration: 420ms;
 }
 
@@ -288,7 +288,7 @@
   .shell {
     display: grid;
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-    grid-template-rows: auto auto 1fr auto;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
     grid-template-areas:
       "head main"
       "nav main"

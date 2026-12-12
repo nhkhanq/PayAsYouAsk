@@ -46,7 +46,7 @@
   box-shadow: var(--shadow-pop);
   color: var(--text-muted);
   font-size: var(--text-sm);
-  animation: pop-in var(--duration-quick) var(--ease-out);
+  animation: global(pop-in) var(--duration-quick) var(--ease-out);
 }
 
 .panel[hidden] {

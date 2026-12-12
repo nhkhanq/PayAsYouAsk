@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { NAV_ROUTES, parseRoute, routeHref, ROUTES } from "#src/routes.ts";
 
 describe("parseRoute", () => {
-  it.each(["", "#", "#/"])("opens chat for the empty hash %j", (hash) => {
-    expect(parseRoute(hash)).toBe("chat");
+  it.each(["", "#", "#/", "#/home"])("opens the landing page for %j", (hash) => {
+    expect(parseRoute(hash)).toBe("home");
   });
 
   it.each(ROUTES)("recognises %s", (id) => {

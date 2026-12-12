@@ -112,15 +112,15 @@
   width: 38%;
   background: linear-gradient(90deg, transparent, hsl(0 0% 100% / 0.38), transparent);
   transform: translateX(-120%) skewX(-18deg);
-  animation: sweep 1.6s var(--ease-out) 0.35s 1 both;
+  animation: global(sweep) 1.6s var(--ease-out) 0.35s 1 both;
 }
 
 .card {
-  animation: pop-in 520ms var(--ease-spring) both;
+  animation: global(pop-in) 520ms var(--ease-spring) both;
 }
 
 .card:hover::before {
-  animation: sweep 1.2s var(--ease-out) 1 both;
+  animation: global(sweep) 1.2s var(--ease-out) 1 both;
 }
 
 .cardMark {
@@ -169,7 +169,7 @@
 
 .amountNumber {
   display: inline-block;
-  animation: tick 620ms var(--ease-spring);
+  animation: global(tick) 620ms var(--ease-spring);
 }
 
 .amountUnit {
@@ -240,7 +240,7 @@
 
 .actions > li,
 .rows > li {
-  animation: stagger-in 480ms var(--ease-out) both;
+  animation: global(stagger-in) 480ms var(--ease-out) both;
 }
 
 .actions > li:nth-child(1) {
@@ -462,7 +462,7 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
   text-decoration: none;
-  animation: pop-in var(--duration-base) var(--ease-out);
+  animation: global(pop-in) var(--duration-base) var(--ease-out);
 }
 
 .promptLink:hover {

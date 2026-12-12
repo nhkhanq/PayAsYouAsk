@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { JSX } from "react";
+import type { CSSProperties, JSX } from "react";
 import styles from "#src/components/logo.module.css";
 import { classNames } from "#src/class-names.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -40,6 +40,9 @@ export function LogoMark({
       viewBox="0 0 64 64"
       width={size}
       height={size}
+      style={
+        size === undefined ? undefined : ({ "--mark-size": `${String(size)}px` } as CSSProperties)
+      }
       aria-hidden="true"
       focusable="false"
     >
@@ -52,11 +55,13 @@ export function LogoMark({
       </defs>
       <g className={styles.body}>
         <path fill={`url(#${gradient})`} d={BUBBLE} />
-        <g className={styles.eyes}>
-          <rect className={styles.eye} x="19" y="24" width="6.6" height="13" rx="3.3" />
-          <rect className={styles.eye} x="33" y="24" width="6.6" height="13" rx="3.3" />
-          <circle className={styles.shine} cx="23.6" cy="27.4" r="1.6" />
-          <circle className={styles.shine} cx="37.6" cy="27.4" r="1.6" />
+        <g className={styles.gaze}>
+          <g className={styles.eyes}>
+            <rect className={styles.eye} x="19" y="24" width="6.6" height="13" rx="3.3" />
+            <rect className={styles.eye} x="33" y="24" width="6.6" height="13" rx="3.3" />
+            <circle className={styles.shine} cx="23.6" cy="27.4" r="1.6" />
+            <circle className={styles.shine} cx="37.6" cy="27.4" r="1.6" />
+          </g>
         </g>
       </g>
       <path className={styles.spark} strokeWidth="3" strokeLinejoin="round" d={SPARK} />

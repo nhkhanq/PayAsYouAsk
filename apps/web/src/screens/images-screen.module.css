@@ -13,8 +13,8 @@
 
 span.heroArt {
   animation:
-    stagger-in 560ms var(--ease-out) both,
-    float 3.6s ease-in-out 600ms infinite;
+    global(stagger-in) 560ms var(--ease-out) both,
+    global(float) 3.6s ease-in-out 600ms infinite;
 }
 
 @media (max-height: 820px) and (max-width: 40em) {
@@ -40,7 +40,7 @@ span.heroArt {
   border-radius: var(--radius-card);
   background: var(--surface-raised);
   box-shadow: var(--shadow-card);
-  animation: pop-in var(--duration-base) var(--ease-out);
+  animation: global(pop-in) var(--duration-base) var(--ease-out);
 }
 
 .frame {
@@ -61,7 +61,7 @@ span.heroArt {
     )
     var(--surface-sunken);
   background-size: 200% 100%;
-  animation: shimmer 1.6s linear infinite;
+  animation: global(shimmer) 1.6s linear infinite;
 }
 
 .placeholder {

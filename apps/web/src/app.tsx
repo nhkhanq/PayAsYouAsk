@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { JSX } from "react";
 import { AppShell, RouteView } from "#src/components/app-shell.tsx";
 import { BackupPrompt, useBackupState } from "#src/components/backup-prompt.tsx";
@@ -16,11 +16,14 @@ import { GiftScreen } from "#src/screens/gift-screen.tsx";
 import { HelpScreen } from "#src/screens/help-screen.tsx";
 import { getPageRedeemSetup } from "#src/redeem/use-redeem-setup.ts";
 import { ImagesScreen } from "#src/screens/images-screen.tsx";
+import { LandingScreen } from "#src/screens/landing-screen.tsx";
 import { RedeemScreen } from "#src/screens/redeem-screen.tsx";
 import { WalletScreen } from "#src/screens/wallet-screen.tsx";
 import { useRoute } from "#src/use-route.ts";
 
-const SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
+type AppRouteId = Exclude<RouteId, "home">;
+
+const SCREENS: Readonly<Record<AppRouteId, () => JSX.Element>> = {
   chat: ChatScreen,
   images: ImagesScreen,
   wallet: WalletScreen,
@@ -31,7 +34,7 @@ const SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
 };
 
 // Where the browser cannot run the node, every use is paid from credit held by the service.
-const CREDIT_SCREENS: Readonly<Record<RouteId, () => JSX.Element>> = {
+const CREDIT_SCREENS: Readonly<Record<AppRouteId, () => JSX.Element>> = {
   ...SCREENS,
   chat: CreditChatScreen,
   images: CreditImagesScreen,
@@ -47,14 +50,18 @@ function PageBackupPrompt(): JSX.Element | null {
 export function App(): JSX.Element {
   const route = useRoute();
   const isCreditMode = "unsupported" in useNodeStatus();
-  const Screen = (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
+  const isLanding = route === "home";
+  const hasStarted = useRef(false);
 
-  // The runtime is a page singleton: unmounting never stops the node, a second start is a no-op.
+  // The landing page never loads the node. The runtime is a page singleton: unmounting never
+  // stops the node, a second start is a no-op.
   useEffect(() => {
+    if (isLanding || hasStarted.current) return;
+    hasStarted.current = true;
     const runtime = getNodeRuntime();
     listenForHandover(runtime);
     // The window opened last gets the node: a tab left open does not lock out the installed app.
-    const stopWatching = runtime.subscribe(() => {
+    runtime.subscribe(() => {
       const status = runtime.getStatus();
       if ("stopped" in status && status.stopped === "NODE_IN_OTHER_TAB") {
         takeNodeHere(PAGE_NODE_LOCK_NAME);
@@ -63,8 +70,16 @@ export function App(): JSX.Element {
     void runtime.start();
     // Saved redemption progress goes on wherever the app reopens, not only on the redeem screen.
     void getPageRedeemSetup().resume();
-    return stopWatching;
-  }, []);
+  }, [isLanding]);
+
+  if (route === "home") {
+    return (
+      <I18nProvider>
+        <LandingScreen />
+      </I18nProvider>
+    );
+  }
+  const Screen = (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
 
   return (
     <I18nProvider>

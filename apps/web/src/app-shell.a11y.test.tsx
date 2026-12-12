@@ -71,6 +71,7 @@ describe("app shell", () => {
   });
 
   it("has one main landmark, one h1 and the skip link first", async () => {
+    window.location.hash = "#/chat";
     await render(<App />);
     expect(container.querySelectorAll("main")).toHaveLength(1);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
@@ -122,6 +123,7 @@ describe("app shell", () => {
   });
 
   it("shows the preview notice that it runs on testnet and takes no real funds", async () => {
+    window.location.hash = "#/chat";
     await render(<App />);
     expect(container.querySelector("[role=note]")?.textContent).toBe(
       "Testnet preview: never use real funds.",
@@ -129,9 +131,32 @@ describe("app shell", () => {
   });
 });
 
+describe("landing page", () => {
+  it("opens on the bare address, with one h1 and a way into the chat", async () => {
+    await render(<App />);
+    expect(container.querySelectorAll("main")).toHaveLength(1);
+    expect(container.querySelectorAll("h1")).toHaveLength(1);
+    expect(container.querySelector("h1")?.textContent).toBe("Pay only forwhat you ask.");
+    const starts = [...container.querySelectorAll("a")].filter(
+      (link) => link.textContent === "Get started",
+    );
+    expect(starts.length).toBeGreaterThan(0);
+    expect(starts.every((link) => link.getAttribute("href") === "#/chat")).toBe(true);
+  });
+
+  it("says it is a testnet preview, not offered where crypto payments are unlawful", async () => {
+    await render(<App />);
+    expect(container.textContent).toContain(
+      "Testnet preview: never use real funds. Not offered where paying with crypto is unlawful.",
+    );
+    expect(container.textContent).not.toMatch(/trustless/i);
+  });
+});
+
 describe("browser without page isolation", () => {
   it("explains credit mode instead of failing, and never loads fiber-js", async () => {
     expect(globalThis.crossOriginIsolated).not.toBe(true);
+    window.location.hash = "#/chat";
     await render(<App />);
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     const status = container.querySelector("[role=status]");
