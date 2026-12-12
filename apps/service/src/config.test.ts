@@ -355,13 +355,13 @@ describe("loadServiceConfig", () => {
     const config = loadServiceConfig({
       ...fullEnv,
       PROVIDER_OPENROUTER_API_KEY: "test-openrouter-key",
-      FREE_TRY_MODEL: "fast-chat",
+      FREE_TRY_MODEL: "claude-haiku-5.5",
     });
-    expect(config.usageLimits.freeTryModel).toBe("fast-chat");
+    expect(config.usageLimits.freeTryModel).toBe("claude-haiku-5.5");
   });
 
   it("refuses a provider model as FREE_TRY_MODEL while its provider key is missing", () => {
-    expect(configErrorOf({ ...fullEnv, FREE_TRY_MODEL: "fast-chat" })).toMatchObject({
+    expect(configErrorOf({ ...fullEnv, FREE_TRY_MODEL: "claude-haiku-5.5" })).toMatchObject({
       code: "CONFIG_INVALID",
       variable: "FREE_TRY_MODEL",
     });

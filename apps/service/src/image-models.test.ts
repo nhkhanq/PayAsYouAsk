@@ -29,14 +29,14 @@ describe("offeredImageModels", () => {
   it("prices each image at its cost plus the markup, and then offers no simulated one", () => {
     const offered = offeredImageModels(IMAGE_MODELS, { openrouter: "k" }, 20);
     expect(offered.map((model) => [model.name, model.priceUsdMicros, model.simulated])).toEqual([
-      ["fast-image", 10_800n, false],
-      ["premium-image", 57_600n, false],
+      ["flux-3-klein", 10_800n, false],
+      ["flux-3", 57_600n, false],
     ]);
     for (const model of offered) {
       const cost = model.connection?.model.costUsdMicros ?? 0n;
       expect(model.priceUsdMicros * 100n).toBeGreaterThanOrEqual(cost * 120n);
     }
-    expect(imageQuoteTable(offered).get("fast-image")).toEqual({
+    expect(imageQuoteTable(offered).get("flux-3-klein")).toEqual({
       priceUsdMicros: 10_800n,
       outputCapTokens: 0,
     });

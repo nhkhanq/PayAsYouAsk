@@ -26,7 +26,7 @@ export type OfferedImageModel = QuoteEntry & {
 // gave them on 2026-12-12. A request is confirmed by `smoke:image`, not by a local source.
 export const IMAGE_MODELS: readonly ImageModel[] = [
   {
-    name: "fast-image",
+    name: "flux-3-klein",
     providerName: "openrouter",
     providerModelId: "black-forest-labs/flux-3-image-klein",
     baseUrl: OPENROUTER_BASE_URL,
@@ -35,7 +35,7 @@ export const IMAGE_MODELS: readonly ImageModel[] = [
     costUsdMicros: 9_000n,
   },
   {
-    name: "premium-image",
+    name: "flux-3",
     providerName: "openrouter",
     providerModelId: "black-forest-labs/flux-3-image",
     baseUrl: OPENROUTER_BASE_URL,

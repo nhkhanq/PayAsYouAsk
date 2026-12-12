@@ -26,34 +26,48 @@ export type OfferedChatModel = QuoteEntry & {
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
-// Provider prices as OpenRouter's model list (GET /api/v1/models) gave them on 2026-12-12. The
-// model ids and the max-tokens field are confirmed by `smoke:chat`, not by a local source. Haiku 5.5
-// reasons by default on OpenRouter and its reasoning tokens count against max_tokens: at a cap of 16
-// they took all 16 and the answer was empty, so reasoning is turned off. Sonnet 5.5 refuses that
-// ("Reasoning is mandatory"), so it reasons at minimal effort.
+// Provider prices as OpenRouter's model list (GET /api/v1/models) gave them on 2026-12-13. The
+// first is the default free-try model. Each id and its reasoning setting is confirmed by
+// `smoke:chat` with a real key. Reasoning tokens count against max_tokens, and at a cap of 16 they
+// can take all of it, so reasoning is off where the model allows it and minimal where it is
+// mandatory. Grok 4.7 is left out: at a cap of 16 it still reasoned 141 tokens, past the cap the
+// price is set from.
+function openRouterModel(
+  name: string,
+  providerModelId: string,
+  inputUsdMicrosPerMillionTokens: bigint,
+  outputUsdMicrosPerMillionTokens: bigint,
+  reasoning: { readonly enabled: false } | { readonly effort: "minimal" },
+): ChatModel {
+  return {
+    name,
+    providerName: "openrouter",
+    providerModelId,
+    baseUrl: OPENROUTER_BASE_URL,
+    maxTokensField: "max_tokens",
+    extraBody: { reasoning },
+    outputCapTokens: 1024,
+    inputUsdMicrosPerMillionTokens,
+    outputUsdMicrosPerMillionTokens,
+  };
+}
+
+const OFF = { enabled: false } as const;
+const MINIMAL = { effort: "minimal" } as const;
+
 export const CHAT_MODELS: readonly ChatModel[] = [
-  {
-    name: "fast-chat",
-    providerName: "openrouter",
-    providerModelId: "anthropic/claude-haiku-5.5",
-    baseUrl: OPENROUTER_BASE_URL,
-    maxTokensField: "max_tokens",
-    extraBody: { reasoning: { enabled: false } },
-    outputCapTokens: 1024,
-    inputUsdMicrosPerMillionTokens: 100_000n,
-    outputUsdMicrosPerMillionTokens: 500_000n,
-  },
-  {
-    name: "premium-chat",
-    providerName: "openrouter",
-    providerModelId: "anthropic/claude-sonnet-5.5",
-    baseUrl: OPENROUTER_BASE_URL,
-    maxTokensField: "max_tokens",
-    extraBody: { reasoning: { effort: "minimal" } },
-    outputCapTokens: 1024,
-    inputUsdMicrosPerMillionTokens: 2_000_000n,
-    outputUsdMicrosPerMillionTokens: 10_000_000n,
-  },
+  openRouterModel("claude-haiku-5.5", "anthropic/claude-haiku-5.5", 100_000n, 500_000n, OFF),
+  openRouterModel("deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash", 150_000n, 200_000n, OFF),
+  openRouterModel("gpt-5.6-luna", "openai/gpt-5.6-luna", 200_000n, 1_200_000n, OFF),
+  openRouterModel("gemini-3.8-flash", "google/gemini-3.8-flash", 825_000n, 4_125_000n, MINIMAL),
+  openRouterModel("gpt-5.6-terra", "openai/gpt-5.6-terra", 2_000_000n, 12_000_000n, OFF),
+  openRouterModel(
+    "claude-sonnet-5.5",
+    "anthropic/claude-sonnet-5.5",
+    2_000_000n,
+    10_000_000n,
+    MINIMAL,
+  ),
 ];
 
 /** What the provider charges at most for one use: a prompt at its cap and an answer at its cap. */
