@@ -213,3 +213,37 @@ describe("loadCkbConfig", () => {
     expect(loadCkbConfig(env).voucherStoreFile).toBe("/tmp/vouchers.json");
   });
 });
+
+describe("loadResellerConfig: recycling", () => {
+  it("defaults to hourly passes, 1 CKB dust, 30 idle days and refill off", () => {
+    expect(loadResellerConfig({ ...BASE_ENV, LOW_FLOAT_THRESHOLD_CKB: "500" }).recycle).toEqual({
+      intervalMs: 3_600_000,
+      closeWaitMs: 120_000,
+      dustBelowShannons: 100_000_000n,
+      idleAfterMs: 30 * 86_400_000,
+      minOutboundShannons: 50_000_000_000n,
+    });
+  });
+
+  it("reads refill funding and its minimum in CKB", () => {
+    const { recycle } = loadResellerConfig({
+      ...BASE_ENV,
+      REFILL_FUNDING_CKB: "2000",
+      REFILL_MIN_OUTBOUND_CKB: "300",
+    });
+    expect(recycle.refillFundingShannons).toBe(200_000_000_000n);
+    expect(recycle.minOutboundShannons).toBe(30_000_000_000n);
+  });
+
+  it.each([
+    ["RECYCLE_INTERVAL_SEC", "59"],
+    ["RECYCLE_CLOSE_WAIT_SEC", "abc"],
+    ["RECYCLE_IDLE_DAYS", "0"],
+    ["RECYCLE_DUST_BELOW_SHANNONS", "-1"],
+    ["REFILL_FUNDING_CKB", "199"],
+  ])("refuses %s=%s with CONFIG_INVALID", (variable, value) => {
+    const error = configError({ ...BASE_ENV, [variable]: value });
+    expect(error.code).toBe("CONFIG_INVALID");
+    expect(error.variable).toBe(variable);
+  });
+});

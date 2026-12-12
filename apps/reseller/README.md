@@ -7,7 +7,8 @@ service.
 
 Today the kit issues and redeems vouchers on CKB testnet, turns a voucher into a gift link, redeems a voucher to
 prepaid credit held by PayAsYouAsk by paying the service from the kit's own node, and shows the reseller a dashboard of
-vouchers, channels, routing fees and float. Closing channels and opening new ones to the service are still to come.
+vouchers, channels, routing fees and float. It cooperatively closes user channels that are spent, and opens another
+channel to the service when float runs low, if the operator turns that on.
 
 ## May depend on
 
@@ -45,6 +46,7 @@ vouchers, channels, routing fees and float. Closing channels and opening new one
 | `src/channel-summary.ts`              | User channels, takings locked and float from the node's channel list       |
 | `src/fee-ledger.ts`                   | Routing fees estimated from the rise on user channels, by UTC day and week |
 | `src/channel-monitor.ts`              | Reads the node's channels on an interval; keeps the last good read         |
+| `src/channel-recycler.ts`             | Closes spent user channels cooperatively; opens channels to the service    |
 | `src/dashboard.ts`                    | The dashboard's numbers and the low-float alert                            |
 | `src/dashboard-page.ts`               | The dashboard as one HTML page, no script, every value escaped             |
 | `src/server.ts`                       | HTTP routes                                                                |
@@ -73,6 +75,12 @@ vouchers, channels, routing fees and float. Closing channels and opening new one
 | `LOW_FLOAT_THRESHOLD_CKB`        | `1000`              | Alert when float is at or below this; a placeholder        |
 | `CHANNEL_POLL_INTERVAL_SEC`      | `60`                | How often the node's channels are read (5 to 3,600)        |
 | `SERVICE_URL`                    | none                | The service; https, or http on loopback. Turns on credit   |
+| `RECYCLE_INTERVAL_SEC`           | `3600`              | How often a recycling pass runs (60 to 86,400)             |
+| `RECYCLE_CLOSE_WAIT_SEC`         | `120`               | How long a pass waits for each close (10 to 3,600)         |
+| `RECYCLE_DUST_BELOW_SHANNONS`    | `100000000` (1 CKB) | A user balance below this buys no use (0 to 1,000 CKB)     |
+| `RECYCLE_IDLE_DAYS`              | `30`                | Age after which a channel holding only dust closes (1-365) |
+| `REFILL_MIN_OUTBOUND_CKB`        | the low-float value | Open a channel to the service at or below this float       |
+| `REFILL_FUNDING_CKB`             | none: refill off    | Funding of each new channel to the service (200 to 10M)    |
 
 The rate variable's full name is `VOUCHER_CKB_RATE_MICRO_USD_CENTS_PER_CKB`.
 
@@ -180,12 +188,51 @@ the same numbers as JSON, amounts as strings of shannons or US cents:
 
 Neither route carries a user's key, address or transaction, a payment hash, a channel outpoint or a voucher id, and
 the kit never sees what anyone asks the AI. Neither gets CORS headers. The page sends no script and loads nothing from
-elsewhere. The kit reads its node's channels (`list_channels`) and never opens, changes or closes one; with
-`SERVICE_URL` set it also pays the service's top-up invoices for vouchers redeemed to credit. When float
+elsewhere. The dashboard only reads the node's channels (`list_channels`); recycling (below) closes spent user
+channels and opens channels to the service; with `SERVICE_URL` set the kit also pays the service's top-up invoices for
+vouchers redeemed to credit. When float
 falls to the threshold the log gets one `warn` (`float low`), and one `info` (`float recovered`) when it rises
 above it again.
 
 `GET /health` answers `{ "status": "ok", "network": "testnet", "rateSimulated": true }`.
+
+`POST /v1/recycle` (operator, `Authorization: Bearer <OPERATOR_TOKEN>`): starts one recycling pass now, the same one
+the timer runs, or joins the one running, and answers `202` at once; a pass can take minutes, since it waits for each
+close. `GET /v1/recycle` (operator) answers `200`. Both carry `isRunning`, `lastRunAtMs` and `lastReport` (`null`
+before the first pass), which holds:
+
+- `node`: `fresh`, or `failed` / `unknown` when the channels could not be read (then nothing was done). The kit
+  logs each close and each open with the channel id.
+- `closes`: counts of `closed` (closed cooperatively), `closing` (asked, but we can't confirm yet; the next pass
+  leaves it alone and it shows as closing on the dashboard), `closedNotCooperative` (the channel closed, but not
+  cooperatively: the user's node closed it first) and `refusedByNode`.
+- `refill`: `notNeeded`, `off` (no `REFILL_FUNDING_CKB`), `opening` (a channel to the service is already opening),
+  `coolingDown` (one was asked for in the last 15 minutes), `feeRateUnknown` (no ready channel to the service to copy
+  the fee rate from; nothing opened), `requested`, `unconfirmed` (no answer from the node; the cool-down stops a
+  second request) or `refusedByNode` (retried at the next pass). `null` when the node could not be read or the kit
+  was stopping.
+
+## How recycling treats a user's channel
+
+A pass reads the node's channels and looks at each private one-way channel a user's node opened to the kit. It
+closes one only when it is ready, carries no payment in flight, and:
+
+- **spent**: the user's balance (`remote_balance`) is 0; or
+- **idle**: the user's balance is above 0 but below `RECYCLE_DUST_BELOW_SHANNONS`, and the channel opened at least
+  `RECYCLE_IDLE_DAYS` ago.
+
+A channel whose user balance is at or above `RECYCLE_DUST_BELOW_SHANNONS` is never closed, however old
+(`RECYCLE_USER_BALANCE_SPENDABLE`). Balances reported by fnn leave out the channel reserve, so the whole
+`remote_balance` is the user's to spend. The close is always cooperative (`shutdown_channel` without `force`, at
+fnn's default fee rate of 1,000 shannons per kiloweight), the kit pays the closing fee from its own side as the one
+who asked, its share goes to its node's own address, and the user's remainder and the channel reserve go back to the
+user's node. Closes run one at a time; a user whose node is offline leaves the close
+waiting (`closing`) until the node returns.
+
+When float (the kit's balance on ready channels to the service) is at or below `REFILL_MIN_OUTBOUND_CKB` and
+`REFILL_FUNDING_CKB` is set, the pass opens one public channel to the service with that funding, from the node's own
+CKB, at the lowest fee rate set on its ready channels to the service. It does not open another while one is opening,
+or within 15 minutes of the last request. The node must already be connected to the service's node.
 
 ## How a redemption pays once
 
@@ -245,6 +292,16 @@ not build the transfer, the file could not be written, or an unexpected error be
   operator looks at it.
 - A top-up the kit requested but never paid holds room under the account's credit cap at the service for about an
   hour.
+- Recycling has been tested against a scripted node only, not run on testnet: that a cooperative close pays the
+  kit's share to its node's address and the user's remainder to the user's node, and that a new public channel opens
+  to the service, are not yet checked on a live node.
+- A user whose node never comes back keeps a spent channel `closing`; the kit never force-closes a user's channel.
+- That `remote_balance` leaves out the reserve rests on fnn's documented `list_channels` example for a two-way
+  channel; it has not been checked on a one-way channel. If it does not, a spent channel looks spendable and is
+  never closed: safe for the user, but the kit's takings stay locked.
+- "Idle" is measured from when the channel opened, not from its last payment: fnn reports no last-activity time.
+- `RECYCLE_DUST_BELOW_SHANNONS` is a placeholder: set it below the cheapest use you sell.
+- Users are not yet told in the app when the kit closed their channel.
 
 ## Run
 
