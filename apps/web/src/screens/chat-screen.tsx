@@ -32,6 +32,7 @@ const STATUS_VIEW: Readonly<Record<MessageStatus, { key: MessageKey; tone: Tone 
   unknown: { key: "chat.state.unknown", tone: "unknown" },
   "not-yet": { key: "chat.state.notYet", tone: "unknown" },
   "not-paid": { key: "chat.state.notPaid", tone: "refused" },
+  "no-funds": { key: "chat.state.noFunds", tone: "refused" },
   refused: { key: "chat.state.refused", tone: "refused" },
   "content-refused": { key: "chat.state.contentRefused", tone: "refused" },
   "price-changed": { key: "chat.state.priceChanged", tone: "refused" },

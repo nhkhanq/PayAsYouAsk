@@ -99,6 +99,7 @@ type Options = {
   readonly limits?: SpendingLimits;
   readonly spends?: readonly Spend[];
   readonly isSpendingUnreadable?: boolean;
+  readonly balanceShannons?: bigint;
 };
 
 function harness(options: Options = {}) {
@@ -114,7 +115,7 @@ function harness(options: Options = {}) {
     savedBeforePay: false,
   };
   const spending = { limits: options.limits ?? NO_SPENDING_LIMITS, spends: options.spends ?? [] };
-  let balanceShannons = BALANCE_SHANNONS;
+  let balanceShannons = options.balanceShannons ?? BALANCE_SHANNONS;
   const waits = [...(options.waits ?? [])];
   const paidReplies = [...(options.paidReplies ?? [answered()])];
   const ports: ChatSessionPorts = {
@@ -189,7 +190,10 @@ function harness(options: Options = {}) {
       quoteRefreshMinMs: 5000,
     },
   };
-  return { ports, calls, store, spending };
+  const setBalance = (shannons: bigint): void => {
+    balanceShannons = shannons;
+  };
+  return { ports, calls, store, spending, setBalance };
 }
 
 async function started(ports: ChatSessionPorts): Promise<ChatSession> {
@@ -345,6 +349,33 @@ describe("chat session: never pays twice", () => {
     expect(calls.wait).toEqual([HASH, HASH]);
     expect(calls.chat).toEqual([undefined, AUTHORIZATION]);
     expect(lastMessage(session.getState())?.status).toBe("done");
+  });
+
+  it("pays nothing and asks for no invoice when the channel holds less than the price", async () => {
+    const { ports, calls, store } = harness({ balanceShannons: 0n });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("no-funds");
+    expect(calls.chat).toEqual([]);
+    expect(calls.pay).toEqual([]);
+    expect(store.record).toBeUndefined();
+    expect(session.getState().hasPending).toBe(false);
+  });
+
+  it("ends a payment the node never saw as not paid once the channel cannot cover it", async () => {
+    const results: LifecyclePayResult[] = [NEVER_SEEN];
+    const { ports, calls, store, setBalance } = harness({
+      pay: () => Promise.resolve(results.shift() ?? REACHED),
+      waits: [NEVER_SEEN],
+    });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("unknown");
+    setBalance(0n);
+    await session.checkAgain();
+    expect(lastMessage(session.getState())?.status).toBe("no-funds");
+    expect(calls.pay).toHaveLength(1);
+    expect(store.record).toBeUndefined();
   });
 
   it("retries the identical invoice when the node never recorded the payment", async () => {

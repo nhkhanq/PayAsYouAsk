@@ -28,6 +28,7 @@ export type MessageStatus =
   | "unknown"
   | "not-yet"
   | "not-paid"
+  | "no-funds"
   | "refused"
   | "content-refused"
   | "price-changed"
@@ -403,7 +404,14 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       polled.outcome === "timeout" &&
       polled.lastObserved === undefined &&
       record.isPaymentObserved !== true;
-    if (canResend && isNeverSeen) return pay(record);
+    if (canResend && isNeverSeen) {
+      // Never reported by the node and more than the channel holds: it cannot have gone out.
+      if (await cannotCover(record.priceShannons + record.quotedFeeShannons)) {
+        dropSpend(record.messageId);
+        return finish(record.messageId, { status: "no-funds" });
+      }
+      return pay(record);
+    }
     return settle(record, polled, undefined);
   }
 
@@ -436,6 +444,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     };
   }
 
+  async function cannotCover(totalShannons: bigint): Promise<boolean> {
+    const balanceShannons = await readBalance();
+    return balanceShannons !== undefined && balanceShannons < totalShannons;
+  }
+
   async function sendPrompt(prompt: string): Promise<void> {
     const shown = state.quote;
     if (state.hasPending || shown.kind !== "ready" || prompt.trim() === "") return;
@@ -455,6 +468,10 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
         ...state,
         messages: [...state.messages, { ...message, status: "limit-reached", limit }],
       });
+      return;
+    }
+    if (await cannotCover(quote.priceShannons + quote.feeShannons)) {
+      setState({ ...state, messages: [...state.messages, { ...message, status: "no-funds" }] });
       return;
     }
     setState({ ...state, messages: [...state.messages, message], hasPending: true });

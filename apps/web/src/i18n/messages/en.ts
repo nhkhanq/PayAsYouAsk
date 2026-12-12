@@ -35,6 +35,8 @@ export const en = {
   "chat.state.notYet":
     "Not paid yet: your node is getting ready. Check again to try the same payment.",
   "chat.state.notPaid": "This payment did not go through. Nothing was paid.",
+  "chat.state.noFunds":
+    "Not enough in your channel for this message. Nothing was paid. Add money in the Wallet first.",
   "chat.state.refused": "This message was not sent. Nothing was paid ({code}).",
   "chat.state.contentRefused":
     "This message was refused by moderation ({category}). Not charged: nothing was paid.",
