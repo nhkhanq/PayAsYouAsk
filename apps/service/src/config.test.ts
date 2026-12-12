@@ -403,4 +403,28 @@ describe("loadServiceConfig", () => {
     expect(config.operatorToken).toBe(token);
     expect(config.secretValues).toContain(token);
   });
+
+  it("turns moderation on with a provider key and refuses a missing key or a plain URL", () => {
+    expect(loadServiceConfig(fullEnv).moderation).toBeUndefined();
+    const env = { ...fullEnv, MODERATION_PROVIDER: "openai", PROVIDER_OPENAI_API_KEY: "sk-mod" };
+    expect(loadServiceConfig(env).moderation).toEqual({
+      baseUrl: "https://api.openai.com/v1",
+      providerApiKey: "sk-mod",
+    });
+    expect(loadServiceConfig(env).secretValues).toContain("sk-mod");
+    expect(configErrorOf({ ...fullEnv, MODERATION_PROVIDER: "openai" })).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "MODERATION_PROVIDER",
+    });
+    for (const bad of [
+      { ...env, MODERATION_BASE_URL: "http://m.example/v1" },
+      { ...env, MODERATION_BASE_URL: "https://m.example/v1?x=1" },
+      { ...fullEnv, MODERATION_BASE_URL: "https://m.example/v1" },
+    ]) {
+      expect(configErrorOf(bad)).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "MODERATION_BASE_URL",
+      });
+    }
+  });
 });

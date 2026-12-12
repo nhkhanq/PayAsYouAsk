@@ -6,6 +6,7 @@ import {
   voucherWalletAddress,
 } from "#src/ccc-voucher-wallet.ts";
 import { createChannelMonitor } from "#src/channel-monitor.ts";
+import { createChannelRecycler } from "#src/channel-recycler.ts";
 import { loadResellerConfig, ResellerConfigError, type ResellerConfig } from "#src/config.ts";
 import { buildDashboard } from "#src/dashboard.ts";
 import {
@@ -121,8 +122,8 @@ async function main(): Promise<void> {
     pollIntervalMs: TRANSFER_POLL_INTERVAL_MS,
     now: () => Date.now(),
   });
-  // The dashboard only reads channels; the node pays only service top-ups for vouchers redeemed
-  // to credit, and only when SERVICE_URL is set.
+  // The node pays only service top-ups for vouchers redeemed to credit (with SERVICE_URL set); the
+  // recycler closes spent user channels cooperatively and opens channels to the service.
   const fiberClient = createFiberRpcClient({
     url: config.fiberRpcUrl,
     ...(config.fiberRpcToken === undefined ? {} : { authToken: config.fiberRpcToken }),
@@ -140,6 +141,15 @@ async function main(): Promise<void> {
     lowFloatThresholdShannons: config.lowFloatThresholdShannons,
     serviceChannelMaxInFlight: config.serviceChannelMaxInFlight,
     intervalMs: config.channelPollIntervalMs,
+    nowMs: () => Date.now(),
+  });
+  const { recycle } = config;
+  const recycler = createChannelRecycler({
+    client: fiberClient,
+    policy: { ...recycle, servicePubkey: config.serviceNodePubkey },
+    logger,
+    intervalMs: recycle.intervalMs,
+    closeWaitMs: recycle.closeWaitMs,
     nowMs: () => Date.now(),
   });
   const { serviceUrl } = config;
@@ -191,6 +201,7 @@ async function main(): Promise<void> {
         nowMs,
       });
     },
+    recycler,
   });
   const walletAddress = await voucherWalletAddress(client, voucherWalletKey);
   server.once("error", (error: NodeJS.ErrnoException) => {
@@ -212,11 +223,15 @@ async function main(): Promise<void> {
       lowFloatThresholdShannons: config.lowFloatThresholdShannons,
       channelPollIntervalMs: config.channelPollIntervalMs,
       isCreditOn: redeemCredit !== undefined,
+      recycleIntervalMs: recycle.intervalMs,
+      isRefillOn: recycle.refillFundingShannons !== undefined,
     });
     monitor.start();
+    recycler.start();
   });
   const stop = (): void => {
     monitor.stop();
+    recycler.stop();
     const closed = new Promise<void>((resolve) => {
       server.close(() => {
         resolve();

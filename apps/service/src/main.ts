@@ -26,6 +26,7 @@ import { createL402Gate } from "#src/l402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
+import { createOpenAiCompatibleModeration } from "#src/moderation.ts";
 import { createOpenAiCompatibleChatProvider } from "#src/openai-compatible-chat-provider.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_IMAGE_QUOTE_TABLE, type QuoteTable } from "#src/quote.ts";
@@ -57,6 +58,7 @@ const SHUTDOWN_IMAGES_MS = 10_000;
 // Simulated: 0.1 US cent per CKB, used only when no rate source is configured.
 const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
+const MODERATION_TIMEOUT_MS = 10_000;
 const CHAT_TIMEOUTS = {
   firstDeltaTimeoutMs: 30_000,
   idleTimeoutMs: 30_000,
@@ -352,6 +354,15 @@ function main(): void {
           },
         }),
     channelRoutes,
+    ...(config.moderation === undefined
+      ? {}
+      : {
+          moderation: createOpenAiCompatibleModeration({
+            ...config.moderation,
+            fetch,
+            timeoutMs: MODERATION_TIMEOUT_MS,
+          }),
+        }),
     // Simulated: the cap and the prices are placeholders.
     credit: {
       ledger: creditLedger,

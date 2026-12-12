@@ -35,4 +35,13 @@ describe("startupLogFields", () => {
       simulatedChatModels: ["test-model"],
     });
   });
+
+  it("says whether prompts are checked, never with the moderation key", () => {
+    const base = { host: "h", port: 1, isRateSimulated: true, chatModels: CHAT_MODELS };
+    const moderation = { baseUrl: "https://m.example", providerApiKey: "sk-secret" };
+    expect(startupLogFields(base)).toMatchObject({ moderation: false });
+    const fields = startupLogFields({ ...base, moderation });
+    expect(fields).toMatchObject({ moderation: true });
+    expect(JSON.stringify(fields)).not.toContain("sk-secret");
+  });
 });

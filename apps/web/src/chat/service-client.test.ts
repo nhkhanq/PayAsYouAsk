@@ -66,6 +66,15 @@ describe("requestChat", () => {
     );
   });
 
+  it.each([
+    [{ error: "CONTENT_REFUSED", category: "self-harm" }, "self-harm"],
+    [{ error: "CONTENT_REFUSED", category: "<b>new</b>" }, "other"],
+  ])("reads a 422 CONTENT_REFUSED with its category", async (body, category) => {
+    const reply = JSON.stringify(body);
+    const fetchFn: FetchFn = () => Promise.resolve(new Response(reply, { status: 422 }));
+    expect(await requestChat(fetchFn, "/service", REQUEST)).toEqual({ contentRefused: category });
+  });
+
   it("reads a 401 refusal by its code", async () => {
     const body = JSON.stringify({ error: "TOKEN_REUSED" });
     const fetchFn: FetchFn = () => Promise.resolve(new Response(body, { status: 401 }));

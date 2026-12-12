@@ -8,6 +8,7 @@ import {
 import { dashboardJson, type DashboardView } from "#src/dashboard.ts";
 import { renderDashboardPage } from "#src/dashboard-page.ts";
 import type { IssueResult } from "#src/issue-vouchers.ts";
+import type { ChannelRecycler } from "#src/channel-recycler.ts";
 import type { Logger } from "#src/logger.ts";
 import type { GiftRefusalCode, MakeGiftResult } from "#src/make-gift.ts";
 import type { RedeemCredit, RedeemCreditRefusalCode } from "#src/redeem-credit.ts";
@@ -27,6 +28,8 @@ export type ResellerServerOptions = {
   readonly isRateSimulated: boolean;
   /** Read only: counts and sums, never a user's key, address or request. */
   readonly dashboard: () => DashboardView;
+  /** Closes spent or idle user channels and refills float; a pass may take minutes. */
+  readonly recycler: Pick<ChannelRecycler, "run" | "state">;
 };
 
 type Reply = {
@@ -340,6 +343,16 @@ export function createResellerServer(options: ResellerServerOptions): Server {
       if (method !== "GET") return error(405, "METHOD_NOT_ALLOWED");
       if (!isOperator(request, options.operatorToken)) return error(401, "UNAUTHORIZED");
       return { status: 200, body: dashboardJson(options.dashboard()) };
+    }
+    if (path === "/v1/recycle") {
+      if (method !== "POST" && method !== "GET") return error(405, "METHOD_NOT_ALLOWED");
+      if (!isOperator(request, options.operatorToken)) return error(401, "UNAUTHORIZED");
+      if (method === "GET") return { status: 200, body: options.recycler.state() };
+      options.recycler.run().catch((cause: unknown) => {
+        // Recovered: the pass runs past this reply; the operator sees the crash in the log.
+        logger.error("recycle pass crashed", { error: cause });
+      });
+      return { status: 202, body: options.recycler.state() };
     }
     const { redeemCredit } = options;
     if (path === "/v1/redeem-credit" && redeemCredit !== undefined) {
