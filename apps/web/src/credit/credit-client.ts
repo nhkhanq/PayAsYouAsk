@@ -45,6 +45,7 @@ export const CREDIT_NOT_CHARGED_CODES = [
   "MODEL_UNKNOWN",
   "BODY_INVALID",
   "CONTENT_REFUSED",
+  "MODERATION_UNAVAILABLE",
   "IMAGE_NOT_DELIVERED",
 ] as const;
 export type CreditNotChargedCode = (typeof CREDIT_NOT_CHARGED_CODES)[number];

@@ -36,10 +36,22 @@ export type ChatRequest = {
   readonly authorization?: string;
 };
 
+export const CONTENT_CATEGORIES = [
+  "sexual",
+  "hate",
+  "harassment",
+  "self-harm",
+  "violence",
+  "illicit",
+  "other",
+] as const;
+export type ContentCategory = (typeof CONTENT_CATEGORIES)[number];
+
 export type ChatReply =
   | { readonly challenge: ChatChallenge }
   | { readonly stream: AsyncIterable<ChatLine> }
   | { readonly refuse: string }
+  | { readonly contentRefused: ContentCategory }
   | { readonly unavailable: ServiceUnavailableCode };
 
 const UNAVAILABLE = { unavailable: "SERVICE_UNAVAILABLE" } as const;
@@ -123,6 +135,10 @@ async function readReply(response: Response): Promise<ChatReply> {
     return challenge === undefined ? UNAVAILABLE : { challenge };
   }
   if (code === "ANSWER_UNAVAILABLE") return { unavailable: code };
+  if (code === "CONTENT_REFUSED" && isRecord(body)) {
+    const category = CONTENT_CATEGORIES.find((known) => known === body.category);
+    return { contentRefused: category ?? "other" };
+  }
   if (response.status >= 500 || code === undefined || !CODE_PATTERN.test(code)) return UNAVAILABLE;
   return { refuse: code };
 }

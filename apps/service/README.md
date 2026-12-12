@@ -36,6 +36,7 @@ enforces free tries and daily budget caps.
 | `src/openai-compatible-chat-provider.ts` | Streams one answer from an OpenAI-format chat completions endpoint over `fetch`         |
 | `src/chat-gateway.ts`                    | Model to provider, retries before the first delta, the local output cap                 |
 | `src/chat-models.ts`                     | Chat models: provider, model id, price and output cap; which are offered                |
+| `src/moderation.ts`                      | Moderation interface and the OpenAI-format `/moderations` check over `fetch`            |
 | `src/image-generator.ts`                 | Image generator interface and the simulated generator                                   |
 | `src/channel-routes.ts`                  | Per reseller, which of its channels to the service carries chat and which carries holds |
 | `src/quote.ts`                           | Price in US cents and output cap per model (placeholder table, simulated prices)        |
@@ -94,6 +95,8 @@ the variable, never its value.
 | `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                                  |
 | `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                                        |
 | `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For` or `Forwarded`; unset, the TCP peer    |
+| `MODERATION_PROVIDER`                                     | No       | Provider whose key checks each prompt before any charge, such as `openai`; unset, none is checked                     |
+| `MODERATION_BASE_URL`                                     | No       | `https` OpenAI-format base URL of that provider, default `https://api.openai.com/v1`                                  |
 
 `FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
 host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
@@ -111,6 +114,18 @@ read any answer, and a preflight (`OPTIONS`) gets `404`.
 `GET /health` answers `200 {"service":"ok","node":"reachable"}` when the node answers, and `503` with `"node"` set to
 `"unreachable"` (no connection, an HTTP error or a reply that is not JSON-RPC) or `"unknown"` (no answer in time: we
 can't confirm yet).
+
+## Moderation
+
+With `MODERATION_PROVIDER` set, every chat and image prompt is checked before any invoice, hold, free try or
+credit. A request paid with an L402 token is not checked again: its prompt was checked before its challenge.
+
+- Refused: `422` with `{"error":"CONTENT_REFUSED","category","message"}`. `category` is one of `sexual`, `hate`,
+  `harassment`, `self-harm`, `violence`, `illicit` or `other`; the prompt is never repeated. Nothing is charged.
+- Not checked (the provider failed, gave an unreadable answer or took over 10 s): `503` with
+  `{"error":"MODERATION_UNAVAILABLE"}` and `Retry-After`. Nothing is charged; send the request again.
+
+An image refused by its generator after payment has its hold cancelled (`not_charged`, `CONTENT_REFUSED`).
 
 ## Chat: `POST /v1/chat`
 

@@ -275,6 +275,22 @@ describe("chat session: refusals", () => {
     expect(store.record).toBeUndefined();
   });
 
+  it("shows a moderation refusal by its category and never pays", async () => {
+    const { ports, calls, store } = harness();
+    const session = await started({
+      ...ports,
+      requestChat: () => Promise.resolve({ contentRefused: "violence" }),
+    });
+    await session.send("Hello");
+    expect(lastMessage(session.getState())).toMatchObject({
+      status: "content-refused",
+      contentCategory: "violence",
+    });
+    expect(session.getState().hasPending).toBe(false);
+    expect(calls.pay).toHaveLength(0);
+    expect(store.record).toBeUndefined();
+  });
+
   it("says nothing was paid when the payment failed", async () => {
     const failed: PaymentOutcome = {
       outcome: "failed",

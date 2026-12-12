@@ -36,6 +36,15 @@ export const en = {
     "Not paid yet: your node is getting ready. Check again to try the same payment.",
   "chat.state.notPaid": "This payment did not go through. Nothing was paid.",
   "chat.state.refused": "This message was not sent. Nothing was paid ({code}).",
+  "chat.state.contentRefused":
+    "This message was refused by moderation ({category}). Not charged: nothing was paid.",
+  "chat.category.sexual": "sexual content",
+  "chat.category.hate": "hate",
+  "chat.category.harassment": "harassment",
+  "chat.category.self-harm": "self-harm",
+  "chat.category.violence": "violence",
+  "chat.category.illicit": "illicit activity",
+  "chat.category.other": "other",
   "chat.state.priceChanged":
     "The price changed before paying. Nothing was paid. Check the new price and send again.",
   "chat.state.answerAgain":
@@ -489,6 +498,8 @@ export const en = {
     "Today's limit is reached. Not charged. Try again tomorrow.",
   "credit.notCharged.MODEL_UNKNOWN": "This model is not offered. Not charged.",
   "credit.notCharged.BODY_INVALID": "The service could not read this request. Not charged.",
-  "credit.notCharged.CONTENT_REFUSED": "This description was refused. Not charged.",
+  "credit.notCharged.CONTENT_REFUSED": "This request was refused by moderation. Not charged.",
+  "credit.notCharged.MODERATION_UNAVAILABLE":
+    "We could not check this request yet. Not charged: send it again shortly.",
   "credit.notCharged.IMAGE_NOT_DELIVERED": "The image could not be made. Not charged.",
 } as const;

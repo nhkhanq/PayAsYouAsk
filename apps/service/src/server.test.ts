@@ -17,6 +17,7 @@ import { createImageJobs } from "#src/image-jobs.ts";
 import type { HoldInvoiceNode, InvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate, type L402Gate } from "#src/l402-gate.ts";
 import { createLogger, type Logger } from "#src/logger.ts";
+import { ModerationUnavailableError, type Moderation } from "#src/moderation.ts";
 import { createNodeInfoProbe, type NodeProbe } from "#src/node-probe.ts";
 import { createOpenAiCompatibleChatProvider } from "#src/openai-compatible-chat-provider.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
@@ -174,7 +175,11 @@ async function startService(
   probeNode: NodeProbe,
   logger: Logger,
   healthProbeTimeoutMs?: number,
-  chat: { readonly gate?: L402Gate; readonly serveUse?: ServeUse } = {},
+  chat: {
+    readonly gate?: L402Gate;
+    readonly serveUse?: ServeUse;
+    readonly moderation?: Moderation;
+  } = {},
 ): Promise<string> {
   return listen(
     createServiceServer({
@@ -182,6 +187,7 @@ async function startService(
       probeNode,
       gate: chat.gate ?? testGate(fakeInvoiceNode().node),
       serveUse: chat.serveUse ?? echoUse,
+      ...(chat.moderation === undefined ? {} : { moderation: chat.moderation }),
       ...(healthProbeTimeoutMs === undefined ? {} : { healthProbeTimeoutMs }),
     }),
   );
@@ -310,14 +316,18 @@ describe("createServiceServer", () => {
   });
 });
 
+const refuseAll: Moderation = () =>
+  Promise.resolve({ refuse: "CONTENT_REFUSED", category: "hate" });
+
 const CHAT_BODY = JSON.stringify({ model: "test-model", prompt: "a private prompt" });
 
-async function startChat(serveUse: ServeUse = echoUse) {
+async function startChat(serveUse: ServeUse = echoUse, moderation?: Moderation) {
   const fake = fakeInvoiceNode();
   const { lines, logger } = captureLogger();
   const service = await startService(() => Promise.resolve("reachable"), logger, undefined, {
     gate: testGate(fake.node),
     serveUse,
+    ...(moderation === undefined ? {} : { moderation }),
   });
   const post = (headers: Record<string, string> = {}, body = CHAT_BODY): Promise<Response> =>
     fetch(`${service}/v1/chat`, { method: "POST", headers, body });
@@ -762,7 +772,7 @@ const IMAGE_PROMPT = "a private image prompt";
 const IMAGE_BODY = JSON.stringify({ model: "test-image-model", prompt: IMAGE_PROMPT });
 const SIMULATED_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-async function startImages(budget?: UsageLedger) {
+async function startImages(budget?: UsageLedger, moderation?: Moderation) {
   const fake = fakeHoldNode();
   const { lines, logger } = captureLogger();
   const preimages: string[] = [];
@@ -803,6 +813,7 @@ async function startImages(budget?: UsageLedger) {
       gate: testGate(fakeInvoiceNode().node),
       serveUse: echoUse,
       images,
+      ...(moderation === undefined ? {} : { moderation }),
     }),
   );
   const create = async (headers: Record<string, string> = {}, body = IMAGE_BODY) => {
@@ -1661,6 +1672,7 @@ describe("credit routes", () => {
       readonly generate?: ImageGenerator;
       readonly limits?: Partial<LedgerLimits>;
       readonly topUpLimits?: TopUpLimits;
+      readonly moderation?: Moderation;
     } = {},
   ) {
     const fake = fakeInvoiceNode();
@@ -1699,6 +1711,7 @@ describe("credit routes", () => {
         probeNode: () => Promise.resolve("reachable"),
         gate: testGate(fake.node),
         serveUse: echoUse,
+        ...(options.moderation === undefined ? {} : { moderation: options.moderation }),
         credit: {
           ledger,
           topUps: createCreditTopUps({
@@ -2025,10 +2038,86 @@ describe("credit routes", () => {
     expect(await response.json()).toEqual({ error: "TOKEN_MALFORMED" });
   });
 
+  it("charges no credit for a chat or image prompt refused by moderation", async () => {
+    const credit = await startCredit({ moderation: refuseAll });
+    await credit.redeem("500");
+    for (const [path, body] of [
+      ["/v1/chat", CHAT_BODY],
+      ["/v1/images", IMAGE_BODY],
+    ] as const) {
+      const refused = await credit.withKey(path, body);
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toMatchObject({ error: "CONTENT_REFUSED", category: "hate" });
+    }
+    expect(await credit.balance()).toBe("500");
+  });
+
   it("has no credit routes when the credit option is not given", async () => {
     const service = await startService(() => Promise.resolve("reachable"), captureLogger().logger);
     expect((await fetch(`${service}/v1/credit`)).status).toBe(404);
     const topUp = await fetch(`${service}/v1/credit/topups`, { method: "POST", body: "{}" });
     expect(topUp.status).toBe(404);
+  });
+});
+
+describe("moderation before charging", () => {
+  const REFUSED_BODY = JSON.stringify({ model: "test-model", prompt: "refuse me" });
+  const moderation: Moderation = (prompt) =>
+    Promise.resolve(
+      prompt === "refuse me"
+        ? { refuse: "CONTENT_REFUSED", category: "violence" }
+        : { allow: true },
+    );
+
+  it("refuses a chat prompt with its category and creates no invoice", async () => {
+    const chat = await startChat(echoUse, moderation);
+    const refused = await chat.post({}, REFUSED_BODY);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({
+      error: "CONTENT_REFUSED",
+      category: "violence",
+      message: "This request was refused by moderation (violence). Not charged.",
+    });
+    expect(chat.preimages.size).toBe(0);
+    expect(chat.lines.join("\n")).not.toContain("refuse me");
+  });
+
+  it("issues the usual challenge for an allowed prompt", async () => {
+    const chat = await startChat(echoUse, moderation);
+    const { response } = await chat.challenge();
+    expect(response.status).toBe(402);
+    expect(chat.preimages.size).toBe(1);
+  });
+
+  it("refuses with MODERATION_UNAVAILABLE and no invoice when the check fails", async () => {
+    const failing: Moderation = () => Promise.reject(new ModerationUnavailableError());
+    const chat = await startChat(echoUse, failing);
+    const response = await chat.post();
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("2");
+    expect(await response.json()).toMatchObject({ error: "MODERATION_UNAVAILABLE" });
+    expect(chat.preimages.size).toBe(0);
+  });
+
+  it("serves a paid token without checking its prompt a second time", async () => {
+    let checks = 0;
+    const counting: Moderation = (prompt) => {
+      checks += 1;
+      return moderation(prompt);
+    };
+    const chat = await startChat(echoUse, counting);
+    const { token, invoice } = await chat.challenge();
+    const served = await chat.post({ authorization: `L402 ${token}:${chat.pay(invoice)}` });
+    expect(served.status).toBe(200);
+    expect((await readAnswer(served)).text).toBe("echo a private prompt");
+    expect(checks).toBe(1);
+  });
+
+  it("refuses an image prompt before any hold invoice", async () => {
+    const images = await startImages(undefined, refuseAll);
+    const { response, body } = await images.create();
+    expect(response.status).toBe(422);
+    expect(body).toMatchObject({ error: "CONTENT_REFUSED", category: "hate" });
+    expect(images.created).toHaveLength(0);
   });
 });
