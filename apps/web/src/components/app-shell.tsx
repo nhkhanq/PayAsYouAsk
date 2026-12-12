@@ -24,6 +24,7 @@ const NAV: Readonly<Record<NavRouteId, { readonly key: MessageKey; readonly icon
 
 // Where each screen sits, left to right, so a move between them slides the right way.
 const ROUTE_ORDER: Readonly<Record<RouteId, number>> = {
+  home: -1,
   chat: 0,
   images: 1,
   wallet: 2,
@@ -35,6 +36,7 @@ const ROUTE_ORDER: Readonly<Record<RouteId, number>> = {
 
 // The wallet's own pages keep the wallet tab lit.
 const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
+  home: undefined,
   chat: "chat",
   images: "images",
   wallet: "wallet",

@@ -703,7 +703,7 @@
   border-radius: 32px;
   background:
     radial-gradient(90% 60% at 50% 0%, hsl(190 90% 50% / 0.25), transparent 70%), hsl(226 38% 5%);
-  animation: global(screen-in) 600ms var(--ease-out);
+  animation: screen-in 600ms var(--ease-out);
 }
 
 @keyframes screen-in {
