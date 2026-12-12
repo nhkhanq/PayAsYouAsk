@@ -19,7 +19,7 @@
   color: var(--mark-ink);
   box-shadow: var(--glow-brand);
   transform: rotate(6deg);
-  animation: float 3.4s ease-in-out infinite;
+  animation: global(float) 3.4s ease-in-out infinite;
 }
 
 .title {

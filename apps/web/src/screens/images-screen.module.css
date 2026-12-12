@@ -9,7 +9,7 @@
   color: var(--action-text);
   box-shadow: var(--glow-brand);
   transform: rotate(-6deg);
-  animation: float 3.6s ease-in-out infinite;
+  animation: global(float) 3.6s ease-in-out infinite;
 }
 
 .gallery {
@@ -27,7 +27,7 @@
   border-radius: var(--radius-card);
   background: var(--surface-raised);
   box-shadow: var(--shadow-card);
-  animation: pop-in var(--duration-base) var(--ease-out);
+  animation: global(pop-in) var(--duration-base) var(--ease-out);
 }
 
 .frame {
@@ -48,7 +48,7 @@
     )
     var(--surface-sunken);
   background-size: 200% 100%;
-  animation: shimmer 1.6s linear infinite;
+  animation: global(shimmer) 1.6s linear infinite;
 }
 
 .placeholder {

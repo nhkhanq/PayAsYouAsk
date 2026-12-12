@@ -31,12 +31,12 @@
 }
 
 .blink .spark {
-  animation: twinkle 3.2s ease-in-out infinite;
+  animation: global(twinkle) 3.2s ease-in-out infinite;
 }
 
 .think .body {
   transform-origin: 30px 34px;
-  animation: float 2.4s ease-in-out infinite;
+  animation: global(float) 2.4s ease-in-out infinite;
 }
 
 .think .eyes {
@@ -44,7 +44,7 @@
 }
 
 .think .spark {
-  animation: twinkle 1.2s ease-in-out infinite;
+  animation: global(twinkle) 1.2s ease-in-out infinite;
 }
 
 @keyframes mark-blink {

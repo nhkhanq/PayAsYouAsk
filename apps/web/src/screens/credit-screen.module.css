@@ -109,7 +109,7 @@
     var(--surface-sunken) 70%
   );
   background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
+  animation: global(shimmer) 1.4s linear infinite;
   box-shadow: none;
 }
 

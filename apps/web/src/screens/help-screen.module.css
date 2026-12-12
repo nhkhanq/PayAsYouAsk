@@ -75,5 +75,5 @@
 .answer {
   padding: 0 var(--space-5) var(--space-5);
   color: var(--text-muted);
-  animation: rise-in var(--duration-base) var(--ease-out);
+  animation: global(rise-in) var(--duration-base) var(--ease-out);
 }

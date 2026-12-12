@@ -16,7 +16,7 @@
   inset: 0;
   background: var(--scrim);
   backdrop-filter: blur(6px);
-  animation: fade-in var(--duration-base) var(--ease-out);
+  animation: global(fade-in) var(--duration-base) var(--ease-out);
 }
 
 .panel {
@@ -98,7 +98,7 @@
     padding: var(--space-6);
     border-bottom: var(--border-width) solid var(--border-strong);
     border-radius: var(--radius-xl);
-    animation: pop-in var(--duration-base) var(--ease-out);
+    animation: global(pop-in) var(--duration-base) var(--ease-out);
   }
 
   .grabber {
