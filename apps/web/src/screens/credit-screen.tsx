@@ -15,6 +15,8 @@ import { configuredResellerUrl } from "#src/redeem/reseller-node.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/credit-screen.module.css";
+import { Icon } from "#src/components/icon.tsx";
+import { PageHeader } from "#src/components/page-header.tsx";
 
 export type CreditServices = {
   readonly fetchFn: FetchFn;
@@ -133,19 +135,33 @@ export function CreditScreen(): JSX.Element {
   useDocumentTitle("credit.title");
   return (
     <section className={styles.screen}>
-      <h1 className={styles.title} tabIndex={-1}>
-        {t("credit.title")}
-      </h1>
+      <PageHeader title={t("credit.title")} icon="info" />
       <HeldBy />
       <p className={styles.lead}>{t("credit.why", { brand: BRAND_NAME })}</p>
-      <p>{t("credit.noWithdraw")}</p>
-      <p>{t("credit.keyLoss")}</p>
-      <p>{t("node.credit.howTo")}</p>
-      <p>
-        <a className={styles.link} href={routeHref("wallet")}>
-          {t("credit.walletLink")}
-        </a>
-      </p>
+      <ul className={styles.facts}>
+        <li className={styles.fact}>
+          <span className={styles.factIcon} aria-hidden="true">
+            <Icon name="lock" size={18} />
+          </span>
+          <p>{t("credit.noWithdraw")}</p>
+        </li>
+        <li className={styles.fact}>
+          <span className={styles.factIcon} aria-hidden="true">
+            <Icon name="key" size={18} />
+          </span>
+          <p>{t("credit.keyLoss")}</p>
+        </li>
+        <li className={styles.fact}>
+          <span className={styles.factIcon} aria-hidden="true">
+            <Icon name="wallet" size={18} />
+          </span>
+          <p>{t("node.credit.howTo")}</p>
+        </li>
+      </ul>
+      <a className={styles.button} href={routeHref("wallet")}>
+        {t("credit.walletLink")}
+        <Icon name="arrowRight" size={18} />
+      </a>
     </section>
   );
 }

@@ -17,6 +17,7 @@ import type {
 import { getPageRedeemSetup, useRedeemSetupState } from "#src/redeem/use-redeem-setup.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/redeem-screen.module.css";
+import { PageHeader } from "#src/components/page-header.tsx";
 
 export type RedeemServices = {
   readonly setup: RedeemSetup;
@@ -147,17 +148,13 @@ export function RedeemScreen({
 
   return (
     <section className={styles.screen}>
-      <div className={styles.head}>
-        <span className={styles.art} aria-hidden="true">
-          <Icon name="ticket" size={30} />
-        </span>
-        <div>
-          <h1 className={styles.title} tabIndex={-1}>
-            {t("redeem.title")}
-          </h1>
-          <p className={styles.lead}>{t("redeem.lead")}</p>
-        </div>
-      </div>
+      <PageHeader
+        title={t("redeem.title")}
+        lead={t("redeem.lead")}
+        icon="ticket"
+        tone="spark"
+        hasBackToWallet
+      />
       {isSetupShown && <Steps state={state} />}
       <SetupResult state={state} setup={setup} />
       {isPaused && (

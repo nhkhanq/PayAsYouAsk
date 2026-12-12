@@ -9,6 +9,13 @@ const BUBBLE =
   "13.8 0 25-9.6 25-22S43.8 10 30 10Z";
 const SPARK = "M51 2c1.2 6 4 8.8 10 10-6 1.2-8.8 4-10 10-1.2-6-4-8.8-10-10 6-1.2 8.8-4 10-10Z";
 
+// A four-point glint centred on (x, y): the small flashes around the spark.
+function glint(x: number, y: number, r: number): string {
+  return `M${String(x)} ${String(y - r)}Q${String(x)} ${String(y)} ${String(x + r)} ${String(y)}Q${String(x)} ${String(y)} ${String(x)} ${String(y + r)}Q${String(x)} ${String(y)} ${String(x - r)} ${String(y)}Q${String(x)} ${String(y)} ${String(x)} ${String(y - r)}Z`;
+}
+
+const GLINTS = [glint(61, 25, 3.4), glint(41, 3, 2.6), glint(63, 3.5, 2)];
+
 export type MarkMood = "idle" | "blink" | "think";
 
 const MOOD_CLASSES: Readonly<Record<MarkMood, string | undefined>> = {
@@ -53,6 +60,9 @@ export function LogoMark({
         </g>
       </g>
       <path className={styles.spark} strokeWidth="3" strokeLinejoin="round" d={SPARK} />
+      {GLINTS.map((d) => (
+        <path key={d} className={styles.glint} d={d} />
+      ))}
     </svg>
   );
 }

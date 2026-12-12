@@ -39,6 +39,19 @@
     background var(--duration-quick) var(--ease-out);
 }
 
+.compact {
+  gap: 6px;
+  min-height: 32px;
+  max-width: 11rem;
+  padding: 0 10px;
+  border-color: var(--border);
+  font-size: var(--text-xs);
+}
+
+.compact svg {
+  flex: none;
+}
+
 .trigger:hover {
   border-color: var(--border-control);
 }

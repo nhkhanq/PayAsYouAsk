@@ -19,6 +19,8 @@ type SelectProps = {
   readonly isLabelShown?: boolean;
   readonly placement?: "up" | "down";
   readonly name?: string;
+  /** A small chip that fits a toolbar row. */
+  readonly isCompact?: boolean;
 };
 
 // A listbox of our own instead of the browser's select, keyboard first: arrows, Home, End,
@@ -126,7 +128,7 @@ export function Select(props: SelectProps): JSX.Element {
         id={buttonId}
         type="button"
         name={props.name}
-        className={styles.trigger}
+        className={classNames(styles.trigger, props.isCompact === true && styles.compact)}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-controls={listId}
@@ -137,7 +139,9 @@ export function Select(props: SelectProps): JSX.Element {
         }}
         onKeyDown={onButtonKey}
       >
-        {props.icon !== undefined && <Icon name={props.icon} size={16} />}
+        {props.icon !== undefined && (
+          <Icon name={props.icon} size={props.isCompact === true ? 14 : 16} />
+        )}
         <span className={styles.value}>{selected?.label}</span>
         <Icon name="chevron" size={16} className={styles.chevron} />
       </button>

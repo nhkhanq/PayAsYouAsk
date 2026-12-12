@@ -1,6 +1,6 @@
 import { formatCkb } from "@payasyouask/core";
-import { useEffect, useRef } from "react";
-import type { JSX, MouseEvent, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { CSSProperties, JSX, MouseEvent, ReactNode } from "react";
 import styles from "#src/components/app-shell.module.css";
 import { Icon, type IconName } from "#src/components/icon.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
@@ -22,6 +22,54 @@ const NAV: Readonly<Record<NavRouteId, { readonly key: MessageKey; readonly icon
   help: { key: "nav.help", icon: "help" },
 };
 
+// Where each screen sits, left to right, so a move between them slides the right way.
+const ROUTE_ORDER: Readonly<Record<RouteId, number>> = {
+  chat: 0,
+  images: 1,
+  wallet: 2,
+  redeem: 2.4,
+  gift: 2.5,
+  credit: 2.6,
+  help: 3,
+};
+
+// The wallet's own pages keep the wallet tab lit.
+const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
+  chat: "chat",
+  images: "images",
+  wallet: "wallet",
+  redeem: "wallet",
+  gift: "wallet",
+  credit: undefined,
+  help: "help",
+};
+
+type Direction = "none" | "forward" | "back";
+
+export function RouteView({
+  route,
+  children,
+}: {
+  readonly route: RouteId;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const [view, setView] = useState<{ readonly route: RouteId; readonly direction: Direction }>({
+    route,
+    direction: "none",
+  });
+  if (view.route !== route) {
+    setView({
+      route,
+      direction: ROUTE_ORDER[route] > ROUTE_ORDER[view.route] ? "forward" : "back",
+    });
+  }
+  return (
+    <div key={route} className={styles.view} data-direction={view.direction}>
+      {children}
+    </div>
+  );
+}
+
 // Channels are listed once the node has connected; before that the balance is not known.
 function balanceOf(status: Status): bigint | undefined {
   if (!("phase" in status) || status.phase === "starting") return undefined;
@@ -36,7 +84,9 @@ function BalancePill({ status }: { readonly status: Status }): JSX.Element | nul
   return (
     <a className={styles.balance} href={routeHref("wallet")} data-shell-balance="">
       <Icon name="wallet" size={16} />
-      <span className={styles.amount}>{formatCkb(shannons)}</span>
+      <span key={shannons.toString()} className={styles.amount}>
+        {formatCkb(shannons)}
+      </span>
       <span className={styles.balanceLabel}>{t("shell.inChannel")}</span>
     </a>
   );
@@ -51,6 +101,10 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
   const { t, locales, names } = useI18n();
   const nodeStatus = useNodeStatus();
   const mainRef = useRef<HTMLElement>(null);
+  const owner = NAV_OWNER[route];
+  const indicator: CSSProperties & { readonly "--active": string } = {
+    "--active": String(owner === undefined ? -1 : NAV_ROUTES.indexOf(owner)),
+  };
   const previousRoute = useRef(route);
 
   // Moving focus on the first render would make the skip link the second Tab stop.
@@ -81,7 +135,9 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
       <header className={styles.header}>
         <a className={styles.brand} href={routeHref("chat")}>
           <LogoMark mood="blink" />
-          <Wordmark />
+          <span className={styles.brandWord}>
+            <Wordmark />
+          </span>
         </a>
         <div className={styles.account}>
           <NodeStatus status={nodeStatus} placement="bar" />
@@ -89,11 +145,14 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
         </div>
       </header>
       <nav className={styles.nav} aria-label={t("nav.label")}>
-        <ul className={styles.navList}>
+        <ul
+          className={classNames(styles.navList, owner === undefined && styles.noIndicator)}
+          style={indicator}
+        >
           {NAV_ROUTES.map((id) => (
             <li key={id} className={styles.navItem}>
               <a
-                className={classNames(styles.navLink, id === route && styles.current)}
+                className={classNames(styles.navLink, id === owner && styles.current)}
                 href={routeHref(id)}
                 aria-current={id === route ? "page" : undefined}
               >

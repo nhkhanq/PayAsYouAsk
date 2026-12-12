@@ -77,6 +77,7 @@ import {
   type WithdrawalResult,
   type WithdrawRefusalCode,
 } from "#src/wallet/withdraw.ts";
+import { PageHeader } from "#src/components/page-header.tsx";
 
 export type WalletServices = {
   readonly runtime: Pick<NodeRuntime, "getStatus" | "subscribe" | "stop">;
@@ -307,6 +308,20 @@ function SafetyRow(props: {
   );
 }
 
+// The number large, its unit small, so a long balance still fits one line on a phone.
+function AmountParts({ text }: { readonly text: string }): JSX.Element {
+  const space = text.lastIndexOf(" ");
+  if (space < 0) return <>{text}</>;
+  return (
+    <>
+      <span key={text} className={styles.amountNumber}>
+        {text.slice(0, space)}
+      </span>{" "}
+      <span className={styles.amountUnit}>{text.slice(space + 1)}</span>
+    </>
+  );
+}
+
 export function WalletScreen({
   services = pageServices(),
 }: { readonly services?: WalletServices } = {}): JSX.Element {
@@ -343,9 +358,7 @@ export function WalletScreen({
 
   return (
     <section className={styles.screen}>
-      <h1 className={styles.title} tabIndex={-1}>
-        {t("wallet.title")}
-      </h1>
+      <PageHeader title={t("wallet.title")} />
       <div className={styles.card}>
         <LogoMark size={140} className={styles.cardMark} />
         <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
@@ -356,7 +369,7 @@ export function WalletScreen({
           </>
         ) : (
           <p className={styles.cardAmount} data-wallet-balance="">
-            {formatCkb(balance)}
+            <AmountParts text={formatCkb(balance)} />
           </p>
         )}
         {nodeId !== undefined && (

@@ -101,6 +101,28 @@
   background: repeating-linear-gradient(115deg, hsl(0 0% 100% / 0.07) 0 2px, transparent 2px 14px);
 }
 
+/* A light that passes over the card now and then, like foil. */
+.card::before {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  z-index: -1;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, hsl(0 0% 100% / 0.38), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+  animation: sweep 1.6s var(--ease-out) 0.35s 1 both;
+}
+
+.card {
+  animation: pop-in 520ms var(--ease-spring) both;
+}
+
+.card:hover::before {
+  animation: sweep 1.2s var(--ease-out) 1 both;
+}
+
 .cardMark {
   position: absolute;
   top: -26px;
@@ -125,7 +147,7 @@
 }
 
 .cardAmount {
-  font-size: clamp(var(--text-4xl), 11vw, var(--text-5xl));
+  font-size: clamp(32px, 10.5vw, var(--text-5xl));
   font-weight: var(--weight-display);
   line-height: var(--leading-tight);
   letter-spacing: -0.04em;
@@ -144,12 +166,27 @@
   opacity: 0.85;
 }
 
+.amountNumber {
+  display: inline-block;
+  animation: tick 620ms var(--ease-spring);
+}
+
+.amountUnit {
+  font-size: 0.42em;
+  letter-spacing: 0;
+  opacity: 0.8;
+}
+
 .cardId {
+  align-self: flex-start;
   margin-top: auto;
-  padding-top: var(--space-4);
-  font-family: var(--font-mono);
+  padding: 4px 10px;
+  border-radius: var(--radius-round);
+  background: hsl(0 0% 100% / 0.28);
   font-size: var(--text-xs);
-  opacity: 0.7;
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 /* Quick actions. */
@@ -194,6 +231,43 @@
 .action:hover .actionIcon {
   border-color: var(--focus-ring);
   transform: translateY(-3px) rotate(-4deg);
+}
+
+.action:active .actionIcon {
+  transform: scale(0.92);
+}
+
+.actions > li,
+.rows > li {
+  animation: stagger-in 480ms var(--ease-out) both;
+}
+
+.actions > li:nth-child(1) {
+  animation-delay: 120ms;
+}
+
+.actions > li:nth-child(2) {
+  animation-delay: 170ms;
+}
+
+.actions > li:nth-child(3) {
+  animation-delay: 220ms;
+}
+
+.actions > li:nth-child(4) {
+  animation-delay: 270ms;
+}
+
+.rows > li:nth-child(1) {
+  animation-delay: 300ms;
+}
+
+.rows > li:nth-child(2) {
+  animation-delay: 350ms;
+}
+
+.rows > li:nth-child(3) {
+  animation-delay: 400ms;
 }
 
 /* Keep it safe. */
@@ -376,11 +450,12 @@
 .promptLink {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   width: 100%;
-  padding: var(--space-3) var(--space-4);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid transparent;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   background: var(--state-unknown-bg);
   color: var(--state-unknown);
   font-size: var(--text-sm);
@@ -395,4 +470,19 @@
 
 .promptLink svg {
   flex: none;
+}
+
+.promptText {
+  flex: 1;
+  min-width: 0;
+  line-height: var(--leading-snug);
+}
+
+.promptGo {
+  transform: rotate(-90deg);
+  transition: transform var(--duration-base) var(--ease-spring);
+}
+
+.promptLink:hover .promptGo {
+  transform: rotate(-90deg) translateY(3px);
 }

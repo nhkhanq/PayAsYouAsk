@@ -26,12 +26,35 @@
   transform-origin: center;
 }
 
+.glint {
+  fill: var(--mark-spark);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 .blink .eyes {
   animation: mark-blink 4.6s ease-in-out infinite;
 }
 
 .blink .spark {
-  animation: twinkle 3.2s ease-in-out infinite;
+  animation: spark-shine 3.6s ease-in-out infinite;
+}
+
+.blink .glint {
+  animation: glint 3.6s ease-out infinite;
+}
+
+.blink .glint:nth-of-type(2) {
+  animation-delay: 0.12s;
+}
+
+.blink .glint:nth-of-type(3) {
+  animation-delay: 0.3s;
+}
+
+.blink .glint:nth-of-type(4) {
+  animation-delay: 0.45s;
 }
 
 .think .body {
@@ -44,7 +67,19 @@
 }
 
 .think .spark {
-  animation: twinkle 1.2s ease-in-out infinite;
+  animation: spark-shine 1.4s ease-in-out infinite;
+}
+
+.think .glint {
+  animation: glint 1.4s ease-out infinite;
+}
+
+.think .glint:nth-of-type(3) {
+  animation-delay: 0.2s;
+}
+
+.think .glint:nth-of-type(4) {
+  animation-delay: 0.35s;
 }
 
 @keyframes mark-blink {

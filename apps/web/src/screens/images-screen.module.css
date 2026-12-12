@@ -9,7 +9,20 @@
   color: var(--action-text);
   box-shadow: var(--glow-brand);
   transform: rotate(-6deg);
-  animation: float 3.6s ease-in-out infinite;
+}
+
+span.heroArt {
+  animation:
+    stagger-in 560ms var(--ease-out) both,
+    float 3.6s ease-in-out 600ms infinite;
+}
+
+@media (max-height: 820px) and (max-width: 40em) {
+  .heroArt {
+    width: 60px;
+    height: 60px;
+    border-radius: 20px;
+  }
 }
 
 .gallery {

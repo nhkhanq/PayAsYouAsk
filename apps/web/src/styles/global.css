@@ -6,10 +6,14 @@
 
 html {
   scrollbar-gutter: stable;
+  /* Anything wider than the screen would widen the phone's layout viewport and push the fixed
+     navigation off its edge. */
+  overflow-x: clip;
 }
 
 body {
   margin: 0;
+  overflow-x: clip;
   min-height: 100dvh;
   background: var(--surface);
   color: var(--text);
@@ -160,6 +164,108 @@ button:disabled {
   50% {
     transform: scale(0.72) rotate(20deg);
     opacity: 0.75;
+  }
+}
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+    filter: blur(4px);
+  }
+}
+
+@keyframes screen-in-forward {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+    filter: blur(3px);
+  }
+}
+
+@keyframes screen-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+    filter: blur(3px);
+  }
+}
+
+@keyframes nav-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: translateY(-3px) scale(1.22) rotate(-6deg);
+  }
+  100% {
+    transform: translateY(-1px) scale(1.08);
+  }
+}
+
+@keyframes tick {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.08);
+    filter: brightness(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes glint {
+  0%,
+  55%,
+  100% {
+    opacity: 0;
+    transform: scale(0.2) rotate(0deg);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1) rotate(45deg);
+  }
+  82% {
+    opacity: 0;
+    transform: scale(0.3) rotate(90deg);
+  }
+}
+
+@keyframes spark-shine {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  12% {
+    transform: scale(1.28) rotate(18deg);
+    filter: drop-shadow(0 0 4px hsl(80 95% 60% / 0.95));
+  }
+  24% {
+    transform: scale(0.9) rotate(-6deg);
+    filter: drop-shadow(0 0 2px hsl(80 95% 60% / 0.6));
+  }
+  36% {
+    transform: scale(1) rotate(0deg);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  to {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
   }
 }
 

@@ -1,9 +1,8 @@
 .screen {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   flex-direction: column;
-  gap: var(--space-5);
-  min-height: calc(100dvh - 210px);
+  gap: var(--space-4);
 }
 
 .srTitle {
@@ -17,9 +16,24 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  padding: var(--space-6) 0;
+  padding: var(--space-5) 0;
   text-align: center;
-  animation: rise-in var(--duration-reveal) var(--ease-out);
+}
+
+.hero > * {
+  animation: stagger-in 560ms var(--ease-out) both;
+}
+
+.hero > :nth-child(2) {
+  animation-delay: 70ms;
+}
+
+.hero > :nth-child(3) {
+  animation-delay: 140ms;
+}
+
+.hero > :nth-child(4) {
+  animation-delay: 210ms;
 }
 
 .heroMark {
@@ -27,6 +41,12 @@
   height: 72px;
   margin-bottom: var(--space-2);
   filter: drop-shadow(0 12px 28px hsl(190 95% 50% / 0.35));
+}
+
+.hero > .heroMark {
+  animation:
+    stagger-in 560ms var(--ease-out) both,
+    float 4.8s ease-in-out 600ms infinite;
 }
 
 .heroTitle {
@@ -44,6 +64,32 @@
   max-width: 26em;
   color: var(--text-muted);
   font-size: var(--text-lg);
+}
+
+/* A short phone keeps the welcome, the ideas and the composer on one screen. */
+@media (max-height: 820px) and (max-width: 40em) {
+  .hero {
+    gap: var(--space-2);
+    padding: var(--space-3) 0 0;
+  }
+
+  .heroMark {
+    width: 56px;
+    height: 56px;
+    margin-bottom: 0;
+  }
+
+  .heroTitle {
+    font-size: var(--text-4xl);
+  }
+
+  .heroLead {
+    font-size: var(--text-base);
+  }
+
+  .suggestions {
+    margin-top: var(--space-2);
+  }
 }
 
 .suggestions {
@@ -103,6 +149,10 @@
   transform: translateY(-2px);
 }
 
+.suggestion:active {
+  transform: scale(0.96);
+}
+
 .thread {
   display: flex;
   flex: 1;
@@ -121,6 +171,8 @@
 
 .mine {
   align-self: flex-end;
+  transform-origin: bottom right;
+  animation: pop-in 320ms var(--ease-spring);
   max-width: min(85%, 36rem);
   padding: var(--space-3) var(--space-4);
   border-radius: 22px 22px 6px 22px;
@@ -184,6 +236,7 @@
 .paid {
   background: var(--state-paid-bg);
   color: var(--state-paid);
+  animation: pop-in 360ms var(--ease-spring);
 }
 
 .paid::before {
@@ -259,9 +312,9 @@
 .price {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 4px 0 var(--space-3);
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 2px 0 var(--space-3);
   border-radius: var(--radius-round);
   background: var(--brand-tint);
   color: var(--brand-tint-text);
@@ -286,6 +339,27 @@
   white-space: nowrap;
 }
 
+.priceCompact {
+  display: none;
+  white-space: nowrap;
+}
+
+/* On a phone the model, the price and the tools share one row. */
+@media (max-width: 26em) {
+  .price:has(.priceCompact) .priceValue {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .priceCompact {
+    display: inline;
+  }
+}
+
 .price button {
   border-color: transparent;
   color: inherit;
@@ -293,9 +367,10 @@
 
 .tool {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border: var(--border-width) solid var(--border);
   border-radius: 50%;
   background: transparent;
@@ -303,6 +378,10 @@
   transition:
     color var(--duration-quick) var(--ease-out),
     border-color var(--duration-quick) var(--ease-out);
+}
+
+.tool:active {
+  transform: scale(0.92);
 }
 
 .tool:hover {
