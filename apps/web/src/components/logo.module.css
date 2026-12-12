@@ -38,11 +38,11 @@
 }
 
 .blink .spark {
-  animation: spark-shine 3.6s ease-in-out infinite;
+  animation: global(spark-shine) 3.6s ease-in-out infinite;
 }
 
 .blink .glint {
-  animation: glint 3.6s ease-out infinite;
+  animation: global(glint) 3.6s ease-out infinite;
 }
 
 .blink .glint:nth-of-type(2) {
@@ -59,7 +59,7 @@
 
 .think .body {
   transform-origin: 30px 34px;
-  animation: float 2.4s ease-in-out infinite;
+  animation: global(float) 2.4s ease-in-out infinite;
 }
 
 .think .eyes {
@@ -67,11 +67,11 @@
 }
 
 .think .spark {
-  animation: spark-shine 1.4s ease-in-out infinite;
+  animation: global(spark-shine) 1.4s ease-in-out infinite;
 }
 
 .think .glint {
-  animation: glint 1.4s ease-out infinite;
+  animation: global(glint) 1.4s ease-out infinite;
 }
 
 .think .glint:nth-of-type(3) {

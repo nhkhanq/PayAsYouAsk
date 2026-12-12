@@ -80,7 +80,7 @@
 }
 
 .send:not(:disabled) svg {
-  animation: pop-in var(--duration-base) var(--ease-spring);
+  animation: global(pop-in) var(--duration-base) var(--ease-spring);
 }
 
 .send:disabled {

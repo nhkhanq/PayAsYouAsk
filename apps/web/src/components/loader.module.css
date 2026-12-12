@@ -10,7 +10,7 @@
   height: 7px;
   border-radius: 50%;
   background: var(--gradient-brand);
-  animation: bounce-dot 1.1s ease-in-out infinite;
+  animation: global(bounce-dot) 1.1s ease-in-out infinite;
 }
 
 .dots > span:nth-child(2) {
@@ -27,5 +27,5 @@
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  animation: spin 700ms linear infinite;
+  animation: global(spin) 700ms linear infinite;
 }

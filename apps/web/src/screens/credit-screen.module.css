@@ -110,7 +110,7 @@
     var(--surface-sunken) 70%
   );
   background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
+  animation: global(shimmer) 1.4s linear infinite;
   box-shadow: none;
 }
 
@@ -175,7 +175,7 @@
   background: var(--surface-raised);
   color: var(--text-muted);
   font-size: var(--text-sm);
-  animation: stagger-in 460ms var(--ease-out) both;
+  animation: global(stagger-in) 460ms var(--ease-out) both;
 }
 
 .fact:nth-child(2) {

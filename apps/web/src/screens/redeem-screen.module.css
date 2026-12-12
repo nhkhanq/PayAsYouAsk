@@ -152,7 +152,7 @@
 
 .stepCurrent .marker {
   border-color: var(--action);
-  animation: pulse-ring 1.6s ease-out infinite;
+  animation: global(pulse-ring) 1.6s ease-out infinite;
 }
 
 .stepCurrent .marker::after {

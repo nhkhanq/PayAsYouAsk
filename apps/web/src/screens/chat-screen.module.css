@@ -21,7 +21,7 @@
 }
 
 .hero > * {
-  animation: stagger-in 560ms var(--ease-out) both;
+  animation: global(stagger-in) 560ms var(--ease-out) both;
 }
 
 .hero > :nth-child(2) {
@@ -45,8 +45,8 @@
 
 .hero > .heroMark {
   animation:
-    stagger-in 560ms var(--ease-out) both,
-    float 4.8s ease-in-out 600ms infinite;
+    global(stagger-in) 560ms var(--ease-out) both,
+    global(float) 4.8s ease-in-out 600ms infinite;
 }
 
 .heroTitle {
@@ -166,13 +166,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  animation: rise-in var(--duration-base) var(--ease-out);
+  animation: global(rise-in) var(--duration-base) var(--ease-out);
 }
 
 .mine {
   align-self: flex-end;
   transform-origin: bottom right;
-  animation: pop-in 320ms var(--ease-spring);
+  animation: global(pop-in) 320ms var(--ease-spring);
   max-width: min(85%, 36rem);
   padding: var(--space-3) var(--space-4);
   border-radius: 22px 22px 6px 22px;
@@ -236,7 +236,7 @@
 .paid {
   background: var(--state-paid-bg);
   color: var(--state-paid);
-  animation: pop-in 360ms var(--ease-spring);
+  animation: global(pop-in) 360ms var(--ease-spring);
 }
 
 .paid::before {

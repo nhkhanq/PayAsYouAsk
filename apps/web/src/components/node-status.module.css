@@ -27,15 +27,15 @@
   padding: 2px;
   border-radius: 50%;
   background: var(--state-paid-bg);
-  animation: pulse-ring 2.4s ease-out infinite;
+  animation: global(pulse-ring) 2.4s ease-out infinite;
 }
 
 .pill[data-node-state="starting"] .icon {
-  animation: spin 900ms linear infinite;
+  animation: global(spin) 900ms linear infinite;
 }
 
 .pill[data-node-state="connecting"] .icon {
-  animation: bounce-dot 1.4s ease-in-out infinite;
+  animation: global(bounce-dot) 1.4s ease-in-out infinite;
 }
 
 .pill[data-node-state="paused"] {
@@ -53,7 +53,7 @@
   box-shadow: var(--shadow-card);
   color: var(--text);
   font-size: var(--text-sm);
-  animation: pop-in var(--duration-base) var(--ease-out);
+  animation: global(pop-in) var(--duration-base) var(--ease-out);
 }
 
 .card .icon {
