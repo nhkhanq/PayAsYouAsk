@@ -10,6 +10,16 @@ export type CkbConfig = {
   readonly isRateSimulated: true;
 };
 
+export type RecycleConfig = {
+  readonly intervalMs: number;
+  readonly closeWaitMs: number;
+  readonly dustBelowShannons: bigint;
+  readonly idleAfterMs: number;
+  readonly minOutboundShannons: bigint;
+  /** Without it, the kit never opens a channel to the service. */
+  readonly refillFundingShannons?: bigint;
+};
+
 export type ResellerConfig = CkbConfig & {
   readonly host: string;
   readonly port: number;
@@ -23,6 +33,7 @@ export type ResellerConfig = CkbConfig & {
   readonly lowFloatThresholdShannons: bigint;
   readonly channelPollIntervalMs: number;
   readonly feeLedgerFile: string;
+  readonly recycle: RecycleConfig;
   /** Without it, vouchers cannot be redeemed to credit. */
   readonly serviceUrl?: string;
   readonly secretValues: readonly string[];
@@ -57,6 +68,13 @@ const DEFAULT_LOW_FLOAT_THRESHOLD_CKB = 1000n;
 const LOW_FLOAT_THRESHOLD_CKB_MAX = 10_000_000n;
 const DEFAULT_CHANNEL_POLL_INTERVAL_SEC = 60;
 const CHANNEL_POLL_INTERVAL_SEC_RANGE = { min: 5, max: 3600 };
+const DAY_MS = 86_400_000;
+const DEFAULT_RECYCLE_INTERVAL_SEC = 3600n;
+const DEFAULT_RECYCLE_CLOSE_WAIT_SEC = 120n;
+// 1 CKB buys no use at any price the service charges today; see the README.
+const DEFAULT_RECYCLE_DUST_BELOW_SHANNONS = 100_000_000n;
+const DEFAULT_RECYCLE_IDLE_DAYS = 30n;
+const REFILL_FUNDING_CKB_RANGE = { min: 200n, max: 10_000_000n };
 const PUBKEY_PATTERN = /^(?:0x)?0[23][0-9a-f]{64}$/i;
 
 function optional(env: Env, variable: string): string | undefined {
@@ -230,6 +248,49 @@ function readFeeLedgerFile(env: Env, ckb: CkbConfig): string {
   return value;
 }
 
+function readWhole(
+  env: Env,
+  variable: string,
+  range: { readonly min: bigint; readonly max: bigint },
+): bigint | undefined {
+  const value = optional(env, variable);
+  if (value === undefined) return undefined;
+  const parsed = /^\d{1,15}$/.test(value) ? BigInt(value) : -1n;
+  if (parsed < range.min || parsed > range.max) {
+    throw invalid(variable, `a whole number from ${String(range.min)} to ${String(range.max)}`);
+  }
+  return parsed;
+}
+
+function readRecycleConfig(env: Env, lowFloatThresholdShannons: bigint): RecycleConfig {
+  const intervalSec =
+    readWhole(env, "RECYCLE_INTERVAL_SEC", { min: 60n, max: 86_400n }) ??
+    DEFAULT_RECYCLE_INTERVAL_SEC;
+  const closeWaitSec =
+    readWhole(env, "RECYCLE_CLOSE_WAIT_SEC", { min: 10n, max: 3600n }) ??
+    DEFAULT_RECYCLE_CLOSE_WAIT_SEC;
+  const idleDays =
+    readWhole(env, "RECYCLE_IDLE_DAYS", { min: 1n, max: 365n }) ?? DEFAULT_RECYCLE_IDLE_DAYS;
+  const minOutboundCkb = readWhole(env, "REFILL_MIN_OUTBOUND_CKB", {
+    min: 0n,
+    max: LOW_FLOAT_THRESHOLD_CKB_MAX,
+  });
+  const refillFundingCkb = readWhole(env, "REFILL_FUNDING_CKB", REFILL_FUNDING_CKB_RANGE);
+  return {
+    intervalMs: Number(intervalSec) * 1000,
+    closeWaitMs: Number(closeWaitSec) * 1000,
+    dustBelowShannons:
+      readWhole(env, "RECYCLE_DUST_BELOW_SHANNONS", { min: 0n, max: SHANNONS_PER_CKB * 1000n }) ??
+      DEFAULT_RECYCLE_DUST_BELOW_SHANNONS,
+    idleAfterMs: Number(idleDays) * DAY_MS,
+    minOutboundShannons:
+      minOutboundCkb === undefined ? lowFloatThresholdShannons : minOutboundCkb * SHANNONS_PER_CKB,
+    ...(refillFundingCkb === undefined
+      ? {}
+      : { refillFundingShannons: refillFundingCkb * SHANNONS_PER_CKB }),
+  };
+}
+
 export function loadCkbConfig(env: Env): CkbConfig {
   readNetwork(env);
   const ckbRpcUrl = readRpcUrl(env);
@@ -249,6 +310,7 @@ export function loadResellerConfig(env: Env): ResellerConfig {
   const fiberRpcToken = optional(env, "FIBER_RPC_TOKEN");
   const fiberRpcUrl = readFiberRpcUrl(env, fiberRpcToken !== undefined);
   const serviceUrl = readServiceUrl(env);
+  const lowFloatThresholdShannons = readLowFloatThresholdShannons(env);
   // An RPC URL may carry an API key, so it is redacted like a secret.
   const secretValues = [
     operatorToken,
@@ -266,9 +328,10 @@ export function loadResellerConfig(env: Env): ResellerConfig {
     fiberRpcUrl,
     ...(fiberRpcToken === undefined ? {} : { fiberRpcToken }),
     serviceNodePubkey: readServicePubkey(env),
-    lowFloatThresholdShannons: readLowFloatThresholdShannons(env),
+    lowFloatThresholdShannons,
     channelPollIntervalMs: readChannelPollIntervalMs(env),
     feeLedgerFile: readFeeLedgerFile(env, ckb),
+    recycle: readRecycleConfig(env, lowFloatThresholdShannons),
     ...(serviceUrl === undefined ? {} : { serviceUrl }),
     secretValues,
   };

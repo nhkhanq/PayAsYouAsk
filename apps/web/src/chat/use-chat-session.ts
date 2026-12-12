@@ -95,7 +95,7 @@ function createPagePorts(): ChatSessionPorts {
 }
 
 // Started once the node is ready: the balance and a saved payment are read from the node.
-function startWhenNodeReady(session: ChatSession): void {
+export function startWhenNodeReady(session: { readonly start: () => Promise<void> }): void {
   const runtime = getNodeRuntime();
   const tryStart = (): boolean => {
     const status = runtime.getStatus();

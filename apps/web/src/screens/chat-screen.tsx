@@ -10,6 +10,7 @@ import type {
   SpendingRefusal,
 } from "#src/chat/chat-session.ts";
 import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
+import type { ContentCategory } from "#src/chat/service-client.ts";
 import { getPageChatSession, useChatSessionState } from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -32,6 +33,7 @@ const STATUS_VIEW: Readonly<Record<MessageStatus, { key: MessageKey; tone: Tone 
   "not-yet": { key: "chat.state.notYet", tone: "unknown" },
   "not-paid": { key: "chat.state.notPaid", tone: "refused" },
   refused: { key: "chat.state.refused", tone: "refused" },
+  "content-refused": { key: "chat.state.contentRefused", tone: "refused" },
   "price-changed": { key: "chat.state.priceChanged", tone: "refused" },
   "limit-reached": { key: "chat.limit.DAILY_LIMIT_REACHED", tone: "refused" },
   answering: { key: "chat.state.answering", tone: "paid" },
@@ -45,6 +47,16 @@ const LIMIT_KEYS: Readonly<Record<SpendingRefusal, MessageKey>> = {
   DAILY_LIMIT_REACHED: "chat.limit.DAILY_LIMIT_REACHED",
   MODEL_LIMIT_REACHED: "chat.limit.MODEL_LIMIT_REACHED",
   SPENDING_UNREADABLE: "chat.limit.SPENDING_UNREADABLE",
+};
+
+const CATEGORY_KEYS: Readonly<Record<ContentCategory, MessageKey>> = {
+  sexual: "chat.category.sexual",
+  hate: "chat.category.hate",
+  harassment: "chat.category.harassment",
+  "self-harm": "chat.category.self-harm",
+  violence: "chat.category.violence",
+  illicit: "chat.category.illicit",
+  other: "chat.category.other",
 };
 
 const CAN_CHECK_AGAIN: ReadonlySet<MessageStatus> = new Set<MessageStatus>([
@@ -133,7 +145,11 @@ function MessageItem(props: {
         role={isAlert ? "alert" : "status"}
       >
         <p data-code={message.limit}>
-          {t(key, { code: message.refusal ?? "", model: message.model })}
+          {t(key, {
+            code: message.refusal ?? "",
+            model: message.model,
+            category: t(CATEGORY_KEYS[message.contentCategory ?? "other"]),
+          })}
         </p>
         {CAN_CHECK_AGAIN.has(message.status) ? (
           <button type="button" className={styles.secondary} onClick={props.onCheckAgain}>

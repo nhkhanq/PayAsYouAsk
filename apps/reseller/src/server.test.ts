@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatVoucherCode, VOUCHER_BYTES } from "@payasyouask/core";
 import { afterEach, describe, expect, it } from "vitest";
+import type { RecycleReport, RecyclerState } from "#src/channel-recycler.ts";
 import { buildDashboard } from "#src/dashboard.ts";
 import { EMPTY_FEE_LEDGER, feeTotals } from "#src/fee-ledger.ts";
 import {
@@ -61,6 +62,18 @@ const NODE_CHANNELS = [
   RECORDED_ACCEPTOR_CHANNEL.channel,
   TWO_WAY_USER_CHANNEL.channel,
 ];
+
+const RECYCLE_REPORT: RecycleReport = {
+  node: "fresh",
+  closes: { closed: 1, closing: 0, closedNotCooperative: 0, refusedByNode: 0 },
+  refill: "notNeeded",
+};
+const RECYCLER_STATE: RecyclerState = {
+  isRunning: false,
+  lastReport: RECYCLE_REPORT,
+  lastRunAtMs: 1_000,
+};
+const recycleRuns = { count: 0 };
 
 async function startKit(
   write?: VoucherFileWriter,
@@ -123,6 +136,13 @@ async function startKit(
         isRateSimulated: true,
         nowMs: Date.now(),
       }),
+    recycler: {
+      run: () => {
+        recycleRuns.count += 1;
+        return Promise.resolve(RECYCLE_REPORT);
+      },
+      state: () => RECYCLER_STATE,
+    },
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -271,6 +291,23 @@ describe("POST /v1/redeem", () => {
 
 const basic = (password: string) =>
   `Basic ${Buffer.from(`reseller:${password}`).toString("base64")}`;
+
+describe("/v1/recycle", () => {
+  it("starts a pass on POST and shows the last report on GET, for the operator only", async () => {
+    const { url } = await startKit();
+    const auth = { authorization: `Bearer ${OPERATOR_TOKEN}` };
+    expect((await post(`${url}/v1/recycle`, {})).status).toBe(401);
+    expect((await fetch(`${url}/v1/recycle`)).status).toBe(401);
+    expect((await fetch(`${url}/v1/recycle`, { method: "PUT", headers: auth })).status).toBe(405);
+    const before = recycleRuns.count;
+    const started = await post(`${url}/v1/recycle`, {}, auth);
+    expect(started.status).toBe(202);
+    expect(recycleRuns.count).toBe(before + 1);
+    const shown = await fetch(`${url}/v1/recycle`, { headers: auth });
+    expect(shown.status).toBe(200);
+    expect(await shown.json()).toEqual(RECYCLER_STATE);
+  });
+});
 
 describe("GET /dashboard and /v1/dashboard", () => {
   it("asks for Basic credentials on the page and refuses a wrong password", async () => {

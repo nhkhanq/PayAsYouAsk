@@ -1,0 +1,108 @@
+// One image session per page, kept outside React so leaving the screen never stops a payment.
+import { useSyncExternalStore } from "react";
+import { fetchQuotes } from "#src/chat/service-client.ts";
+import {
+  configuredServicePubkey,
+  IMAGE_MODEL,
+  SERVICE_PROXY_PATH,
+} from "#src/chat/service-config.ts";
+import { startWhenNodeReady } from "#src/chat/use-chat-session.ts";
+import {
+  fetchHoldChannel,
+  fetchImageContent,
+  fetchImageStatus,
+  requestImage,
+} from "#src/images/image-client.ts";
+import {
+  channelFunds,
+  createImageSession,
+  type ImageIntervals,
+  type ImageSession,
+  type ImageSessionPorts,
+  type ImageState,
+} from "#src/images/image-session.ts";
+import { getNodeRuntime } from "#src/node/node-runtime.ts";
+import { configuredResellerNode } from "#src/redeem/reseller-node.ts";
+import type { FetchFn } from "#src/reseller-client.ts";
+
+const PAGE_INTERVALS: ImageIntervals = {
+  statusPollMs: 2000,
+  // Past the service's longest hold (3600 s): by then it has delivered or released the image.
+  statusTimeoutMs: 3_660_000,
+  quoteRefreshMinMs: 5000,
+};
+
+// A hold routed through a reseller needs a final expiry of at least the reseller's
+// tlc_expiry_delta, 240 minutes by default (measured on fnn 0.10.1).
+const HOLD_FINAL_TLC_EXPIRY_DELTA_MS = 14_400_000n;
+
+const browserFetch: FetchFn = (input, init) => fetch(input, init);
+
+let pageSession: ImageSession | undefined;
+
+function createPagePorts(): ImageSessionPorts {
+  const runtime = getNodeRuntime();
+  const reseller = configuredResellerNode();
+  const servicePubkey = configuredServicePubkey();
+  return {
+    servicePubkey,
+    model: IMAGE_MODEL,
+    fetchQuote: () => fetchQuotes(browserFetch, SERVICE_PROXY_PATH, IMAGE_MODEL),
+    requestImage: (request) => requestImage(browserFetch, SERVICE_PROXY_PATH, request),
+    readStatus: (hash) => fetchImageStatus(browserFetch, SERVICE_PROXY_PATH, hash),
+    fetchImage: (hash, authorization) =>
+      fetchImageContent(browserFetch, SERVICE_PROXY_PATH, hash, authorization),
+    showImage: (image) => URL.createObjectURL(image),
+    holdRoute: async () => {
+      if ("refuse" in reseller || servicePubkey === undefined) return undefined;
+      const resellerPubkey = reseller.ok.pubkey;
+      const outpoint = await fetchHoldChannel(browserFetch, SERVICE_PROXY_PATH, resellerPubkey);
+      if (outpoint === undefined) return undefined;
+      return {
+        hops: [{ pubkey: resellerPubkey }, { pubkey: servicePubkey, channel_outpoint: outpoint }],
+        finalTlcExpiryDeltaMs: HOLD_FINAL_TLC_EXPIRY_DELTA_MS,
+      };
+    },
+    pay: (input) => {
+      const lifecycle = runtime.lifecycle();
+      return lifecycle === undefined
+        ? Promise.resolve({ wait: "NODE_NOT_READY" })
+        : lifecycle.pay(input);
+    },
+    waitForPayment: (paymentHash) => {
+      const ops = runtime.lifecycle()?.channelOps();
+      if (ops === undefined) return Promise.resolve({ wait: "NODE_NOT_READY" });
+      return ops.waitForPayment(paymentHash);
+    },
+    readFunds: async () => {
+      const ops = runtime.lifecycle()?.channelOps();
+      if (ops === undefined || "refuse" in reseller) return undefined;
+      return channelFunds(await ops.listChannels({ pubkey: reseller.ok.pubkey }));
+    },
+    nowMs: Date.now,
+    newImageId: () => crypto.randomUUID(),
+    sleep: (ms) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      }),
+    scheduleQuoteRefresh: (run, delayMs) => {
+      const timer = setTimeout(run, delayMs);
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+    intervals: PAGE_INTERVALS,
+  };
+}
+
+export function getPageImageSession(): ImageSession {
+  if (pageSession === undefined) {
+    pageSession = createImageSession(createPagePorts());
+    startWhenNodeReady(pageSession);
+  }
+  return pageSession;
+}
+
+export function useImageSessionState(session: ImageSession): ImageState {
+  return useSyncExternalStore(session.subscribe, session.getState, session.getState);
+}

@@ -1,0 +1,14 @@
+.picture {
+  display: block;
+  width: 100%;
+  max-width: 32rem;
+  height: auto;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken, var(--surface-raised));
+  image-rendering: auto;
+}
+
+.held {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}

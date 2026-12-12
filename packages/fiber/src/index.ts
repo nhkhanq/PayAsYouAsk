@@ -86,6 +86,7 @@ export {
   type PayQuote,
   type PayRefusalCode,
   type PayResult,
+  type PinnedRoute,
   type UserChannelIntervals,
   type UserChannelLogger,
   type UserChannelOps,
