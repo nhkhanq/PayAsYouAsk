@@ -123,6 +123,29 @@ describe("createOpenAiCompatibleChatProvider", () => {
     });
   });
 
+  it("reports the billed cost from the closing usage chunk", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      sse([
+        finishEvent("stop"),
+        'data: {"choices":[],"usage":{"cost":0.0012}}\n\n',
+        "data: [DONE]\n\n",
+      ]),
+    );
+    const costs: number[] = [];
+    const answer = createOpenAiCompatibleChatProvider({
+      baseUrl: "https://provider.example/api/v1",
+      providerApiKey: PROVIDER_API_KEY,
+      fetch: fetchFn,
+      maxTokensField: "max_tokens",
+      timeouts: TIMEOUTS,
+      onCost: (costUsd) => costs.push(costUsd),
+    });
+    expect(await collect(answer(REQUEST, new AbortController().signal))).toEqual([
+      { finishReason: "stop" },
+    ]);
+    expect(costs).toEqual([0.0012]);
+  });
+
   it("yields each delta, then the finish reason stop", async () => {
     const { fetchFn } = fakeFetch(() =>
       sse([

@@ -24,6 +24,7 @@ const DONE_PAYLOAD = "[DONE]";
 type StreamEvent =
   | { readonly delta: string }
   | { readonly finishReason: ChatFinishReason }
+  | { readonly costUsd: number }
   | { readonly done: true };
 
 const invalid = (cause?: unknown): ChatProviderError =>
@@ -47,11 +48,18 @@ function readEvents(payload: string): readonly StreamEvent[] {
     throw invalid(error);
   }
   if (typeof parsed !== "object" || parsed === null) throw invalid();
-  const { error, choices } = parsed as Record<string, unknown>;
+  const { error, choices, usage } = parsed as Record<string, unknown>;
   if (error !== undefined && error !== null) throw new ChatProviderError("PROVIDER_UNAVAILABLE");
   if (!Array.isArray(choices)) throw invalid();
+  // OpenRouter ends the stream with the use's billed cost in `usage.cost`, in US dollars.
+  const cost =
+    typeof usage === "object" && usage !== null
+      ? (usage as Record<string, unknown>).cost
+      : undefined;
+  const costEvents: StreamEvent[] =
+    typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? [{ costUsd: cost }] : [];
   const choice: unknown = (choices as unknown[])[0];
-  if (choice === undefined) return [];
+  if (choice === undefined) return costEvents;
   if (typeof choice !== "object" || choice === null) throw invalid();
   const { delta, finish_reason: finishReason } = choice as Record<string, unknown>;
   if (finishReason === "error") throw new ChatProviderError("PROVIDER_UNAVAILABLE");
@@ -65,6 +73,7 @@ function readEvents(payload: string): readonly StreamEvent[] {
   if (content !== undefined && content !== null && typeof content !== "string") throw invalid();
   // One chunk may carry the last text and the finish reason together: the text comes first.
   return [
+    ...costEvents,
     ...(typeof content === "string" && content !== "" ? [{ delta: content }] : []),
     ...(typeof finishReason === "string"
       ? [{ finishReason: finishReason === "length" ? ("length" as const) : ("stop" as const) }]
@@ -106,6 +115,7 @@ async function* readLines(
 async function* readChunks(
   body: ReadableStream<Uint8Array>,
   onRead: () => void,
+  onCost: ((costUsd: number) => void) | undefined,
 ): AsyncGenerator<ChatChunk> {
   let finishReason: ChatFinishReason | undefined;
   for await (const line of readLines(body, onRead)) {
@@ -114,6 +124,7 @@ async function* readChunks(
     if (events.some((streamEvent) => "done" in streamEvent)) break;
     for (const streamEvent of events) {
       if ("finishReason" in streamEvent) finishReason = streamEvent.finishReason;
+      else if ("costUsd" in streamEvent) onCost?.(streamEvent.costUsd);
       else if ("delta" in streamEvent) yield streamEvent;
     }
   }
@@ -128,6 +139,8 @@ export function createOpenAiCompatibleChatProvider(options: {
   readonly maxTokensField: MaxTokensField;
   readonly extraBody?: Readonly<Record<string, unknown>> | undefined;
   readonly timeouts: ChatProviderTimeouts;
+  /** The billed cost of a use, when the provider reports one. */
+  readonly onCost?: ((costUsd: number) => void) | undefined;
 }): ChatProvider {
   const { baseUrl, providerApiKey, maxTokensField, timeouts } = options;
   return async function* answer(request, signal) {
@@ -169,7 +182,7 @@ export function createOpenAiCompatibleChatProvider(options: {
       // The error body is never read: it may echo the prompt or the key.
       if (!response.ok) throw statusError(response.status);
       if (response.body === null) throw invalid();
-      yield* readChunks(response.body, restartTimer);
+      yield* readChunks(response.body, restartTimer, options.onCost);
     } catch (error) {
       // A network error, a timeout or an abort: nothing more can be read from this attempt.
       throw error instanceof ChatProviderError

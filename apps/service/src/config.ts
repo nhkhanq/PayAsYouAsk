@@ -1,6 +1,7 @@
 import { L402_ROOT_KEY_MIN_BYTES, type FiberCurrency } from "@payasyouask/core";
 import { CHAT_MODELS, offeredChatModels } from "#src/chat-models.ts";
 import type { TopUpLimits } from "#src/credit-ledger.ts";
+import { DEFAULT_BLOCKED } from "#src/model-catalog.ts";
 import type { LedgerLimits } from "#src/usage-ledger.ts";
 
 export type ServiceConfig = {
@@ -19,6 +20,8 @@ export type ServiceConfig = {
   readonly resellerFeePpm: bigint;
   /** Added to a provider model's cost at its caps to set its price. */
   readonly priceMarkupPercent: number;
+  /** Provider models follow OpenRouter's lists when on; `refreshMs` apart. */
+  readonly modelCatalog: ModelCatalogConfig;
   /** In order: the primary source, then the fallback. Empty means a simulated rate. */
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
@@ -38,6 +41,13 @@ export type ServiceConfig = {
    */
   readonly clientAddressHeader?: string;
   readonly secretValues: readonly string[];
+};
+
+export type ModelCatalogConfig = {
+  readonly autoUpdate: boolean;
+  readonly refreshMs: number;
+  /** Model names or OpenRouter ids never offered, the defaults included. */
+  readonly blocked: ReadonlySet<string>;
 };
 
 export type ModerationConfig = { readonly baseUrl: string; readonly providerApiKey: string };
@@ -284,6 +294,39 @@ function readModelCaps(env: Env): Map<string, number> {
   return caps;
 }
 
+const DEFAULT_MODEL_REFRESH_MIN = 60;
+const MODEL_REFRESH_MIN_RANGE = { min: 10, max: 1440 };
+const BLOCKED_MODEL_PATTERN = /^[A-Za-z0-9._/:-]{1,128}$/;
+
+function readModelCatalog(env: Env): ModelCatalogConfig {
+  const autoUpdate = optional(env, "MODEL_AUTO_UPDATE") ?? "on";
+  if (autoUpdate !== "on" && autoUpdate !== "off") throw invalid("MODEL_AUTO_UPDATE", "on or off");
+  const minutesText = optional(env, "MODEL_REFRESH_MIN");
+  const minutes = minutesText === undefined ? DEFAULT_MODEL_REFRESH_MIN : Number(minutesText);
+  if (
+    !Number.isInteger(minutes) ||
+    minutes < MODEL_REFRESH_MIN_RANGE.min ||
+    minutes > MODEL_REFRESH_MIN_RANGE.max
+  ) {
+    throw invalid(
+      "MODEL_REFRESH_MIN",
+      `an integer from ${String(MODEL_REFRESH_MIN_RANGE.min)} to ${String(MODEL_REFRESH_MIN_RANGE.max)}`,
+    );
+  }
+  const listed = (optional(env, "MODEL_BLOCKLIST") ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
+  if (!listed.every((entry) => BLOCKED_MODEL_PATTERN.test(entry))) {
+    throw invalid("MODEL_BLOCKLIST", "model names or OpenRouter ids separated by commas");
+  }
+  return {
+    autoUpdate: autoUpdate === "on",
+    refreshMs: minutes * 60_000,
+    blocked: new Set([...DEFAULT_BLOCKED, ...listed]),
+  };
+}
+
 function readPriceMarkupPercent(env: Env): number {
   const value = optional(env, "PRICE_MARKUP_PERCENT");
   if (value === undefined) return DEFAULT_PRICE_MARKUP_PERCENT;
@@ -427,6 +470,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   }
   const resellerFeePpm = readResellerFeePpm(env);
   const priceMarkupPercent = readPriceMarkupPercent(env);
+  const modelCatalog = readModelCatalog(env);
   const rateSources = readRateSources(env);
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
   const usageLimits = readUsageLimits(env, providerApiKeys);
@@ -454,6 +498,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     quoteValiditySec,
     resellerFeePpm,
     priceMarkupPercent,
+    modelCatalog,
     rateSources,
     providerApiKeys,
     ...(moderation === undefined ? {} : { moderation }),
