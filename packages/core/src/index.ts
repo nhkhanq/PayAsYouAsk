@@ -1,5 +1,5 @@
 export { constantTimeEqual } from "#src/constant-time-equal.ts";
-export { formatCkb } from "#src/format-ckb.ts";
+export { formatCkb, parseCkb } from "#src/format-ckb.ts";
 export {
   formatL402Authorization,
   formatL402Challenge,
@@ -111,3 +111,15 @@ export {
   type CreditRefusalCode,
   type CreditTopUpCheck,
 } from "#src/credit-account.ts";
+export {
+  checkSpendingLimits,
+  hasSpendingLimit,
+  NO_SPENDING_LIMITS,
+  SPENDING_LIMIT_REFUSAL_CODES,
+  spentTodayShannons,
+  startOfLocalDayMs,
+  type Spend,
+  type SpendingCheck,
+  type SpendingLimitRefusalCode,
+  type SpendingLimits,
+} from "#src/spending-limits.ts";

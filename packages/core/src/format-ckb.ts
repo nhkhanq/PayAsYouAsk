@@ -14,3 +14,13 @@ export function formatCkb(amountShannons: bigint): string {
     .replace(/0+$/, "");
   return fraction ? `${whole}.${fraction} CKB` : `${whole} CKB`;
 }
+
+const CKB_AMOUNT_PATTERN = /^(\d{1,12})(?:\.(\d{1,8}))?$/;
+
+/** Reads "12" or "1.5" CKB (no grouping, at most 8 decimals) as shannons, else undefined. */
+export function parseCkb(text: string): bigint | undefined {
+  const match = CKB_AMOUNT_PATTERN.exec(text.trim());
+  if (match === null) return undefined;
+  const [, whole = "0", fraction = ""] = match;
+  return BigInt(whole) * SHANNONS_PER_CKB + BigInt(fraction.padEnd(SHANNON_DIGITS, "0"));
+}

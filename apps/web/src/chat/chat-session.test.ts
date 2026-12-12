@@ -4,7 +4,12 @@ import type {
   PaymentResult,
   PayInput,
 } from "@payasyouask/fiber";
-import { mintL402Token } from "@payasyouask/core";
+import {
+  mintL402Token,
+  NO_SPENDING_LIMITS,
+  type Spend,
+  type SpendingLimits,
+} from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 import {
   createChatSession,
@@ -91,6 +96,9 @@ type Options = {
   readonly paidReplies?: readonly ChatReply[];
   readonly record?: PendingChat | undefined;
   readonly quotesUnavailable?: boolean;
+  readonly limits?: SpendingLimits;
+  readonly spends?: readonly Spend[];
+  readonly isSpendingUnreadable?: boolean;
 };
 
 function harness(options: Options = {}) {
@@ -105,6 +113,7 @@ function harness(options: Options = {}) {
     record: options.record,
     savedBeforePay: false,
   };
+  const spending = { limits: options.limits ?? NO_SPENDING_LIMITS, spends: options.spends ?? [] };
   let balanceShannons = BALANCE_SHANNONS;
   const waits = [...(options.waits ?? [])];
   const paidReplies = [...(options.paidReplies ?? [answered()])];
@@ -153,6 +162,18 @@ function harness(options: Options = {}) {
         return Promise.resolve();
       },
     },
+    spending: {
+      load: () => (options.isSpendingUnreadable === true ? undefined : spending),
+      saveLimits: () => true,
+      recordSpend: (spend) => {
+        spending.spends = [...spending.spends.filter(({ id }) => id !== spend.id), spend];
+        return true;
+      },
+      forgetSpend: (id) => {
+        spending.spends = spending.spends.filter((spend) => spend.id !== id);
+        return true;
+      },
+    },
     nowMs: () => NOW_MS,
     newMessageId: () => "message-1",
     sleep: () => Promise.resolve(),
@@ -168,7 +189,7 @@ function harness(options: Options = {}) {
       quoteRefreshMinMs: 5000,
     },
   };
-  return { ports, calls, store };
+  return { ports, calls, store, spending };
 }
 
 async function started(ports: ChatSessionPorts): Promise<ChatSession> {
@@ -429,5 +450,95 @@ describe("chat session: never pays twice", () => {
     expect(message?.status).toBe("already-answered");
     expect(message?.receipt?.paymentHash).toBe(HASH);
     expect(store.record).toBeUndefined();
+  });
+});
+
+describe("chat session: spending limits", () => {
+  const TOTAL = QUOTE.priceShannons + QUOTE.feeShannons;
+  const daily = (dailyShannons: bigint): SpendingLimits => ({
+    dailyShannons,
+    perModelShannons: new Map(),
+  });
+  const earlier = (isConfirmed: boolean): Spend => ({
+    id: "message-0",
+    model: "fast-chat",
+    totalShannons: 1n,
+    atMs: NOW_MS - 1000,
+    isConfirmed,
+  });
+
+  it.each([
+    ["daily", daily(TOTAL), "DAILY_LIMIT_REACHED"],
+    ["model", { perModelShannons: new Map([["fast-chat", TOTAL]]) }, "MODEL_LIMIT_REACHED"],
+  ] as const)(
+    "refuses past the %s limit before any invoice or payment",
+    async (_, limits, code) => {
+      const { ports, calls } = harness({ limits, spends: [earlier(true)] });
+      const session = await started(ports);
+      await session.send("Hello");
+      expect(calls.chat).toEqual([]);
+      expect(calls.pay).toHaveLength(0);
+      expect(lastMessage(session.getState())).toMatchObject({
+        status: "limit-reached",
+        limit: code,
+      });
+      expect(session.getState().hasPending).toBe(false);
+    },
+  );
+
+  it("counts a payment we can't confirm yet as spent", async () => {
+    const { ports, calls } = harness({ limits: daily(TOTAL), spends: [earlier(false)] });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(calls.pay).toHaveLength(0);
+    expect(lastMessage(session.getState())?.limit).toBe("DAILY_LIMIT_REACHED");
+  });
+
+  it("pays nothing when the saved limits cannot be read", async () => {
+    const { ports, calls } = harness({ isSpendingUnreadable: true });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(calls.pay).toHaveLength(0);
+    expect(lastMessage(session.getState())?.limit).toBe("SPENDING_UNREADABLE");
+  });
+
+  it("keeps an unconfirmed payment as spent, then records what Success paid", async () => {
+    const { ports, spending } = harness({
+      pay: () => Promise.resolve(STALLED),
+      waits: [REACHED],
+    });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(spending.spends).toEqual([
+      {
+        id: "message-1",
+        model: "fast-chat",
+        totalShannons: TOTAL,
+        atMs: NOW_MS,
+        isConfirmed: false,
+      },
+    ]);
+    await session.checkAgain();
+    expect(spending.spends).toEqual([
+      {
+        id: "message-1",
+        model: "fast-chat",
+        totalShannons: QUOTE.priceShannons + PAID_FEE_SHANNONS,
+        atMs: NOW_MS,
+        isConfirmed: true,
+      },
+    ]);
+  });
+
+  it("forgets the spend once the payment failed", async () => {
+    const failed: PaymentOutcome = {
+      outcome: "failed",
+      lastObserved: payment("Failed"),
+      paymentHash: HASH,
+    };
+    const { ports, spending } = harness({ pay: () => Promise.resolve(failed) });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(spending.spends).toEqual([]);
   });
 });

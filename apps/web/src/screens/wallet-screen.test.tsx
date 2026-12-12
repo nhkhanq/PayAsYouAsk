@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getPageSpendingStore } from "#src/chat/spending-store.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import type { NodeStatus } from "#src/node/node-runtime.ts";
 import { WalletScreen, type WalletServices } from "#src/screens/wallet-screen.tsx";
@@ -306,6 +307,28 @@ describe("wallet screen: withdraw", () => {
     const reached = resultOf("withdraw-reached");
     expect(reached?.textContent).toContain(CLOSING_TX);
     expect(reached?.textContent).toContain(ADDRESS);
+  });
+
+  it("withdraws with every spending limit reached", async () => {
+    const spending = getPageSpendingStore();
+    spending.saveLimits({ dailyShannons: 0n, perModelShannons: new Map([["fast-chat", 0n]]) });
+    spending.recordSpend({
+      id: "message-1",
+      model: "fast-chat",
+      totalShannons: 1n,
+      atMs: Date.now(),
+      isConfirmed: false,
+    });
+    const closed = channelIn("Closed", ["COOPERATIVE"], CLOSING_TX);
+    const { services, calls } = fakeServices({
+      status: ready,
+      closeOutcome: { outcome: "reached", lastObserved: closed },
+    });
+    await show(services);
+    await withdrawTo(ADDRESS);
+    expect(calls).toContain("closeChannel");
+    expect(resultOf("withdraw-reached")?.textContent).toContain(CLOSING_TX);
+    window.localStorage.clear();
   });
 
   it("says a forced close did not pay the address, and names no transaction", async () => {
