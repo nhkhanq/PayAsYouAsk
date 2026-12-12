@@ -10,7 +10,8 @@ export type ImageModel = {
   readonly baseUrl: string;
   /** Asked for every image, so each one costs the same. */
   readonly resolution: string;
-  readonly outputFormat: "jpeg" | "png" | "webp";
+  /** `undefined` where the model takes no `output_format` and picks its own (FLUX 3 sends PNG). */
+  readonly outputFormat: "jpeg" | "png" | "webp" | undefined;
   /** The provider's price for one image at `resolution`. */
   readonly costUsdMicros: bigint;
 };
@@ -39,7 +40,7 @@ export const IMAGE_MODELS: readonly ImageModel[] = [
     providerModelId: "black-forest-labs/flux-3-image",
     baseUrl: OPENROUTER_BASE_URL,
     resolution: "1K",
-    outputFormat: "jpeg",
+    outputFormat: undefined,
     costUsdMicros: 48_000n,
   },
 ];

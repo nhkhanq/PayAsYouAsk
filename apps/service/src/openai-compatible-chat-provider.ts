@@ -126,6 +126,7 @@ export function createOpenAiCompatibleChatProvider(options: {
   readonly providerApiKey: string;
   readonly fetch: typeof fetch;
   readonly maxTokensField: MaxTokensField;
+  readonly extraBody?: Readonly<Record<string, unknown>> | undefined;
   readonly timeouts: ChatProviderTimeouts;
 }): ChatProvider {
   const { baseUrl, providerApiKey, maxTokensField, timeouts } = options;
@@ -158,6 +159,7 @@ export function createOpenAiCompatibleChatProvider(options: {
           accept: "text/event-stream",
         },
         body: JSON.stringify({
+          ...options.extraBody,
           model: request.providerModelId,
           stream: true,
           messages: [{ role: "user", content: request.prompt }],

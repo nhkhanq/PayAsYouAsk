@@ -51,6 +51,7 @@ async function main(): Promise<void> {
       providerApiKey: connection.providerApiKey,
       fetch,
       maxTokensField: connection.model.maxTokensField,
+      extraBody: connection.model.extraBody,
       timeouts: TIMEOUTS,
     });
     const gateway = createChatGateway({

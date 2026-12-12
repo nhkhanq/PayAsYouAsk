@@ -83,6 +83,7 @@ function chatRoutes(offered: readonly OfferedChatModel[]): Map<string, ChatRoute
               providerApiKey: connection.providerApiKey,
               fetch,
               maxTokensField: connection.model.maxTokensField,
+              extraBody: connection.model.extraBody,
               timeouts: CHAT_TIMEOUTS,
             }),
             providerModelId: connection.model.providerModelId,

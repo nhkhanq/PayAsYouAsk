@@ -112,7 +112,7 @@ export function createOpenRouterImageGenerator(options: {
         n: 1,
         resolution: model.resolution,
         aspect_ratio: "1:1",
-        output_format: model.outputFormat,
+        ...(model.outputFormat === undefined ? {} : { output_format: model.outputFormat }),
         response_format: "b64_json",
       }),
       signal,
