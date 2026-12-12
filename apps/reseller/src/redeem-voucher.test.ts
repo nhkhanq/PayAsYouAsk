@@ -32,7 +32,8 @@ const ADDRESS_A = "ckt1qyqaddressa";
 const ADDRESS_B = "ckt1qyqaddressb";
 const MAINNET_ADDRESS = "ckb1qyqaddressa";
 const SIMULATED_RATE = 100_000n;
-const TEN_CENTS_SHANNONS = 20_000_000_000n;
+// 10 cents at the simulated rate (100 CKB), the 100 CKB reserve and the 62 CKB change cell.
+const TEN_CENTS_SHANNONS = 26_200_000_000n;
 
 type Setup = {
   readonly wallet: FakeVoucherWallet;
@@ -101,7 +102,7 @@ function mistype(code: string): string {
 }
 
 describe("redeeming a voucher", () => {
-  it("pays value plus the 100 CKB reserve once to the address, recorded redeemed", async () => {
+  it("pays value, reserve and change cell once to the address, recorded redeemed", async () => {
     const { wallet, store, redeem, issue } = setup();
     const code = await issue();
     const result = await redeem({ code, address: ADDRESS_A });

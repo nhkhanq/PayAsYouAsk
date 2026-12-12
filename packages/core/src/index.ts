@@ -76,6 +76,7 @@ export {
   type VoucherRefusalCode,
 } from "#src/voucher-code.ts";
 export {
+  CHANGE_CELL_ALLOWANCE_SHANNONS,
   ONE_WAY_CHANNEL_RESERVE_SHANNONS,
   REDEMPTION_AMOUNT_REFUSAL_CODES,
   redemptionAmountShannons,
