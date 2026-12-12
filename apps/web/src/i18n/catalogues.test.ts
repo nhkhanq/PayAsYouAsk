@@ -16,10 +16,10 @@ describe("catalogues", () => {
   });
 
   it("reports an empty value and a changed parameter set", () => {
-    const broken: Messages = { ...en, "nav.chat": " ", "screen.comingSoon": "Soon" };
+    const broken: Messages = { ...en, "nav.chat": " ", "chat.balance": "Soon" };
     expect(assertCataloguesComplete(en, { xx: broken })).toEqual([
       "xx: empty value for nav.chat",
-      "xx: parameters of screen.comingSoon differ from the reference",
+      "xx: parameters of chat.balance differ from the reference",
     ]);
   });
 

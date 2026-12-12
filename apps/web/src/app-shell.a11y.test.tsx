@@ -124,8 +124,7 @@ describe("app shell", () => {
   it("shows the preview notice that it runs on testnet and takes no real funds", async () => {
     await render(<App />);
     expect(container.querySelector("[role=note]")?.textContent).toBe(
-      "Preview build for the Fiber Network Product Hackathon. " +
-        "It runs on testnet: never use real funds.",
+      "Testnet preview: never use real funds.",
     );
   });
 });
@@ -158,15 +157,17 @@ describe("language switch", () => {
         <LanguageSwitch locales={["en", "fr"]} names={{ en: "English", fr: "Second" }} />
       </I18nProvider>,
     );
-    const select = container.querySelector("select");
-    expect(select).not.toBeNull();
-    expect(select?.labels[0]?.textContent).toContain("Language");
-    expect([...(select?.options ?? [])].map((option) => option.value)).toEqual(["en", "fr"]);
+    const trigger = container.querySelector<HTMLButtonElement>("button[aria-haspopup=listbox]");
+    const labelId = trigger?.getAttribute("aria-labelledby")?.split(" ")[0] ?? "";
+    expect(document.getElementById(labelId)?.textContent).toContain("Language");
+    const options = [...container.querySelectorAll<HTMLElement>("[role=option]")];
+    expect(options.map((option) => option.textContent)).toEqual(["English", "Second"]);
     await act(() => {
-      if (select) {
-        select.value = "fr";
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      }
+      trigger?.click();
+      return Promise.resolve();
+    });
+    await act(() => {
+      options[1]?.click();
       return Promise.resolve();
     });
     expect(document.documentElement.lang).toBe("fr");

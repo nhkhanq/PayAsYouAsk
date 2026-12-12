@@ -125,7 +125,7 @@ describe("credit screens", () => {
     );
     await show(<CreditChatScreen services={services} />);
     await settle();
-    expect(text()).toContain("Next use with test-model: 1 US cents from credit.");
+    expect(text()).toContain("test-model · 1¢ from credit");
     await sendPrompt();
     push({ delta: "Hi there" });
     await settle();
@@ -134,7 +134,7 @@ describe("credit screens", () => {
     push({ done: true, model: "test-model", chargedUsdCents: "1", heldBy: "PayAsYouAsk" });
     end();
     await settle();
-    expect(text()).toContain("Paid from credit: 1 US cents.");
+    expect(text()).toContain("Paid from credit: 1¢");
   });
 
   it("shows not charged for an interrupted answer", async () => {

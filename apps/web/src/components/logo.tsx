@@ -1,0 +1,67 @@
+import { useId } from "react";
+import type { JSX } from "react";
+import styles from "#src/components/logo.module.css";
+import { classNames } from "#src/class-names.ts";
+import { BRAND_NAME } from "#src/i18n/brand.ts";
+
+const BUBBLE =
+  "M30 10C16.2 10 5 19.6 5 32c0 6.3 2.9 12 7.6 16.1L10.4 58l10.5-4.7c2.8.9 5.9 1.4 9.1 1.4 " +
+  "13.8 0 25-9.6 25-22S43.8 10 30 10Z";
+const SPARK = "M51 2c1.2 6 4 8.8 10 10-6 1.2-8.8 4-10 10-1.2-6-4-8.8-10-10 6-1.2 8.8-4 10-10Z";
+
+export type MarkMood = "idle" | "blink" | "think";
+
+const MOOD_CLASSES: Readonly<Record<MarkMood, string | undefined>> = {
+  idle: undefined,
+  blink: styles.blink,
+  think: styles.think,
+};
+
+export function LogoMark({
+  size,
+  mood = "idle",
+  className,
+}: {
+  readonly size?: number;
+  readonly mood?: MarkMood;
+  readonly className?: string | undefined;
+}): JSX.Element {
+  const gradient = `mark-${useId().replace(/:/g, "")}`;
+  return (
+    <svg
+      className={classNames(styles.mark, MOOD_CLASSES[mood], className)}
+      viewBox="0 0 64 64"
+      width={size}
+      height={size}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <linearGradient id={gradient} x1="8" y1="10" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="hsl(166 85% 64%)" />
+          <stop offset="0.5" stopColor="hsl(196 95% 62%)" />
+          <stop offset="1" stopColor="hsl(226 100% 70%)" />
+        </linearGradient>
+      </defs>
+      <g className={styles.body}>
+        <path fill={`url(#${gradient})`} d={BUBBLE} />
+        <g className={styles.eyes}>
+          <rect className={styles.eye} x="19" y="24" width="6.6" height="13" rx="3.3" />
+          <rect className={styles.eye} x="33" y="24" width="6.6" height="13" rx="3.3" />
+          <circle className={styles.shine} cx="23.6" cy="27.4" r="1.6" />
+          <circle className={styles.shine} cx="37.6" cy="27.4" r="1.6" />
+        </g>
+      </g>
+      <path className={styles.spark} strokeWidth="3" strokeLinejoin="round" d={SPARK} />
+    </svg>
+  );
+}
+
+export function Wordmark(): JSX.Element {
+  return (
+    <span className={styles.wordmark} translate="no">
+      {BRAND_NAME.slice(0, -3)}
+      <span className={styles.accent}>{BRAND_NAME.slice(-3)}</span>
+    </span>
+  );
+}

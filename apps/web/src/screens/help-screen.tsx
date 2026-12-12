@@ -1,6 +1,66 @@
+import { useEffect, useId, useState } from "react";
 import type { JSX } from "react";
-import { EmptyScreen } from "#src/screens/empty-screen.tsx";
+import { Icon } from "#src/components/icon.tsx";
+import { LogoMark } from "#src/components/logo.tsx";
+import { classNames } from "#src/class-names.ts";
+import { BRAND_NAME } from "#src/i18n/brand.ts";
+import { useI18n } from "#src/i18n/i18n-context.tsx";
+import type { MessageKey } from "#src/i18n/messages.ts";
+import styles from "#src/screens/help-screen.module.css";
+
+const TOPICS = ["pay", "hold", "fail", "unknown", "browser", "setup", "iphone", "testnet"] as const;
+type Topic = (typeof TOPICS)[number];
+
+const question = (topic: Topic): MessageKey => `help.q.${topic}`;
+const answer = (topic: Topic): MessageKey => `help.a.${topic}`;
 
 export function HelpScreen(): JSX.Element {
-  return <EmptyScreen titleKey="help.title" emptyKey="help.empty" />;
+  const { t } = useI18n();
+  const id = useId();
+  const [open, setOpen] = useState<Topic | undefined>("pay");
+
+  useEffect(() => {
+    document.title = t("app.documentTitle", { screen: t("help.title"), brand: BRAND_NAME });
+  }, [t]);
+
+  return (
+    <section className={styles.screen}>
+      <div className={styles.hero}>
+        <LogoMark size={56} mood="blink" />
+        <div>
+          <h1 className={styles.title} tabIndex={-1}>
+            {t("help.title")}
+          </h1>
+          <p className={styles.lead}>{t("help.lead")}</p>
+        </div>
+      </div>
+      <ul className={styles.list}>
+        {TOPICS.map((topic) => {
+          const isOpen = open === topic;
+          const panelId = `${id}-${topic}`;
+          return (
+            <li key={topic} className={classNames(styles.item, isOpen && styles.open)}>
+              <h2 className={styles.question}>
+                <button
+                  type="button"
+                  className={styles.toggle}
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  onClick={() => {
+                    setOpen(isOpen ? undefined : topic);
+                  }}
+                >
+                  <span>{t(question(topic))}</span>
+                  <Icon name="plus" size={18} className={styles.plus} />
+                </button>
+              </h2>
+              <div id={panelId} className={styles.answer} hidden={!isOpen}>
+                <p>{t(answer(topic), { brand: BRAND_NAME })}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 }

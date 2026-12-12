@@ -1,122 +1,128 @@
 .screen {
+  composes: screen from "../styles/ui.module.css";
+}
+
+.head {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  max-width: var(--measure);
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.art {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 22px;
+  background: var(--gradient-brand);
+  color: var(--mark-ink);
+  box-shadow: var(--glow-brand);
+  transform: rotate(6deg);
+  animation: float 3.4s ease-in-out infinite;
 }
 
 .title {
-  font-size: var(--text-4xl);
-  font-weight: var(--weight-display);
-  letter-spacing: var(--tracking-tight);
-  line-height: var(--leading-tight);
-}
-
-.title:focus-visible {
-  outline: none;
+  composes: title from "../styles/ui.module.css";
 }
 
 .lead {
-  font-size: var(--text-xl);
-  line-height: var(--leading-snug);
+  composes: lead from "../styles/ui.module.css";
 }
 
 .form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  composes: section form from "../styles/ui.module.css";
 }
 
 .label {
-  font-weight: var(--weight-bold);
+  composes: label from "../styles/ui.module.css";
 }
 
 .input {
-  min-height: var(--target-min);
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--surface-raised);
-  font-family: var(--font-mono);
-  text-transform: uppercase;
+  composes: input from "../styles/ui.module.css";
+}
+
+.code {
+  composes: code from "../styles/ui.module.css";
 }
 
 .button {
-  align-self: flex-start;
-  min-height: var(--target-min);
-  padding: var(--space-2) var(--space-5);
-  border: none;
-  border-radius: var(--radius-control);
-  background: var(--action);
-  color: var(--action-text);
-  font-weight: var(--weight-bold);
-  text-decoration: none;
-  cursor: pointer;
-  transition: background var(--duration-quick) var(--ease-out);
+  composes: button from "../styles/ui.module.css";
 }
 
-.button:hover {
-  background: var(--action-hover);
-}
-
-.button:disabled {
-  cursor: progress;
+.note {
+  composes: note from "../styles/ui.module.css";
 }
 
 .result {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-left: var(--border-width-strong) solid currentColor;
-  border-radius: var(--radius-control);
-}
-
-.made {
-  background: var(--state-paid-bg);
-  color: var(--state-paid);
-}
-
-.refused {
-  background: var(--state-failed-bg);
-  color: var(--state-failed);
-}
-
-.unknown {
-  background: var(--state-unknown-bg);
-  color: var(--state-unknown);
-}
-
-.pending {
-  background: var(--state-pending-bg);
-  color: var(--state-pending);
+  composes: result from "../styles/ui.module.css";
 }
 
 .resultText {
-  color: var(--text);
+  composes: resultText from "../styles/ui.module.css";
+}
+
+.made {
+  composes: made from "../styles/ui.module.css";
+}
+
+.pending {
+  composes: pending from "../styles/ui.module.css";
+}
+
+.unknown {
+  composes: unknown from "../styles/ui.module.css";
+}
+
+.refused {
+  composes: refused from "../styles/ui.module.css";
+}
+
+.visuallyHidden {
+  composes: visuallyHidden from "../styles/ui.module.css";
+}
+
+.made .label {
+  color: inherit;
+}
+
+.made .input {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  background: var(--surface-raised);
+}
+
+.made .note {
+  color: inherit;
+  opacity: 0.85;
 }
 
 .linkRow {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  width: 100%;
 }
 
 .linkRow .input {
-  flex: 1 1 16em;
-  text-transform: none;
+  flex: 1 1 14rem;
 }
 
-.visuallyHidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+.copy {
+  composes: button from "../styles/ui.module.css";
 }
 
-.note {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+.copied {
+  background: var(--state-paid);
+  color: var(--surface);
+}
+
+.expires {
+  display: inline-flex;
+  padding: 2px var(--space-3);
+  border-radius: var(--radius-round);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
 }

@@ -1,5 +1,5 @@
-import type { ChangeEvent, JSX } from "react";
-import styles from "#src/components/language-switch.module.css";
+import type { JSX } from "react";
+import { Select } from "#src/components/select.tsx";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 
 type LanguageSwitchProps = {
@@ -12,21 +12,13 @@ export function LanguageSwitch({ locales, names }: LanguageSwitchProps): JSX.Ele
   if (locales.length < 2) {
     return null;
   }
-
-  function onChange(event: ChangeEvent<HTMLSelectElement>): void {
-    setLocale(event.target.value);
-  }
-
   return (
-    <label className={styles.field}>
-      <span className={styles.label}>{t("language.label")}</span>
-      <select className={styles.select} value={locale} onChange={onChange}>
-        {locales.map((code) => (
-          <option key={code} value={code} lang={code}>
-            {names[code] ?? code}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select
+      label={t("language.label")}
+      value={locale}
+      options={locales.map((code) => ({ value: code, label: names[code] ?? code }))}
+      onChange={setLocale}
+      placement="up"
+    />
   );
 }

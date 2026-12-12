@@ -406,8 +406,7 @@ describe("redeem screen: each failure has its own message", () => {
     });
     await show(servicesFor(setup));
     const text = resultOf("refused")?.textContent ?? "";
-    expect(text).toContain("This voucher is redeemed");
-    expect(text).toContain("its money is on its way to your node's keys");
+    expect(text).toContain("Redeemed: its money is on its way to your wallet's keys");
     expect(text).toContain("enter this code again");
     expect(text).toContain("never twice");
   });

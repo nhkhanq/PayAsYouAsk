@@ -2,6 +2,7 @@ import { formatVoucherCode, parseVoucherCode } from "@payasyouask/core";
 import { useEffect, useState } from "react";
 import type { JSX, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
+import { Icon } from "#src/components/icon.tsx";
 import { formatGiftLink, GIFT_ROUTE_HASH, parseGiftFragment } from "#src/gift-link.ts";
 import type { GiftFragment } from "#src/gift-link.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -84,9 +85,14 @@ export function GiftScreen({
 
   return (
     <section className={styles.screen}>
-      <h1 className={styles.title} tabIndex={-1}>
-        {t("gift.title")}
-      </h1>
+      <div className={styles.head}>
+        <span className={styles.art} aria-hidden="true">
+          <Icon name="gift" size={30} />
+        </span>
+        <h1 className={styles.title} tabIndex={-1}>
+          {t("gift.title")}
+        </h1>
+      </div>
       {received !== undefined ? (
         <ReceiveGift fragment={received} />
       ) : (
@@ -183,7 +189,7 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
           {t("gift.give.codeLabel")}
         </label>
         <input
-          className={styles.input}
+          className={styles.code}
           id="gift-voucher-code"
           name="code"
           autoComplete="off"
@@ -222,16 +228,17 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
               }}
             />
             <button
-              className={styles.button}
+              className={classNames(styles.copy, isCopied && styles.copied)}
               type="button"
               onClick={() => {
                 void copy(state.link);
               }}
             >
+              <Icon name={isCopied ? "check" : "copy"} size={18} />
               {t(isCopied ? "gift.give.copied" : "gift.give.copy")}
             </button>
           </div>
-          <p className={styles.resultText}>
+          <p className={styles.expires}>
             {t("gift.give.expires", {
               date: new Intl.DateTimeFormat(locale, {
                 dateStyle: "medium",
@@ -239,7 +246,7 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
               }).format(state.expiresAtMs),
             })}
           </p>
-          <p className={styles.resultText}>{t("gift.give.bearer")}</p>
+          <p className={styles.note}>{t("gift.give.bearer")}</p>
         </div>
       )}
       {/* Its own region, so the change from Copy to Copied is announced. */}

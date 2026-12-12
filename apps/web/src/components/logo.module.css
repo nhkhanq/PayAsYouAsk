@@ -1,0 +1,86 @@
+.mark {
+  width: var(--mark-size);
+  height: var(--mark-size);
+  flex: none;
+  overflow: visible;
+}
+
+.eye {
+  fill: var(--mark-ink);
+}
+
+.shine {
+  fill: #ffffff;
+}
+
+.eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.spark {
+  fill: var(--mark-spark);
+  stroke: var(--surface);
+  paint-order: stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.blink .eyes {
+  animation: mark-blink 4.6s ease-in-out infinite;
+}
+
+.blink .spark {
+  animation: twinkle 3.2s ease-in-out infinite;
+}
+
+.think .body {
+  transform-origin: 30px 34px;
+  animation: float 2.4s ease-in-out infinite;
+}
+
+.think .eyes {
+  animation: mark-look 2.4s ease-in-out infinite;
+}
+
+.think .spark {
+  animation: twinkle 1.2s ease-in-out infinite;
+}
+
+@keyframes mark-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes mark-look {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  60% {
+    transform: translateX(3px) translateY(-1px);
+  }
+}
+
+.wordmark {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-display);
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.accent {
+  background: var(--gradient-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}

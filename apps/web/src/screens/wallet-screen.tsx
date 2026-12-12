@@ -11,6 +11,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { JSX, ReactNode, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
 import { useBackupState, type BackupState } from "#src/components/backup-prompt.tsx";
+import { Icon, type IconName } from "#src/components/icon.tsx";
+import { LogoMark } from "#src/components/logo.tsx";
+import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
@@ -23,6 +26,7 @@ import {
   type NodeRuntime,
   type NodeStatus,
 } from "#src/node/node-runtime.ts";
+import { channelFunds } from "#src/images/image-session.ts";
 import { pageResellerNode } from "#src/reseller-node.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/wallet-screen.module.css";
@@ -236,6 +240,73 @@ function Result(props: {
   );
 }
 
+type SheetId = "fund" | "withdraw" | "backup" | "restore" | "clear";
+
+const SHEET_TITLES: Readonly<Record<SheetId, string>> = {
+  fund: "fund-title",
+  withdraw: "withdraw-title",
+  backup: "backup-title",
+  restore: "restore-title",
+  clear: "clear-title",
+};
+
+const NODE_ID_SHOWN_CHARS = 10;
+
+function ActionTile(props: {
+  readonly icon: IconName;
+  readonly label: string;
+  readonly href?: string;
+  readonly onOpen?: () => void;
+}): JSX.Element {
+  const content = (
+    <>
+      <span className={styles.actionIcon}>
+        <Icon name={props.icon} size={22} />
+      </span>
+      <span>{props.label}</span>
+    </>
+  );
+  return props.href === undefined ? (
+    <button type="button" className={styles.action} aria-haspopup="dialog" onClick={props.onOpen}>
+      {content}
+    </button>
+  ) : (
+    <a className={styles.action} href={props.href}>
+      {content}
+    </a>
+  );
+}
+
+function SafetyRow(props: {
+  readonly icon: IconName;
+  readonly label: string;
+  readonly badge?: { readonly text: string; readonly isDone: boolean };
+  readonly isDanger?: boolean;
+  readonly onOpen: () => void;
+}): JSX.Element {
+  return (
+    <li>
+      <button
+        type="button"
+        className={classNames(styles.row, props.isDanger === true && styles.rowDanger)}
+        aria-haspopup="dialog"
+        onClick={props.onOpen}
+      >
+        <span className={styles.rowIcon}>
+          <Icon name={props.icon} size={20} />
+        </span>
+        <span className={styles.rowLabel}>{props.label}</span>
+        {props.badge !== undefined && (
+          <span className={classNames(styles.badge, props.badge.isDone && styles.badgeDone)}>
+            {props.badge.text}
+          </span>
+        )}
+        <Icon name="chevron" size={18} className={styles.rowChevron} />
+      </button>
+    </li>
+  );
+}
+
 export function WalletScreen({
   services = pageServices(),
 }: { readonly services?: WalletServices } = {}): JSX.Element {
@@ -243,32 +314,138 @@ export function WalletScreen({
   const { runtime } = services;
   const status = useSyncExternalStore(runtime.subscribe, runtime.getStatus, runtime.getStatus);
   const backup = useBackupState(services.store, services.runtime.subscribe);
+  const [sheet, setSheet] = useState<SheetId | undefined>(undefined);
+  const channels = listedChannels(status);
+  const balance =
+    channels === undefined || channels.length === 0
+      ? undefined
+      : channelFunds(channels).inChannelShannons;
+  const nodeId = "phase" in status ? status.nodeId : undefined;
+  const { node } = backup;
 
   useEffect(() => {
     document.title = t("app.documentTitle", { screen: t("wallet.title"), brand: BRAND_NAME });
   }, [t]);
+
+  const sheetProps = (
+    id: SheetId,
+  ): {
+    readonly isOpen: boolean;
+    readonly onClose: () => void;
+    readonly labelledBy: string;
+  } => ({
+    isOpen: sheet === id,
+    onClose: () => {
+      setSheet(undefined);
+    },
+    labelledBy: SHEET_TITLES[id],
+  });
 
   return (
     <section className={styles.screen}>
       <h1 className={styles.title} tabIndex={-1}>
         {t("wallet.title")}
       </h1>
-      <p className={styles.lead}>{t("wallet.empty")}</p>
-      <p>
-        <a className={styles.link} href={routeHref("redeem")}>
-          {t("wallet.redeemLink")}
-        </a>
-      </p>
-      <p>
-        <a className={styles.link} href={routeHref("gift")}>
-          {t("wallet.giftLink")}
-        </a>
-      </p>
-      <FundSection funding={services.funding} delayMs={services.intervals.resumeDelayMs} />
-      {backup.node !== undefined && <BackupSection services={services} />}
-      <WithdrawSection services={services} status={status} />
-      <RestoreSection services={services} />
-      <ClearSection services={services} status={status} backup={backup} />
+      <div className={styles.card}>
+        <LogoMark size={140} className={styles.cardMark} />
+        <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
+        {balance === undefined ? (
+          <>
+            <p className={styles.cardEmpty}>{t("wallet.noBalance")}</p>
+            <p className={styles.cardHint}>{t("wallet.noBalanceHint")}</p>
+          </>
+        ) : (
+          <p className={styles.cardAmount} data-wallet-balance="">
+            {formatCkb(balance)}
+          </p>
+        )}
+        {nodeId !== undefined && (
+          <p className={styles.cardId} translate="no">
+            {t("wallet.id", { id: nodeId.slice(0, NODE_ID_SHOWN_CHARS) })}
+          </p>
+        )}
+      </div>
+      <ul className={styles.actions} aria-label={t("wallet.actions")}>
+        <li>
+          <ActionTile icon="ticket" label={t("wallet.action.redeem")} href={routeHref("redeem")} />
+        </li>
+        <li>
+          <ActionTile icon="gift" label={t("wallet.action.gift")} href={routeHref("gift")} />
+        </li>
+        <li>
+          <ActionTile
+            icon="bolt"
+            label={t("wallet.action.fund")}
+            onOpen={() => {
+              setSheet("fund");
+            }}
+          />
+        </li>
+        <li>
+          <ActionTile
+            icon="withdraw"
+            label={t("wallet.action.withdraw")}
+            onOpen={() => {
+              setSheet("withdraw");
+            }}
+          />
+        </li>
+      </ul>
+      <section className={styles.safety} aria-labelledby="safety-title">
+        <h2 className={styles.safetyTitle} id="safety-title">
+          {t("wallet.safety")}
+        </h2>
+        <ul className={styles.rows}>
+          {node !== undefined && (
+            <SafetyRow
+              icon="shield"
+              label={t("wallet.safety.backup")}
+              badge={
+                hasBackupFor(backup.mark, node)
+                  ? { text: t("wallet.safety.backupDone"), isDone: true }
+                  : { text: t("wallet.safety.backupTodo"), isDone: false }
+              }
+              onOpen={() => {
+                setSheet("backup");
+              }}
+            />
+          )}
+          <SafetyRow
+            icon="restore"
+            label={t("wallet.safety.restore")}
+            onOpen={() => {
+              setSheet("restore");
+            }}
+          />
+          {node !== undefined && (
+            <SafetyRow
+              icon="trash"
+              label={t("wallet.safety.remove")}
+              isDanger
+              onOpen={() => {
+                setSheet("clear");
+              }}
+            />
+          )}
+        </ul>
+      </section>
+      <Sheet {...sheetProps("fund")}>
+        <FundSection funding={services.funding} delayMs={services.intervals.resumeDelayMs} />
+      </Sheet>
+      <Sheet {...sheetProps("withdraw")}>
+        <WithdrawSection services={services} status={status} />
+      </Sheet>
+      {node !== undefined && (
+        <Sheet {...sheetProps("backup")}>
+          <BackupSection services={services} />
+        </Sheet>
+      )}
+      <Sheet {...sheetProps("restore")}>
+        <RestoreSection services={services} />
+      </Sheet>
+      <Sheet {...sheetProps("clear")}>
+        <ClearSection services={services} status={status} backup={backup} />
+      </Sheet>
     </section>
   );
 }
@@ -383,7 +560,7 @@ function FundSection({
       <h2 className={styles.sectionTitle} id="fund-title">
         {t("fund.title")}
       </h2>
-      <p>{t("fund.lead")}</p>
+      <p className={styles.note}>{t("fund.lead")}</p>
       <form
         className={styles.form}
         onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
@@ -436,7 +613,7 @@ function FundSection({
             {t("fund.sign")}
           </button>
           <button
-            className={styles.button}
+            className={styles.secondary}
             type="button"
             data-action="fund-cancel"
             onClick={() => {
@@ -538,7 +715,7 @@ function BackupSection({ services }: { readonly services: WalletServices }): JSX
       <h2 className={styles.sectionTitle} id="backup-title">
         {t("backup.title")}
       </h2>
-      <p>{t("backup.lead")}</p>
+      <p className={styles.note}>{t("backup.lead")}</p>
       <form
         className={styles.form}
         onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
@@ -779,7 +956,7 @@ function WithdrawSection(props: {
       <h2 className={styles.sectionTitle} id="withdraw-title">
         {t("withdraw.title")}
       </h2>
-      <p>{t("withdraw.lead")}</p>
+      <p className={styles.note}>{t("withdraw.lead")}</p>
       <form
         ref={formRef}
         className={styles.form}
@@ -795,6 +972,7 @@ function WithdrawSection(props: {
           className={styles.input}
           id="withdraw-address"
           name="address"
+          placeholder={t("withdraw.addressPlaceholder")}
           autoComplete="off"
           spellCheck={false}
           translate="no"
@@ -805,11 +983,11 @@ function WithdrawSection(props: {
         </button>
         {canSweep && (
           <>
-            <p data-on-chain-shannons={String(onChainShannons)}>
+            <p className={styles.note} data-on-chain-shannons={String(onChainShannons)}>
               {t("sweep.lead", { amount: formatCkb(onChainShannons).replace(/ CKB$/, "") })}
             </p>
             <button
-              className={styles.button}
+              className={styles.secondary}
               type="button"
               disabled={isBusy}
               onClick={() => {
@@ -920,6 +1098,7 @@ function restoreMessage(result: RestoreFromFileResult): MessageKey {
 function RestoreSection({ services }: { readonly services: WalletServices }): JSX.Element {
   const { t } = useI18n();
   const [state, setState] = useState<RestoreState>({ kind: "idle" });
+  const [fileName, setFileName] = useState<string | undefined>(undefined);
 
   async function restore(form: HTMLFormElement): Promise<void> {
     const file = new FormData(form).get("backupFile");
@@ -937,6 +1116,7 @@ function RestoreSection({ services }: { readonly services: WalletServices }): JS
         readOnChainShannons: (keys) => services.sweepPort(keys.ckbKey).onChainShannons(),
       });
       form.reset();
+      setFileName(undefined);
       setState({ kind: "result", result });
       if ("ok" in result) services.reload();
     } catch {
@@ -950,7 +1130,7 @@ function RestoreSection({ services }: { readonly services: WalletServices }): JS
       <h2 className={styles.sectionTitle} id="restore-title">
         {t("restore.title")}
       </h2>
-      <p>{t("restore.channelNote")}</p>
+      <p className={styles.note}>{t("restore.channelNote")}</p>
       <form
         className={styles.form}
         onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
@@ -962,13 +1142,20 @@ function RestoreSection({ services }: { readonly services: WalletServices }): JS
           {t("restore.file")}
         </label>
         <input
-          className={styles.input}
+          className={styles.fileInput}
           id="restore-file"
           name="backupFile"
           type="file"
           accept={BACKUP_FILE_ACCEPT}
           required
+          onChange={(event) => {
+            setFileName(event.currentTarget.files?.[0]?.name);
+          }}
         />
+        <label className={styles.file} htmlFor="restore-file" aria-hidden="true">
+          <Icon name="upload" size={20} />
+          <span>{fileName ?? t("restore.chooseFile")}</span>
+        </label>
         <label className={styles.label} htmlFor="restore-password">
           {t("backup.password")}
         </label>
@@ -1055,7 +1242,7 @@ function ClearSection(props: {
       <h2 className={styles.sectionTitle} id="clear-title">
         {t("clear.title")}
       </h2>
-      <p>{t("clear.lead")}</p>
+      <p className={styles.note}>{t("clear.lead")}</p>
       {"refuse" in check ? (
         <Result tone="refused" data-state="clear-refused" data-code={check.refuse}>
           {t(`clear.${check.refuse}`)}
@@ -1079,7 +1266,7 @@ function ClearSection(props: {
             {t("clear.confirm")}
           </label>
           <button
-            className={styles.button}
+            className={styles.danger}
             type="button"
             data-action="clear"
             disabled={!isConfirmed || state.kind === "removing"}

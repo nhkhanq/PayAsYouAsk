@@ -59,10 +59,11 @@ const packages = (names, message) => ({
 
 const JSX_TEXT_MESSAGE = "User-facing text comes from the message catalogue: use t(...).";
 
-// Attributes that carry no visible or spoken text; props ending in Key hold catalogue keys.
+// Attributes that carry no visible or spoken text (SVG geometry, icon and layout choices); props
+// ending in Key hold catalogue keys.
 // Every other attribute is checked.
 const NON_TEXT_ATTRIBUTES =
-  "^(.+Key|className|key|ref|id|role|type|name|htmlFor|href|src|lang|dir|rel|target|value|translate|tabIndex|style|autoComplete|inputMode|variant|size|tone|as|focusable|viewBox|xmlns|d|fill|stroke.*|width|height|data-.*|aria-(?!label$|description$|placeholder$|roledescription$|valuetext$).*)$";
+  "^(.+Key|className|key|ref|id|role|type|name|htmlFor|href|src|lang|dir|rel|target|value|translate|tabIndex|style|autoComplete|inputMode|variant|size|tone|as|icon|.+Icon|mood|placement|align|labelledBy|focusable|viewBox|xmlns|d|fill|stroke.*|stopColor|offset|gradientUnits|[xy][12]?|c[xy]|r[xy]?|width|height|data-.*|aria-(?!label$|description$|placeholder$|roledescription$|valuetext$).*)$";
 
 const STRING_LITERAL = "Literal[value=type(string)][value=/\\S/]";
 
