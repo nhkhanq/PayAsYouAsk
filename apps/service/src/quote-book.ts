@@ -1,4 +1,9 @@
-import { buildRateQuote, type RateQuote, type RateReading } from "@payasyouask/core";
+import {
+  buildRateQuote,
+  USD_MICROS_PER_CENT,
+  type RateQuote,
+  type RateReading,
+} from "@payasyouask/core";
 import type { Quote, QuoteResult, QuoteTable } from "#src/quote.ts";
 
 export class QuoteBookError extends RangeError {
@@ -46,8 +51,8 @@ export function createQuoteBook(options: {
   if (feeRatePpm < 0n || feeRatePpm > 1_000_000n) {
     throw new QuoteBookError("FEE_RATE_INVALID", "fee rate must be from 0 to 1000000 ppm");
   }
-  for (const [model, { priceUsdCents }] of prices) {
-    if (priceUsdCents <= 0n) {
+  for (const [model, { priceUsdMicros }] of prices) {
+    if (priceUsdMicros <= 0n) {
       throw new QuoteBookError("PRICE_NOT_POSITIVE", `price of ${model} must be above zero`);
     }
   }
@@ -72,7 +77,7 @@ export function createQuoteBook(options: {
   }
 
   function priced(
-    priceUsdCents: bigint,
+    priceUsdMicros: bigint,
     rateFeePpm: bigint,
     subject: string,
     isCharge: boolean,
@@ -80,7 +85,7 @@ export function createQuoteBook(options: {
     const nowMs = now();
     const build = (reading: RateReading | undefined) =>
       buildRateQuote({
-        priceUsdCents,
+        priceUsdMicros,
         reading,
         feeRatePpm: rateFeePpm,
         nowMs,
@@ -111,7 +116,7 @@ export function createQuoteBook(options: {
   function quote(model: string, isCharge = true): QuoteResult {
     const entry = prices.get(model);
     if (entry === undefined) return { refuse: "MODEL_UNKNOWN" };
-    const built = priced(entry.priceUsdCents, feeRatePpm, model, isCharge);
+    const built = priced(entry.priceUsdMicros, feeRatePpm, model, isCharge);
     if ("refuse" in built) return built;
     return { ok: { ...built.ok, model, outputCapTokens: entry.outputCapTokens } };
   }
@@ -122,7 +127,7 @@ export function createQuoteBook(options: {
       if (priceUsdCents <= 0n) {
         throw new QuoteBookError("PRICE_NOT_POSITIVE", "a top-up must be above zero");
       }
-      return priced(priceUsdCents, 0n, "a top-up", true);
+      return priced(priceUsdCents * USD_MICROS_PER_CENT, 0n, "a top-up", true);
     },
     has: (model) => prices.has(model),
     list() {

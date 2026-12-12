@@ -34,7 +34,8 @@ const TOKEN = mintL402Token({
 });
 const QUOTE: ChatQuote = {
   model: "test-image-model",
-  priceUsdCents: 4n,
+  kind: "image",
+  priceUsdMicros: 40_000n,
   priceShannons: PRICE_SHANNONS,
   feeShannons: FEE_SHANNONS,
   validUntilMs: NOW_MS + 60_000,
@@ -65,13 +66,19 @@ const outcome = (state: PaymentOutcome["outcome"], status: PaymentResult["status
 const HELD = outcome("timeout", "Inflight");
 
 type Options = {
+  readonly quotes?: readonly ChatQuote[];
   readonly statuses: readonly ImageJobStatus[];
   readonly waits?: readonly PaymentOutcome[];
   readonly pay?: LifecyclePayResult;
 };
 
 function harness(options: Options) {
-  const calls = { pay: [] as PayInput[], wait: 0, fetched: [] as string[] };
+  const calls = {
+    pay: [] as PayInput[],
+    wait: 0,
+    fetched: [] as string[],
+    requested: [] as string[],
+  };
   const statuses = [...options.statuses];
   const waits = [...(options.waits ?? [])];
   const funds = { local: BALANCE_SHANNONS, held: 0n };
@@ -87,9 +94,12 @@ function harness(options: Options) {
   };
   const ports: ImageSessionPorts = {
     servicePubkey: SERVICE_PUBKEY,
-    model: "test-image-model",
-    fetchQuote: () => Promise.resolve({ ok: { isSimulated: true, quotes: [QUOTE] } }),
-    requestImage: () => Promise.resolve({ challenge: CHALLENGE }),
+    fetchQuote: () =>
+      Promise.resolve({ ok: { isSimulated: true, quotes: options.quotes ?? [QUOTE] } }),
+    requestImage: (request) => {
+      calls.requested.push(request.model);
+      return Promise.resolve({ challenge: CHALLENGE });
+    },
     readStatus: () => {
       const next = statuses.length > 1 ? statuses.shift() : statuses[0];
       return Promise.resolve(next ?? { unavailable: "SERVICE_UNAVAILABLE" });
@@ -142,6 +152,24 @@ async function sent(options: Options) {
 }
 
 describe("image session", () => {
+  it("offers only image models and asks for the one chosen", async () => {
+    const chat: ChatQuote = { ...QUOTE, model: "fast-chat", kind: "chat" };
+    const premium: ChatQuote = { ...QUOTE, model: "premium-image" };
+    const run = harness({ quotes: [chat, QUOTE, premium], statuses: [{ status: "generating" }] });
+    await run.session.start();
+    const { quote } = run.session.getState();
+    if (quote.kind !== "ready") throw new Error("expected a quote");
+    expect(quote.quotes.map((listed) => listed.model)).toEqual([
+      "test-image-model",
+      "premium-image",
+    ]);
+    expect(quote.model).toBe("test-image-model");
+    run.session.selectModel("fast-chat");
+    run.session.selectModel("premium-image");
+    await run.session.send("A red kite over the sea");
+    expect(run.calls.requested).toEqual(["premium-image"]);
+  });
+
   it("shows a held payment as held in the channel, never spent, while it is made", async () => {
     const { seen, seenFunds } = await sent({
       statuses: [{ status: "generating" }, { status: "delivered" }],
@@ -167,7 +195,7 @@ describe("image session", () => {
       imageUrl: "blob:image-1",
       isSimulated: true,
       receipt: {
-        priceUsdCents: 4n,
+        priceUsdMicros: 40_000n,
         priceShannons: PRICE_SHANNONS,
         feeShannons: PAID_FEE_SHANNONS,
         paymentHash: HASH,

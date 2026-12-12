@@ -39,7 +39,7 @@ enforces free tries and daily budget caps.
 | `src/moderation.ts`                      | Moderation interface and the OpenAI-format `/moderations` check over `fetch`            |
 | `src/image-generator.ts`                 | Image generator interface and the simulated generator                                   |
 | `src/channel-routes.ts`                  | Per reseller, which of its channels to the service carries chat and which carries holds |
-| `src/quote.ts`                           | Price in US cents and output cap per model (placeholder table, simulated prices)        |
+| `src/quote.ts`                           | Price in millionths of a US dollar and output cap per model (simulated placeholders)    |
 | `src/quote-book.ts`                      | Quotes each model from the cached rate: price, fee estimate, validity                   |
 | `src/rate-source.ts`                     | Rate source interface, fallback chain with the last good reading, a fake for tests      |
 | `src/http-rate-source.ts`                | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading  |
@@ -70,6 +70,7 @@ the variable, never its value.
 | `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                          |
 | `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                                |
 | `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models       |
+| `PRICE_MARKUP_PERCENT`                                    | No       | Added to a provider model's cost at its caps to set its price, 0 to 300, default `20`                                 |
 | `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                             |
 | `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                         |
 | `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                                          |
@@ -82,7 +83,7 @@ the variable, never its value.
 | `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`                               |
 | `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                                        |
 | `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                                    |
-| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default `test-model`                                                               |
+| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default the first offered chat model (`fast-chat`, or `test-model` without a key)  |
 | `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                   |
 | `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                        |
 | `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                            |
@@ -145,13 +146,21 @@ then `{"done": true, "model": "...", "finishReason": "stop" | "length"}`. `lengt
 output cap; to read on, send a new, separately paid request whose prompt asks to continue (the service keeps no history).
 A simulated answer carries `"simulated": true` in its last line and the header `X-Simulated: true`.
 
-Models (prices are placeholders, simulated, converted to CKB at the current rate):
+Models, priced in US dollars and converted to CKB at the current rate:
 
-| Model          | Answered by                             | Price      | Output cap   | Offered when                         |
-| -------------- | --------------------------------------- | ---------- | ------------ | ------------------------------------ |
-| `test-model`   | The simulated provider (a fixed answer) | 1 US cent  | 1,024 tokens | Always                               |
-| `fast-chat`    | OpenRouter, `openai/gpt-4o-mini`        | 1 US cent  | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `premium-chat` | OpenRouter, `openai/gpt-4o`             | 5 US cents | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| Model          | Answered by                               | Price (20% markup) | Output cap   | Offered when                         |
+| -------------- | ----------------------------------------- | ------------------ | ------------ | ------------------------------------ |
+| `test-model`   | The simulated provider (a fixed answer)   | 1 US cent          | 1,024 tokens | No provider key is set               |
+| `fast-chat`    | OpenRouter, `anthropic/claude-haiku-5.5`  | 0.12 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `premium-chat` | OpenRouter, `anthropic/claude-sonnet-5.5` | 2.23 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+
+A provider model's price is what the provider charges for the most one use can cost, a prompt of `PROMPT_MAX_BYTES`
+(4,096 UTF-8 bytes; a token covers at least one byte, and 64 tokens are allowed for the message template, an
+estimate) and an answer at the output cap, plus
+`PRICE_MARKUP_PERCENT`, rounded up to a hundredth of a cent. A shorter use costs the provider less, never more, so no
+use is sold below its cost. The provider prices are those OpenRouter listed on 2026-12-12; a change on their side is
+not followed until the table in `src/chat-models.ts` is updated. A prompt above the cap is refused with
+`400 PROMPT_TOO_LONG` before any invoice, hold, free try or credit.
 
 The output cap is bound in the token when the price is quoted: a paid request gets the cap it paid for, even if the
 table changes. It is sent to the provider, and the service itself stops forwarding at 8 UTF-16 code units per token of
@@ -183,8 +192,9 @@ What is not guaranteed about answers:
 
 ## Quotes: `GET /v1/quotes`
 
-Returns `{"simulated": true, "quotes": [...]}`, one entry per model, or one entry with `?model=<name>`. Each entry has
-`model`, `priceUsdCents`, `priceShannons` (what the invoice asks), `feeShannons`, `totalShannons`, `rate` (micro US
+Returns `{"simulated": <boolean>, "quotes": [...]}`, one entry per model, or one entry with `?model=<name>`;
+`simulated` is true while a simulated model is offered. Each entry has
+`model`, `kind` (`chat` or `image`), `priceUsdMicros` (millionths of a US dollar: 1,200 is 0.12 cent), `priceShannons` (what the invoice asks), `feeShannons`, `totalShannons`, `rate` (micro US
 cents per CKB), all as strings, and `quotedAtMs` and `validUntilMs`. `feeShannons` is an estimate of the reseller's
 routing fee from `RESELLER_FEE_PPM`, paid on top of the invoice by the payer's node; the service never receives it.
 
@@ -352,9 +362,20 @@ payments are in progress at once; beyond that `503 SERVICE_BUSY`.
 Content errors: `401` with the L402 codes above or `TOKEN_JOB_MISMATCH` (token for another image), `404 JOB_UNKNOWN`,
 `409 IMAGE_NOT_DELIVERED`.
 
-Images are simulated (a fixed 1x1 PNG, marked `"simulated": true` in the status and `x-simulated: true` on the
-download) until the providers are connected; an image token is refused on `/v1/chat` (`TOKEN_MODEL_MISMATCH`); `test-image-model` is priced at a
-placeholder 4 US cents (the CKB amount follows the rate).
+An image token is refused on `/v1/chat` (`TOKEN_MODEL_MISMATCH`). Image models:
+
+| Model              | Made by                                                           | Price (20% markup) | Offered when                         |
+| ------------------ | ----------------------------------------------------------------- | ------------------ | ------------------------------------ |
+| `test-image-model` | The simulated generator (a fixed 1x1 PNG)                         | 4 US cents         | No provider key is set               |
+| `fast-image`       | OpenRouter Images API, `black-forest-labs/flux-3-image-klein`, 1K | 1.08 US cents      | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `premium-image`    | OpenRouter Images API, `black-forest-labs/flux-3-image`, 1K       | 5.76 US cents      | `PROVIDER_OPENROUTER_API_KEY` is set |
+
+A simulated image is marked `"simulated": true` in the status and `x-simulated: true` on the download. A provider image
+is asked at a fixed resolution, so each costs the provider the per-image price OpenRouter listed on 2026-12-12 ($0.009
+and $0.048); its price is that cost plus `PRICE_MARKUP_PERCENT`. What the provider billed is logged as
+`image provider cost` for each image. Any provider error, an answer that is not a JPEG, PNG or WebP, or one above
+16 MiB is `GENERATION_FAILED`: the hold is cancelled. OpenRouter does not document how it reports a refused prompt,
+so a provider refusal also ends as `GENERATION_FAILED`, not `CONTENT_REFUSED`.
 
 What is not guaranteed:
 
@@ -375,7 +396,7 @@ What is not guaranteed:
 ## Prepaid credit: `/v1/credit`
 
 Where a browser cannot run a Fiber node (iPhone), a voucher can be redeemed to **credit held by PayAsYouAsk**, valued in
-US cents. It is the only place the service holds value for a user: bought explicitly, labelled as held by PayAsYouAsk
+US dollars: a voucher adds whole cents, and a use deducts its price in millionths of a dollar. It is the only place the service holds value for a user: bought explicitly, labelled as held by PayAsYouAsk
 in every answer (`"heldBy": "PayAsYouAsk"`, header `X-Credit-Held-By: PayAsYouAsk`), and capped at
 `CREDIT_CAP_USD_CENTS`. Converting credit back to CKB is not offered.
 
@@ -391,7 +412,7 @@ A voucher becomes credit when the reseller's node pays a top-up invoice to the s
    600 s. It is saved before it is answered. The same `redemptionId` always gets the same invoice.
 2. The reseller pays it, then sends `POST /v1/credit/topups/<paymentHash>/confirm`. The service reads its own invoice:
    only `Paid` credits, once per payment hash, saved before the answer
-   `200 {"status": "credited", "balanceUsdCents", "heldBy"}`. A paid top-up is credited even if it lifts the credit
+   `200 {"status": "credited", "balanceUsdMicros", "heldBy"}`. A paid top-up is credited even if it lifts the credit
    above the cap.
 
 Redemption is all or nothing. When balance plus pending top-ups plus the value would pass the cap, the top-up is
@@ -401,16 +422,17 @@ Unpaid top-ups are limited like unpaid challenges, keyed by the same client addr
 `CREDIT_UNPAID_TOPUPS_PER_CLIENT` (past that `429 TOO_MANY_UNPAID` with `Retry-After` and `resumesAt`), and past
 `CREDIT_UNPAID_TOPUPS_MAX` held in all every new top-up waits with `503 SERVICE_BUSY`. Neither creates an invoice.
 
-`GET /v1/credit` with the credit key answers `{"heldBy", "balanceUsdCents", "reservedUsdCents",
-"pendingTopUpUsdCents", "capUsdCents", "history", "simulated"}`; `history` holds the last 100 entries
-`{"kind": "topup" | "use", "amountUsdCents", "model"?, "atMs", "balanceAfterUsdCents"}`.
+`GET /v1/credit` with the credit key answers `{"heldBy", "balanceUsdMicros", "reservedUsdMicros",
+"pendingTopUpUsdMicros", "capUsdCents", "history", "simulated"}`; `history` holds the last 100 entries
+`{"kind": "topup" | "use", "amountUsdMicros", "model"?, "atMs", "balanceAfterUsdMicros"}`. A credit file written
+before amounts were kept in millionths of a dollar is read as whole cents.
 
 `POST /v1/chat` and `POST /v1/images` with `Authorization: Credit <creditKey>` charge the use to credit instead of a
-`402`, at exactly the model's price in US cents. A chat answer streams as for a paid use; an image is made within
+`402`, at exactly the model's price. A chat answer streams as for a paid use; an image is made within
 the request and answered `200` with its bytes. Both carry `X-Credit-Held-By`. A chat stream starts before anything
-is charged, so it carries `X-Credit-Price-Usd-Cents` and states the charge only in its last line,
-`{"done": true, "model", "finishReason", "chargedUsdCents", "heldBy"}`; an image reply carries
-`X-Credit-Charged-Usd-Cents`. The credit is held only after every check that costs nothing (model, caps), so concurrent uses can never overdraw it. A use
+is charged, so it carries `X-Credit-Price-Usd-Micros` and states the charge only in its last line,
+`{"done": true, "model", "finishReason", "chargedUsdMicros", "heldBy"}`; an image reply carries
+`X-Credit-Charged-Usd-Micros`. The credit is held only after every check that costs nothing (model, caps), so concurrent uses can never overdraw it. A use
 that fails, is refused or is cut off is **not charged**, even after part of a chat answer was sent: a cut answer ends
 with `{"error": "ANSWER_INTERRUPTED", "notCharged": true}`, a refused image with `422 CONTENT_REFUSED`, a failed one
 with `503 IMAGE_NOT_DELIVERED`.
@@ -538,6 +560,13 @@ with statuses, finish reasons and sizes only, never the key or the answer. It co
 
 ```sh
 PROVIDER_OPENROUTER_API_KEY=... pnpm --filter @payasyouask/service smoke:chat
+```
+
+`smoke:image` makes one real image per provider image model and prints its format, size and time, and whether what
+OpenRouter billed is within the cost its price is set from. It costs one image of each model (about 6 US cents).
+
+```sh
+PROVIDER_OPENROUTER_API_KEY=... pnpm --filter @payasyouask/service smoke:image
 ```
 
 ## Run

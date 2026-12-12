@@ -1,4 +1,4 @@
-import { formatCkb } from "@payasyouask/core";
+import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
 import type { JSX } from "react";
 import styles from "#src/components/receipt.module.css";
 import { Popover } from "#src/components/popover.tsx";
@@ -14,7 +14,7 @@ export function ReceiptButton({ receipt }: { readonly receipt: Receipt }): JSX.E
           <dt>{t("receipt.price")}</dt>
           <dd>
             {t("receipt.cents", {
-              cents: receipt.priceUsdCents.toString(),
+              cents: formatUsdMicrosAsCents(receipt.priceUsdMicros),
               ckb: formatCkb(receipt.priceShannons),
             })}
           </dd>

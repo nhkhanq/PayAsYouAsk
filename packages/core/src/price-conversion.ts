@@ -2,8 +2,10 @@ export const SHANNONS_PER_CKB = 100_000_000n;
 /** Fiber's `tlc_fee_proportional_millionths` unit: 1_000_000 parts per million is 100%. */
 export const FEE_RATE_PPM_DENOMINATOR = 1_000_000n;
 
+// A use is priced in millionths of a US dollar, so a price below one cent is still exact.
+export const USD_MICROS_PER_CENT = 10_000n;
 // The rate is the price of one CKB in millionths of a US cent, so no fraction ever enters an amount.
-const RATE_UNITS_PER_USD_CENT = 1_000_000n;
+const RATE_UNITS_PER_USD_MICRO = 100n;
 
 // Ordered as the checks run: the first failure is the one reported.
 export const PRICE_CONVERSION_REFUSAL_CODES = [
@@ -31,19 +33,31 @@ export type UseQuote = {
 export type UseQuoteResult =
   { readonly ok: UseQuote } | { readonly refuse: PriceConversionRefusalCode };
 
-export function convertUsdCentsToShannons(input: {
-  readonly priceUsdCents: bigint;
+export function convertUsdMicrosToShannons(input: {
+  readonly priceUsdMicros: bigint;
   /** `undefined` when the caller has no rate. 0.7 US cent per CKB is `700_000n`. */
   readonly ckbRateMicroUsdCentsPerCkb: bigint | undefined;
 }): PriceConversion {
-  const { priceUsdCents, ckbRateMicroUsdCentsPerCkb: rate } = input;
-  if (typeof priceUsdCents !== "bigint") return { refuse: "PRICE_NOT_INTEGER" };
-  if (priceUsdCents < 0n) return { refuse: "PRICE_NEGATIVE" };
+  const { priceUsdMicros, ckbRateMicroUsdCentsPerCkb: rate } = input;
+  if (typeof priceUsdMicros !== "bigint") return { refuse: "PRICE_NOT_INTEGER" };
+  if (priceUsdMicros < 0n) return { refuse: "PRICE_NEGATIVE" };
   if (rate === undefined) return { refuse: "RATE_MISSING" };
   if (typeof rate !== "bigint" || rate <= 0n) return { refuse: "RATE_NOT_POSITIVE" };
   return {
-    ok: ceilDiv(priceUsdCents * RATE_UNITS_PER_USD_CENT * SHANNONS_PER_CKB, rate),
+    ok: ceilDiv(priceUsdMicros * RATE_UNITS_PER_USD_MICRO * SHANNONS_PER_CKB, rate),
   };
+}
+
+export function convertUsdCentsToShannons(input: {
+  readonly priceUsdCents: bigint;
+  readonly ckbRateMicroUsdCentsPerCkb: bigint | undefined;
+}): PriceConversion {
+  const { priceUsdCents, ckbRateMicroUsdCentsPerCkb } = input;
+  if (typeof priceUsdCents !== "bigint") return { refuse: "PRICE_NOT_INTEGER" };
+  return convertUsdMicrosToShannons({
+    priceUsdMicros: priceUsdCents * USD_MICROS_PER_CENT,
+    ckbRateMicroUsdCentsPerCkb,
+  });
 }
 
 // Fiber rounds a forwarding fee up: ceil(amount * ppm / 1_000_000). The node's own rounding is not yet run.
@@ -62,11 +76,11 @@ export function routingFeeShannons(input: {
 }
 
 export function quoteUse(input: {
-  readonly priceUsdCents: bigint;
+  readonly priceUsdMicros: bigint;
   readonly ckbRateMicroUsdCentsPerCkb: bigint | undefined;
   readonly feeRatePpm: bigint;
 }): UseQuoteResult {
-  const price = convertUsdCentsToShannons(input);
+  const price = convertUsdMicrosToShannons(input);
   if ("refuse" in price) return price;
   const fee = routingFeeShannons({ amountShannons: price.ok, feeRatePpm: input.feeRatePpm });
   if ("refuse" in fee) return fee;

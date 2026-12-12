@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { mkdir, open, rename } from "node:fs/promises";
 import { dirname } from "node:path";
-import { isCreditAccountId } from "@payasyouask/core";
+import { isCreditAccountId, USD_MICROS_PER_CENT } from "@payasyouask/core";
 import type {
   CreditAccountState,
   CreditHistoryEntry,
@@ -35,32 +35,39 @@ const isMs = (value: unknown): value is number => Number.isSafeInteger(value) &&
 const amountOf = (value: unknown): bigint | undefined =>
   typeof value === "string" && AMOUNT_PATTERN.test(value) ? BigInt(value) : undefined;
 
+// Files written before amounts were kept in millionths of a dollar hold whole cents.
+function microsOf(record: Record<string, unknown>, micros: string, cents: string) {
+  if (record[micros] !== undefined) return amountOf(record[micros]);
+  const legacy = amountOf(record[cents]);
+  return legacy === undefined ? undefined : legacy * USD_MICROS_PER_CENT;
+}
+
 function parseEntry(value: unknown): CreditHistoryEntry | undefined {
   if (!isRecord(value) || (value.kind !== "topup" && value.kind !== "use")) return undefined;
-  const amountUsdCents = amountOf(value.amountUsdCents);
-  const balanceAfterUsdCents = amountOf(value.balanceAfterUsdCents);
+  const amountUsdMicros = microsOf(value, "amountUsdMicros", "amountUsdCents");
+  const balanceAfterUsdMicros = microsOf(value, "balanceAfterUsdMicros", "balanceAfterUsdCents");
   const { model, atMs } = value;
-  if (amountUsdCents === undefined || balanceAfterUsdCents === undefined || !isMs(atMs)) {
+  if (amountUsdMicros === undefined || balanceAfterUsdMicros === undefined || !isMs(atMs)) {
     return undefined;
   }
   if (model !== undefined && typeof model !== "string") return undefined;
   return {
     kind: value.kind,
-    amountUsdCents,
+    amountUsdMicros,
     ...(model === undefined ? {} : { model }),
     atMs,
-    balanceAfterUsdCents,
+    balanceAfterUsdMicros,
   };
 }
 
 function parseAccount(value: unknown): CreditAccountState | undefined {
   if (!isRecord(value) || !Array.isArray(value.history)) return undefined;
-  const balanceUsdCents = amountOf(value.balanceUsdCents);
+  const balanceUsdMicros = microsOf(value, "balanceUsdMicros", "balanceUsdCents");
   const history = value.history.map(parseEntry);
-  if (balanceUsdCents === undefined || history.some((entry) => entry === undefined)) {
+  if (balanceUsdMicros === undefined || history.some((entry) => entry === undefined)) {
     return undefined;
   }
-  return { balanceUsdCents, history: history.filter((entry) => entry !== undefined) };
+  return { balanceUsdMicros, history: history.filter((entry) => entry !== undefined) };
 }
 
 function parseTopUp(value: unknown): (TopUp & { readonly invoice: TopUpInvoice }) | undefined {

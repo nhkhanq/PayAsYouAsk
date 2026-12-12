@@ -202,11 +202,11 @@ describe("redeemToCredit", () => {
     const { fetchFn, calls } = answering(200, {
       status: "credited",
       valueUsdCents: "500",
-      balanceUsdCents: "700",
+      balanceUsdMicros: "700",
       heldBy: "PayAsYouAsk",
     });
     expect(await redeem(fetchFn)).toEqual({
-      credited: { valueUsdCents: 500n, balanceUsdCents: 700n },
+      credited: { valueUsdCents: 500n, balanceUsdMicros: 700n },
     });
     const [call] = calls;
     expect(call?.url).toBe("https://reseller.example/v1/redeem-credit");

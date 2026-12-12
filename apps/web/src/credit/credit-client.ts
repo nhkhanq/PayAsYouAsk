@@ -2,20 +2,18 @@ import { CREDIT_HELD_BY } from "@payasyouask/core";
 import { SERVICE_PROXY_PATH } from "#src/chat/service-config.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
 
-export const CREDIT_IMAGE_MODEL = "test-image-model";
-
 export type CreditEntry = {
   readonly kind: "topup" | "use";
-  readonly amountUsdCents: bigint;
+  readonly amountUsdMicros: bigint;
   readonly model: string | undefined;
   readonly atMs: number;
-  readonly balanceAfterUsdCents: bigint;
+  readonly balanceAfterUsdMicros: bigint;
 };
 
 export type CreditView = {
-  readonly balanceUsdCents: bigint;
-  readonly reservedUsdCents: bigint;
-  readonly pendingTopUpUsdCents: bigint;
+  readonly balanceUsdMicros: bigint;
+  readonly reservedUsdMicros: bigint;
+  readonly pendingTopUpUsdMicros: bigint;
   readonly capUsdCents: bigint;
   readonly history: readonly CreditEntry[];
   readonly isSimulated: boolean;
@@ -29,7 +27,11 @@ export type GetCreditResult =
   | { readonly noCredit: true }
   | typeof SERVICE_UNAVAILABLE;
 
-export type CreditQuote = { readonly model: string; readonly priceUsdCents: bigint };
+export type CreditQuote = {
+  readonly model: string;
+  readonly kind: "chat" | "image";
+  readonly priceUsdMicros: bigint;
+};
 
 export type GetQuotesResult = { readonly ok: readonly CreditQuote[] } | typeof SERVICE_UNAVAILABLE;
 
@@ -44,6 +46,7 @@ export const CREDIT_NOT_CHARGED_CODES = [
   "DAILY_CAP_REACHED",
   "MODEL_UNKNOWN",
   "BODY_INVALID",
+  "PROMPT_TOO_LONG",
   "CONTENT_REFUSED",
   "MODERATION_UNAVAILABLE",
   "IMAGE_NOT_DELIVERED",
@@ -56,7 +59,7 @@ export type CreditUseOutcome<Paid> =
   /** We can't confirm yet whether this use was charged: never sent again by itself. */
   | { readonly unconfirmed: true };
 
-export type CreditChatPaid = { readonly chargedUsdCents: bigint; readonly isSimulated: boolean };
+export type CreditChatPaid = { readonly chargedUsdMicros: bigint; readonly isSimulated: boolean };
 export type CreditImagePaid = CreditChatPaid & { readonly image: Blob };
 
 const UNCONFIRMED = { unconfirmed: true } as const;
@@ -97,31 +100,31 @@ async function readJson(response: Response): Promise<unknown> {
 function readEntry(value: unknown): CreditEntry | undefined {
   if (!isRecord(value)) return undefined;
   const { kind, model, atMs } = value;
-  const amountUsdCents = readUsdCents(value.amountUsdCents);
-  const balanceAfterUsdCents = readUsdCents(value.balanceAfterUsdCents);
+  const amountUsdMicros = readUsdCents(value.amountUsdMicros);
+  const balanceAfterUsdMicros = readUsdCents(value.balanceAfterUsdMicros);
   if (kind !== "topup" && kind !== "use") return undefined;
   if (typeof atMs !== "number" || !Number.isSafeInteger(atMs)) return undefined;
-  if (amountUsdCents === undefined || balanceAfterUsdCents === undefined) return undefined;
+  if (amountUsdMicros === undefined || balanceAfterUsdMicros === undefined) return undefined;
   const entryModel = typeof model === "string" ? model : undefined;
-  return { kind, amountUsdCents, model: entryModel, atMs, balanceAfterUsdCents };
+  return { kind, amountUsdMicros, model: entryModel, atMs, balanceAfterUsdMicros };
 }
 
 function readCreditView(body: unknown): CreditView | undefined {
   if (!isRecord(body) || body.heldBy !== CREDIT_HELD_BY || !Array.isArray(body.history)) {
     return undefined;
   }
-  const balanceUsdCents = readUsdCents(body.balanceUsdCents);
-  const reservedUsdCents = readUsdCents(body.reservedUsdCents);
-  const pendingTopUpUsdCents = readUsdCents(body.pendingTopUpUsdCents);
+  const balanceUsdMicros = readUsdCents(body.balanceUsdMicros);
+  const reservedUsdMicros = readUsdCents(body.reservedUsdMicros);
+  const pendingTopUpUsdMicros = readUsdCents(body.pendingTopUpUsdMicros);
   const capUsdCents = readUsdCents(body.capUsdCents);
   const history = body.history.map(readEntry);
-  if (balanceUsdCents === undefined || reservedUsdCents === undefined) return undefined;
-  if (pendingTopUpUsdCents === undefined || capUsdCents === undefined) return undefined;
+  if (balanceUsdMicros === undefined || reservedUsdMicros === undefined) return undefined;
+  if (pendingTopUpUsdMicros === undefined || capUsdCents === undefined) return undefined;
   if (history.some((entry) => entry === undefined)) return undefined;
   return {
-    balanceUsdCents,
-    reservedUsdCents,
-    pendingTopUpUsdCents,
+    balanceUsdMicros,
+    reservedUsdMicros,
+    pendingTopUpUsdMicros,
     capUsdCents,
     history: history.filter((entry) => entry !== undefined),
     isSimulated: body.simulated === true,
@@ -149,8 +152,9 @@ export async function getCredit(fetchFn: FetchFn, creditKey: string): Promise<Ge
 
 function readQuote(value: unknown): CreditQuote | undefined {
   if (!isRecord(value) || typeof value.model !== "string") return undefined;
-  const priceUsdCents = readUsdCents(value.priceUsdCents);
-  return priceUsdCents === undefined ? undefined : { model: value.model, priceUsdCents };
+  const priceUsdMicros = readUsdCents(value.priceUsdMicros);
+  if (priceUsdMicros === undefined) return undefined;
+  return { model: value.model, kind: value.kind === "image" ? "image" : "chat", priceUsdMicros };
 }
 
 export async function getCreditQuotes(fetchFn: FetchFn): Promise<GetQuotesResult> {
@@ -191,11 +195,11 @@ function lastLineOutcome(line: unknown): CreditUseOutcome<CreditChatPaid> | unde
   if (line.error === "ANSWER_INTERRUPTED" && line.notCharged === true) {
     return { notCharged: "ANSWER_INTERRUPTED" };
   }
-  const chargedUsdCents = readUsdCents(line.chargedUsdCents);
-  if (line.done !== true || line.heldBy !== CREDIT_HELD_BY || chargedUsdCents === undefined) {
+  const chargedUsdMicros = readUsdCents(line.chargedUsdMicros);
+  if (line.done !== true || line.heldBy !== CREDIT_HELD_BY || chargedUsdMicros === undefined) {
     return undefined;
   }
-  return { paid: { chargedUsdCents, isSimulated: line.simulated === true } };
+  return { paid: { chargedUsdMicros, isSimulated: line.simulated === true } };
 }
 
 export async function sendCreditChat(
@@ -243,7 +247,7 @@ export async function sendCreditChat(
 export async function makeCreditImage(
   fetchFn: FetchFn,
   creditKey: string,
-  prompt: string,
+  request: { readonly model: string; readonly prompt: string },
 ): Promise<CreditUseOutcome<CreditImagePaid>> {
   let response: Response;
   let image: Blob;
@@ -251,7 +255,7 @@ export async function makeCreditImage(
     response = await fetchFn(`${SERVICE_PROXY_PATH}/v1/images`, {
       method: "POST",
       headers: creditHeaders(creditKey),
-      body: JSON.stringify({ model: CREDIT_IMAGE_MODEL, prompt }),
+      body: JSON.stringify({ model: request.model, prompt: request.prompt }),
       ...REQUEST_OPTIONS,
     });
     if (response.status !== 200) return await notChargedOrUnconfirmed(response);
@@ -260,8 +264,8 @@ export async function makeCreditImage(
     // The request may have reached the service, or the image was cut: unknown.
     return UNCONFIRMED;
   }
-  const chargedUsdCents = readUsdCents(response.headers.get("x-credit-charged-usd-cents"));
-  if (chargedUsdCents === undefined) return UNCONFIRMED;
+  const chargedUsdMicros = readUsdCents(response.headers.get("x-credit-charged-usd-micros"));
+  if (chargedUsdMicros === undefined) return UNCONFIRMED;
   const isSimulated = response.headers.get("x-simulated") === "true";
-  return { paid: { chargedUsdCents, isSimulated, image } };
+  return { paid: { chargedUsdMicros, isSimulated, image } };
 }

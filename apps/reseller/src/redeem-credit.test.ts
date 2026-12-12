@@ -57,7 +57,7 @@ function setup(options: { readonly write?: VoucherFileWriter } = {}) {
     },
     confirmTopUp: () => {
       calls.confirms += 1;
-      return Promise.resolve(script.confirms.shift() ?? { ok: { balanceUsdCents: 500n } });
+      return Promise.resolve(script.confirms.shift() ?? { ok: { balanceUsdMicros: 5_000_000n } });
     },
   };
   const payer: CreditPayer = {
@@ -95,7 +95,7 @@ describe("createRedeemCredit", () => {
     const { redeem, issue, store, calls } = setup();
     const { code, id } = await issue(500n);
     expect(await redeem({ code, accountId: ACCOUNT })).toEqual({
-      credited: { valueUsdCents: 500n, balanceUsdCents: 500n },
+      credited: { valueUsdCents: 500n, balanceUsdMicros: 5_000_000n },
     });
     expect(store.get(id)).toMatchObject({
       state: "credited",
@@ -198,7 +198,7 @@ describe("createRedeemCredit", () => {
     expect(await redeem({ code, accountId: ACCOUNT })).toMatchObject({ unconfirmed: {} });
     expect(store.get(id)?.state).toBe("crediting");
     expect(await redeem({ code, accountId: ACCOUNT })).toMatchObject({
-      credited: { balanceUsdCents: 500n },
+      credited: { balanceUsdMicros: 5_000_000n },
     });
     expect(calls.pays).toHaveLength(1);
   });

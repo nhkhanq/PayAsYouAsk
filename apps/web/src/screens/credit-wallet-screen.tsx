@@ -1,4 +1,4 @@
-import { parseVoucherCode } from "@payasyouask/core";
+import { formatUsdMicrosAsCents, parseVoucherCode } from "@payasyouask/core";
 import { useEffect, useRef, useState } from "react";
 import type { JSX, SubmitEvent } from "react";
 import { getCredit, type CreditView, type GetCreditResult } from "#src/credit/credit-client.ts";
@@ -87,12 +87,15 @@ export function CreditWalletScreen({
     const result = await redeemToCredit(fetchFn, resellerUrl, request);
     setUnconfirmed("unconfirmed" in result ? request : undefined);
     if ("credited" in result) {
-      const { valueUsdCents, balanceUsdCents } = result.credited;
+      const { valueUsdCents, balanceUsdMicros } = result.credited;
       setRedeem({
         tone: "paid",
         state: "credited",
         key: "credit.redeem.credited",
-        params: { cents: valueUsdCents.toString(), balance: balanceUsdCents.toString() },
+        params: {
+          cents: valueUsdCents.toString(),
+          balance: formatUsdMicrosAsCents(balanceUsdMicros, "down"),
+        },
       });
       setReloads((count) => count + 1);
       return;
@@ -225,18 +228,19 @@ function CreditBalance({ credit }: { readonly credit: GetCreditResult | undefine
 
 function CreditDetails({ view }: { readonly view: CreditView }): JSX.Element {
   const { t } = useI18n();
-  const cents = (value: bigint): string => value.toString();
+  const cents = (usdMicros: bigint): string => formatUsdMicrosAsCents(usdMicros);
+  const balance = formatUsdMicrosAsCents(view.balanceUsdMicros, "down");
   return (
     <div className={styles.section}>
-      <p className={styles.balance} data-balance={cents(view.balanceUsdCents)}>
-        {t("credit.balance", { cents: cents(view.balanceUsdCents) })}
+      <p className={styles.balance} data-balance={balance}>
+        {t("credit.balance", { cents: balance })}
       </p>
-      {view.reservedUsdCents > 0n && (
+      {view.reservedUsdMicros > 0n && (
         <p className={styles.note}>
-          {t("credit.reserved", { cents: cents(view.reservedUsdCents) })}
+          {t("credit.reserved", { cents: cents(view.reservedUsdMicros) })}
         </p>
       )}
-      <p className={styles.note}>{t("credit.cap", { cents: cents(view.capUsdCents) })}</p>
+      <p className={styles.note}>{t("credit.cap", { cents: view.capUsdCents.toString() })}</p>
       {view.isSimulated && <p className={styles.note}>{t("credit.simulated")}</p>}
       {view.history.length > 0 && (
         <section className={styles.section} id="credit-history" aria-labelledby="credit-history-h">
@@ -248,12 +252,12 @@ function CreditDetails({ view }: { readonly view: CreditView }): JSX.Element {
               <li className={styles.historyItem} key={`${String(entry.atMs)}-${String(index)}`}>
                 <span>
                   {entry.kind === "topup"
-                    ? t("credit.history.topup", { cents: cents(entry.amountUsdCents) })
+                    ? t("credit.history.topup", { cents: cents(entry.amountUsdMicros) })
                     : entry.model === undefined
-                      ? t("credit.history.useNoModel", { cents: cents(entry.amountUsdCents) })
+                      ? t("credit.history.useNoModel", { cents: cents(entry.amountUsdMicros) })
                       : t("credit.history.use", {
                           model: entry.model,
-                          cents: cents(entry.amountUsdCents),
+                          cents: cents(entry.amountUsdMicros),
                         })}
                 </span>
                 <time className={styles.note} dateTime={new Date(entry.atMs).toISOString()}>

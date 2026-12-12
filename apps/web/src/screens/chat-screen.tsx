@@ -1,4 +1,4 @@
-import { formatCkb } from "@payasyouask/core";
+import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import type {
@@ -122,16 +122,16 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
   return (
     <div className={styles.price} data-state="ready">
       <span className={styles.priceValue}>
-        {t("chat.priceShort", { cents: quote.quote.priceUsdCents.toString() })}
+        {t("chat.priceShort", { cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros) })}
       </span>
       <span className={styles.priceCompact} aria-hidden="true">
-        {t("chat.priceCompact", { cents: quote.quote.priceUsdCents.toString() })}
+        {t("chat.priceCompact", { cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros) })}
       </span>
       <Popover label={t("chat.priceInfo")} icon="info" isIconOnly placement="up">
         <p>
           {t("chat.price", {
             model: quote.model,
-            cents: quote.quote.priceUsdCents.toString(),
+            cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros),
             ckb: formatCkb(quote.quote.priceShannons),
             fee: formatCkb(quote.quote.feeShannons),
           })}
@@ -282,6 +282,7 @@ export function ChatScreen({
           onSubmit={send}
           canSend={canSend}
           sendLabel={t("chat.send")}
+          tooLongMessage={(over) => t("composer.tooLong", { over: String(over) })}
           textareaRef={textareaRef}
         >
           {quote.kind === "ready" && quote.quotes.length > 1 ? (
@@ -291,7 +292,9 @@ export function ChatScreen({
               options={quote.quotes.map((listed) => ({
                 value: listed.model,
                 label: listed.model,
-                hint: t("chat.priceShort", { cents: listed.priceUsdCents.toString() }),
+                hint: t("chat.priceShort", {
+                  cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
+                }),
               }))}
               onChange={(model) => {
                 session.selectModel(model);

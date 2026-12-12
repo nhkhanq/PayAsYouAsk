@@ -6,8 +6,8 @@ import type { QuoteTable } from "#src/quote.ts";
 const NOW_MS = 1_800_000_000_000;
 const MAX_AGE_MS = 120_000;
 const PRICES: QuoteTable = new Map([
-  ["test-model", { priceUsdCents: 1n, outputCapTokens: 1024 }],
-  ["test-image-model", { priceUsdCents: 4n, outputCapTokens: 0 }],
+  ["test-model", { priceUsdMicros: 10_000n, outputCapTokens: 1024 }],
+  ["test-image-model", { priceUsdMicros: 40_000n, outputCapTokens: 0 }],
 ]);
 
 function setup(initial: RateReading | undefined) {
@@ -35,7 +35,7 @@ describe("createQuoteBook", () => {
       ok: {
         model: "test-model",
         outputCapTokens: 1024,
-        priceUsdCents: 1n,
+        priceUsdMicros: 10_000n,
         priceShannons: 100_000_000n,
         feeShannons: 10_000_000n,
         totalShannons: 110_000_000n,
@@ -47,7 +47,7 @@ describe("createQuoteBook", () => {
   it("quotes a given number of US cents with no routing fee, for a top-up", () => {
     const { book } = setup(at(1_000_000n));
     expect(book.quoteUsdCents(500n)).toMatchObject({
-      ok: { priceUsdCents: 500n, priceShannons: 50_000_000_000n, feeShannons: 0n },
+      ok: { priceUsdMicros: 5_000_000n, priceShannons: 50_000_000_000n, feeShannons: 0n },
     });
   });
 
@@ -153,10 +153,10 @@ describe("createQuoteBook", () => {
   });
 
   it("refuses a zero or negative price when it is built, with PRICE_NOT_POSITIVE", () => {
-    for (const priceUsdCents of [0n, -1n]) {
+    for (const priceUsdMicros of [0n, -1n]) {
       const build = () =>
         createQuoteBook({
-          prices: new Map([["m", { priceUsdCents, outputCapTokens: 1 }]]),
+          prices: new Map([["m", { priceUsdMicros, outputCapTokens: 1 }]]),
           rate: () => undefined,
           feeRatePpm: 0n,
           now: () => NOW_MS,

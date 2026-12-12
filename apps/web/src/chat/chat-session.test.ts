@@ -36,7 +36,8 @@ const TOKEN = mintL402Token({
 const NOW_MS = 1_800_000_000_000;
 const QUOTE: ChatQuote = {
   model: "fast-chat",
-  priceUsdCents: 1n,
+  kind: "chat",
+  priceUsdMicros: 10_000n,
   priceShannons: 1_500_000_000n,
   feeShannons: 30_000_000n,
   validUntilMs: NOW_MS + 60_000,
@@ -125,7 +126,8 @@ function harness(options: Options = {}) {
       if (options.quotesUnavailable === true) {
         return Promise.resolve({ unavailable: "SERVICE_UNAVAILABLE" as const });
       }
-      return Promise.resolve({ ok: { isSimulated: true, quotes: [QUOTE] } });
+      const image: ChatQuote = { ...QUOTE, model: "fast-image", kind: "image" };
+      return Promise.resolve({ ok: { isSimulated: true, quotes: [QUOTE, image] } });
     },
     requestChat: (request) => {
       calls.chat.push(request.authorization);
@@ -213,6 +215,7 @@ describe("chat session: price and receipt", () => {
       kind: "ready",
       isSimulated: true,
       model: "fast-chat",
+      quotes: [QUOTE],
       quote: QUOTE,
     });
     expect(calls.pay).toHaveLength(0);
@@ -241,7 +244,7 @@ describe("chat session: price and receipt", () => {
       answer: "Hi there",
       isSimulated: true,
       receipt: {
-        priceUsdCents: 1n,
+        priceUsdMicros: 10_000n,
         priceShannons: QUOTE.priceShannons,
         feeShannons: PAID_FEE_SHANNONS,
         paymentHash: HASH,

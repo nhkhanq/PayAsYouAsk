@@ -1,4 +1,4 @@
-import { formatCkb } from "@payasyouask/core";
+import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import type { QuoteView } from "#src/chat/chat-session.ts";
@@ -11,6 +11,7 @@ import { Spinner } from "#src/components/loader.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
 import { Popover } from "#src/components/popover.tsx";
 import { ReceiptButton } from "#src/components/receipt.tsx";
+import { Select } from "#src/components/select.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
@@ -84,13 +85,13 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
   return (
     <div className={styles.price} data-state="ready">
       <span className={styles.priceValue}>
-        {t("images.priceShort", { cents: quote.quote.priceUsdCents.toString() })}
+        {t("images.priceShort", { cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros) })}
       </span>
       <Popover label={t("images.priceInfo")} icon="info" isIconOnly placement="up">
         <p>
           {t("images.price", {
             model: quote.model,
-            cents: quote.quote.priceUsdCents.toString(),
+            cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros),
             ckb: formatCkb(quote.quote.priceShannons),
             fee: formatCkb(quote.quote.feeShannons),
           })}
@@ -200,9 +201,29 @@ export function ImagesScreen({
           onSubmit={send}
           canSend={canSend}
           sendLabel={t("images.send")}
+          tooLongMessage={(over) => t("composer.tooLong", { over: String(over) })}
           sendIcon="sparkle"
           textareaRef={textareaRef}
         >
+          {quote.kind === "ready" && quote.quotes.length > 1 ? (
+            <Select
+              label={t("images.model")}
+              value={quote.model}
+              options={quote.quotes.map((listed) => ({
+                value: listed.model,
+                label: listed.model,
+                hint: t("images.priceShort", {
+                  cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
+                }),
+              }))}
+              onChange={(model) => {
+                session.selectModel(model);
+              }}
+              icon="sparkle"
+              placement="up"
+              isCompact
+            />
+          ) : null}
           <PriceChip quote={quote} />
         </Composer>
         <div className={own.funds}>

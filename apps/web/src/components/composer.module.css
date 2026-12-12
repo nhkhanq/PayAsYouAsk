@@ -88,3 +88,10 @@
   color: var(--text-subtle);
   box-shadow: none;
 }
+
+.tooLong {
+  margin: 0;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+  color: var(--state-unknown);
+}

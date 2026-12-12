@@ -53,11 +53,13 @@ export {
 } from "#src/key-backup.ts";
 export {
   convertUsdCentsToShannons,
+  convertUsdMicrosToShannons,
   FEE_RATE_PPM_DENOMINATOR,
   PRICE_CONVERSION_REFUSAL_CODES,
   quoteUse,
   routingFeeShannons,
   SHANNONS_PER_CKB,
+  USD_MICROS_PER_CENT,
   type PriceConversion,
   type PriceConversionRefusalCode,
   type UseQuote,
@@ -124,3 +126,12 @@ export {
   type SpendingLimitRefusalCode,
   type SpendingLimits,
 } from "#src/spending-limits.ts";
+export {
+  formatUsdMicrosAsCents,
+  INPUT_CAP_TOKENS,
+  isPromptWithinCap,
+  priceFromCost,
+  PROMPT_MAX_BYTES,
+  promptByteLength,
+  tokenCostUsdMicros,
+} from "#src/use-pricing.ts";

@@ -1,16 +1,24 @@
+import { INPUT_CAP_TOKENS } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
-import { CHAT_MODELS, chatQuoteTable, offeredChatModels } from "#src/chat-models.ts";
+import {
+  CHAT_MODELS,
+  chatCostAtCapUsdMicros,
+  chatQuoteTable,
+  offeredChatModels,
+} from "#src/chat-models.ts";
 
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/;
+const MARKUP_PERCENT = 20;
 
 describe("CHAT_MODELS", () => {
-  it("gives each model an https URL, a whole cap of 1 to 32768 and a price", () => {
+  it("gives each model an https URL, a whole cap of 1 to 32768 and provider prices", () => {
     for (const model of CHAT_MODELS) {
       expect(new URL(model.baseUrl).protocol).toBe("https:");
       expect(Number.isInteger(model.outputCapTokens)).toBe(true);
       expect(model.outputCapTokens).toBeGreaterThanOrEqual(1);
       expect(model.outputCapTokens).toBeLessThanOrEqual(32_768);
-      expect(model.priceUsdCents > 0n).toBe(true);
+      expect(model.inputUsdMicrosPerMillionTokens > 0n).toBe(true);
+      expect(model.outputUsdMicrosPerMillionTokens > 0n).toBe(true);
       expect(model.name).toMatch(MODEL_NAME_PATTERN);
       expect(model.providerName).toMatch(/^[a-z0-9_]+$/);
     }
@@ -23,13 +31,22 @@ describe("CHAT_MODELS", () => {
   });
 });
 
+describe("chatCostAtCapUsdMicros", () => {
+  it("costs a prompt at its cap plus an answer at its cap", () => {
+    const [fast] = CHAT_MODELS;
+    if (fast === undefined) throw new Error("expected a model");
+    // $0.10 and $0.50 per million tokens.
+    expect(INPUT_CAP_TOKENS).toBe(4160);
+    expect(chatCostAtCapUsdMicros(fast)).toBe(416n + 512n);
+  });
+});
+
 describe("offeredChatModels", () => {
   it("offers only the simulated test-model without a provider key", () => {
-    const offered = offeredChatModels(CHAT_MODELS, {});
-    expect(offered).toEqual([
+    expect(offeredChatModels(CHAT_MODELS, {}, MARKUP_PERCENT)).toEqual([
       {
         name: "test-model",
-        priceUsdCents: 1n,
+        priceUsdMicros: 10_000n,
         outputCapTokens: 1024,
         simulated: true,
         connection: undefined,
@@ -37,27 +54,47 @@ describe("offeredChatModels", () => {
     ]);
   });
 
-  it("adds every model of a provider whose key is set", () => {
-    const offered = offeredChatModels(CHAT_MODELS, { openrouter: "key" });
-    const expected = CHAT_MODELS.filter((model) => model.providerName === "openrouter");
-    expect(offered.map((model) => model.name)).toEqual([
-      "test-model",
-      ...expected.map((model) => model.name),
-    ]);
-    expect(offered.filter((model) => !model.simulated)).toHaveLength(expected.length);
+  it("offers every model of a provider whose key is set, and then no simulated one", () => {
+    const offered = offeredChatModels(CHAT_MODELS, { openrouter: "key" }, MARKUP_PERCENT);
+    expect(offered.map((model) => model.name)).toEqual(CHAT_MODELS.map((model) => model.name));
+    expect(offered.every((model) => !model.simulated)).toBe(true);
   });
 
   it("ignores keys of providers no model uses", () => {
-    expect(offeredChatModels(CHAT_MODELS, { example: "key" })).toHaveLength(1);
+    expect(offeredChatModels(CHAT_MODELS, { example: "key" }, MARKUP_PERCENT)).toHaveLength(1);
+  });
+
+  it("never sells a use below its cost at the caps plus the markup", () => {
+    for (const markupPercent of [0, 20, 50]) {
+      for (const offered of offeredChatModels(CHAT_MODELS, { openrouter: "k" }, markupPercent)) {
+        const model = offered.connection?.model;
+        if (model === undefined) throw new Error("expected a provider model");
+        const cost = chatCostAtCapUsdMicros(model);
+        expect(offered.priceUsdMicros * 100n).toBeGreaterThanOrEqual(
+          cost * BigInt(100 + markupPercent),
+        );
+      }
+    }
+  });
+
+  it("prices fast-chat at 0.12 cents and premium-chat at 2.23 cents with a 20% markup", () => {
+    const prices = offeredChatModels(CHAT_MODELS, { openrouter: "k" }, MARKUP_PERCENT).map(
+      (model) => [model.name, model.priceUsdMicros],
+    );
+    expect(prices).toEqual([
+      ["fast-chat", 1_200n],
+      ["premium-chat", 22_300n],
+    ]);
   });
 });
 
 describe("chatQuoteTable", () => {
   it("prices each offered model with its cap", () => {
-    const table = chatQuoteTable(offeredChatModels(CHAT_MODELS, { openrouter: "key" }));
-    for (const model of CHAT_MODELS) {
+    const offered = offeredChatModels(CHAT_MODELS, { openrouter: "key" }, MARKUP_PERCENT);
+    const table = chatQuoteTable(offered);
+    for (const model of offered) {
       expect(table.get(model.name)).toEqual({
-        priceUsdCents: model.priceUsdCents,
+        priceUsdMicros: model.priceUsdMicros,
         outputCapTokens: model.outputCapTokens,
       });
     }

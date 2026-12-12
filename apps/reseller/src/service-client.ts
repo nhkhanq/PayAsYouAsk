@@ -26,7 +26,7 @@ export type TopUpReply =
   | { readonly unknown: string };
 
 export type ConfirmReply =
-  | { readonly ok: { readonly balanceUsdCents: bigint } }
+  | { readonly ok: { readonly balanceUsdMicros: bigint } }
   | { readonly refuse: ServiceConfirmRefusalCode }
   | { readonly unknown: string };
 
@@ -117,10 +117,12 @@ export function createServiceClient(options: {
     async confirmTopUp(paymentHashHex) {
       const answer = await post(`/v1/credit/topups/${paymentHashHex}/confirm`, {});
       if ("unknown" in answer) return answer;
-      const balanceUsdCents = amountOf(answer.body.balanceUsdCents);
+      const balanceUsdMicros = amountOf(answer.body.balanceUsdMicros);
       const isCredited =
-        answer.status === 200 && answer.body.status === "credited" && balanceUsdCents !== undefined;
-      if (isCredited) return { ok: { balanceUsdCents } };
+        answer.status === 200 &&
+        answer.body.status === "credited" &&
+        balanceUsdMicros !== undefined;
+      if (isCredited) return { ok: { balanceUsdMicros } };
       const refuse = refusalOf(SERVICE_CONFIRM_REFUSAL_CODES, answer.body);
       return refuse === undefined || answer.status >= 500 ? unknownOf(answer) : { refuse };
     },

@@ -83,10 +83,10 @@ describe("isCreditAccountId", () => {
 describe("checkCreditTopUp", () => {
   const check = (balance: bigint, pending: bigint, value: bigint, cap = 1000n) =>
     checkCreditTopUp({
-      balanceUsdCents: balance,
-      pendingUsdCents: pending,
-      valueUsdCents: value,
-      capUsdCents: cap,
+      balanceUsdMicros: balance,
+      pendingUsdMicros: pending,
+      valueUsdMicros: value,
+      capUsdMicros: cap,
     });
 
   it("accepts a value that brings the credit exactly to the cap", () => {

@@ -114,10 +114,10 @@ function testGate(
     l402RootKey: new Uint8Array(32).fill(0xcd),
     node,
     usedTokens: createMemoryUsedTokenStore(),
-    // 1 US cent per CKB, observed now.
+    // 1 US cent per CKB, observed a millisecond ago: a reading from the future is stale.
     quotes: createQuoteBook({
       prices,
-      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: now() }),
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: now() - 1 }),
       feeRatePpm: 100_000n,
       now,
       maxRateAgeMs: 120_000,
@@ -498,7 +498,7 @@ describe("POST /v1/chat", () => {
   });
 
   it("answers each offered chat model with a stream", async () => {
-    const offered = offeredChatModels(CHAT_MODELS, { openrouter: "test-openrouter-key" });
+    const offered = offeredChatModels(CHAT_MODELS, { openrouter: "test-openrouter-key" }, 20);
     const models = offered.map((model) => model.name);
     const fake = fakeInvoiceNode();
     const service = await startService(
@@ -664,6 +664,8 @@ describe("POST /v1/chat", () => {
         JSON.stringify({ model: "test-model", prompt: "x".repeat(17 * 1024) }),
         "BODY_TOO_LARGE",
       ],
+      [{}, JSON.stringify({ model: "test-model", prompt: "x".repeat(4097) }), "PROMPT_TOO_LONG"],
+      [{}, JSON.stringify({ model: "test-model", prompt: "ệ".repeat(1366) }), "PROMPT_TOO_LONG"],
       [{}, JSON.stringify({ model: "no-such-model", prompt: "x" }), "MODEL_UNKNOWN"],
       [{ "idempotency-key": "has spaces" }, CHAT_BODY, "IDEMPOTENCY_KEY_INVALID"],
     ];
@@ -781,10 +783,10 @@ async function startImages(budget?: UsageLedger, moderation?: Moderation) {
     generator: () =>
       Promise.resolve({ ok: { bytes: SIMULATED_PNG, mimeType: "image/png" }, simulated: true }),
     l402RootKey: new Uint8Array(32).fill(0xcd),
-    // 1 US cent per CKB, observed now.
+    // 1 US cent per CKB, observed a millisecond ago: a reading from the future is stale.
     quotes: createQuoteBook({
       prices: PLACEHOLDER_IMAGE_QUOTE_TABLE,
-      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() }),
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1 }),
       feeRatePpm: 100_000n,
       now: () => Date.now(),
       maxRateAgeMs: 120_000,
@@ -853,6 +855,15 @@ afterEach(() => {
 });
 
 describe("image routes", () => {
+  it("refuses a prompt above the cap with 400 PROMPT_TOO_LONG, creating no invoice", async () => {
+    const images = await startImages();
+    const body = JSON.stringify({ model: "test-image-model", prompt: "x".repeat(4097) });
+    const { response, body: json } = await images.create({}, body);
+    expect(response.status).toBe(400);
+    expect(json).toEqual({ error: "PROMPT_TOO_LONG" });
+    expect(images.preimages).toHaveLength(0);
+  });
+
   it("answers an image request with 402, a challenge, the price and the payment hash", async () => {
     const images = await startImages();
     const { response, body, hash, token } = await images.create();
@@ -1022,7 +1033,7 @@ describe("GET /v1/quotes", () => {
     return { state, service };
   }
 
-  it("lists each model's price in US cents and CKB, fee and validity, as strings", async () => {
+  it("lists each model's kind, price in US dollars and CKB, fee and validity", async () => {
     const { service } = await startQuotes();
     const response = await fetch(`${service}/v1/quotes`);
     expect(response.status).toBe(200);
@@ -1031,7 +1042,8 @@ describe("GET /v1/quotes", () => {
       quotes: [
         {
           model: "test-model",
-          priceUsdCents: "1",
+          kind: "chat",
+          priceUsdMicros: "10000",
           priceShannons: "100000000",
           feeShannons: "10000000",
           totalShannons: "110000000",
@@ -1041,7 +1053,8 @@ describe("GET /v1/quotes", () => {
         },
         {
           model: "test-image-model",
-          priceUsdCents: "4",
+          kind: "image",
+          priceUsdMicros: "40000",
           priceShannons: "400000000",
           feeShannons: "40000000",
           totalShannons: "440000000",
@@ -1592,7 +1605,7 @@ describe("response headers and cross-origin rules", () => {
         serveUse: echoUse,
         quotes: createQuoteBook({
           prices: PLACEHOLDER_QUOTE_TABLE,
-          rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() }),
+          rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1 }),
           feeRatePpm: 100_000n,
           now: () => Date.now(),
           maxRateAgeMs: 120_000,
@@ -1694,7 +1707,7 @@ describe("credit routes", () => {
     });
     const quotes = createQuoteBook({
       prices: PLACEHOLDER_QUOTE_TABLE,
-      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() }),
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1 }),
       feeRatePpm: 100_000n,
       now: Date.now,
       maxRateAgeMs: 120_000,
@@ -1765,7 +1778,7 @@ describe("credit routes", () => {
       const response = await fetch(`${service}/v1/credit`, {
         headers: { authorization: `Credit ${CREDIT_KEY}` },
       });
-      return ((await response.json()) as { balanceUsdCents: string }).balanceUsdCents;
+      return ((await response.json()) as { balanceUsdMicros: string }).balanceUsdMicros;
     };
     return { service, fake, budget, json, topUp, redeem, withKey, balance };
   }
@@ -1785,7 +1798,7 @@ describe("credit routes", () => {
     expect(confirmed.status).toBe(200);
     expect(await confirmed.json()).toEqual({
       status: "credited",
-      balanceUsdCents: "500",
+      balanceUsdMicros: "5000000",
       heldBy: "PayAsYouAsk",
     });
     const view = await fetch(`${credit.service}/v1/credit`, {
@@ -1794,11 +1807,11 @@ describe("credit routes", () => {
     expect(view.status).toBe(200);
     expect(await view.json()).toMatchObject({
       heldBy: "PayAsYouAsk",
-      balanceUsdCents: "500",
-      reservedUsdCents: "0",
-      pendingTopUpUsdCents: "0",
+      balanceUsdMicros: "5000000",
+      reservedUsdMicros: "0",
+      pendingTopUpUsdMicros: "0",
       capUsdCents: "1000",
-      history: [{ kind: "topup", amountUsdCents: "500", balanceAfterUsdCents: "500" }],
+      history: [{ kind: "topup", amountUsdMicros: "5000000", balanceAfterUsdMicros: "5000000" }],
       simulated: true,
     });
   });
@@ -1846,18 +1859,22 @@ describe("credit routes", () => {
     const response = await credit.withKey("/v1/chat", CHAT_BODY);
     expect(response.status).toBe(200);
     expect(response.headers.get("x-credit-held-by")).toBe("PayAsYouAsk");
-    expect(response.headers.get("x-credit-price-usd-cents")).toBe("1");
-    expect(response.headers.get("x-credit-charged-usd-cents")).toBeNull();
+    expect(response.headers.get("x-credit-price-usd-micros")).toBe("10000");
+    expect(response.headers.get("x-credit-charged-usd-micros")).toBeNull();
     const answer = await readAnswer(response);
     expect(answer.text).toBe("echo a private prompt");
-    expect(answer.last).toMatchObject({ done: true, chargedUsdCents: "1", heldBy: "PayAsYouAsk" });
-    expect(await credit.balance()).toBe("499");
+    expect(answer.last).toMatchObject({
+      done: true,
+      chargedUsdMicros: "10000",
+      heldBy: "PayAsYouAsk",
+    });
+    expect(await credit.balance()).toBe("4990000");
     const view = await fetch(`${credit.service}/v1/credit`, {
       headers: { authorization: `Credit ${CREDIT_KEY}` },
     });
     expect(((await view.json()) as { history: unknown[] }).history.at(-1)).toMatchObject({
       kind: "use",
-      amountUsdCents: "1",
+      amountUsdMicros: "10000",
       model: "test-model",
     });
   });
@@ -1869,10 +1886,10 @@ describe("credit routes", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
     expect(response.headers.get("x-credit-held-by")).toBe("PayAsYouAsk");
-    expect(response.headers.get("x-credit-charged-usd-cents")).toBe("4");
+    expect(response.headers.get("x-credit-charged-usd-micros")).toBe("40000");
     expect(response.headers.get("x-simulated")).toBe("true");
     expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
-    expect(await credit.balance()).toBe("496");
+    expect(await credit.balance()).toBe("4960000");
   });
 
   it("charges nothing for a refused or failed image", async () => {
@@ -1891,7 +1908,7 @@ describe("credit routes", () => {
     const failed = await credit.withKey("/v1/images", IMAGE_BODY);
     expect(failed.status).toBe(503);
     expect(await failed.json()).toMatchObject({ error: "IMAGE_NOT_DELIVERED" });
-    expect(await credit.balance()).toBe("500");
+    expect(await credit.balance()).toBe("5000000");
   });
 
   it("charges nothing when the provider fails before the first delta", async () => {
@@ -1906,7 +1923,7 @@ describe("credit routes", () => {
     const response = await credit.withKey("/v1/chat", CHAT_BODY);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: "ANSWER_UNAVAILABLE" });
-    expect(await credit.balance()).toBe("500");
+    expect(await credit.balance()).toBe("5000000");
   });
 
   it("charges nothing for an answer cut mid-stream", async () => {
@@ -1924,7 +1941,7 @@ describe("credit routes", () => {
       error: "ANSWER_INTERRUPTED",
       notCharged: true,
     });
-    expect(await credit.balance()).toBe("500");
+    expect(await credit.balance()).toBe("5000000");
   });
 
   it("charges nothing when the client disconnects during the answer", async () => {
@@ -1956,7 +1973,7 @@ describe("credit routes", () => {
     controller.abort();
     await aborted;
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(await credit.balance()).toBe("500");
+    expect(await credit.balance()).toBe("5000000");
   });
 
   it("refuses 402 CREDIT_INSUFFICIENT with no provider call and no cap unit held", async () => {
@@ -2012,7 +2029,7 @@ describe("credit routes", () => {
     const refused = await credit.withKey("/v1/chat", CHAT_BODY);
     expect(refused.status).toBe(503);
     expect(await refused.json()).toMatchObject({ error: "MODEL_CAP_REACHED" });
-    expect(await credit.balance()).toBe("500");
+    expect(await credit.balance()).toBe("5000000");
   });
 
   it("serves one of two concurrent uses on a balance of 1 cent", async () => {
@@ -2049,7 +2066,7 @@ describe("credit routes", () => {
       expect(refused.status).toBe(422);
       expect(await refused.json()).toMatchObject({ error: "CONTENT_REFUSED", category: "hate" });
     }
-    expect(await credit.balance()).toBe("500");
+    expect(await credit.balance()).toBe("5000000");
   });
 
   it("has no credit routes when the credit option is not given", async () => {

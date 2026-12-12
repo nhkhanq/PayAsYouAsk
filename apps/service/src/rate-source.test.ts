@@ -85,7 +85,7 @@ describe("createRateProvider", () => {
     await provider.refresh();
     const quoteAt = (nowMs: number) =>
       buildRateQuote({
-        priceUsdCents: 1n,
+        priceUsdMicros: 10_000n,
         reading: provider.current(),
         feeRatePpm: 0n,
         nowMs,
@@ -101,7 +101,7 @@ describe("createRateProvider", () => {
     await provider.refresh();
     expect(
       buildRateQuote({
-        priceUsdCents: 1n,
+        priceUsdMicros: 10_000n,
         reading: provider.current(),
         feeRatePpm: 0n,
         nowMs: NOW_MS,

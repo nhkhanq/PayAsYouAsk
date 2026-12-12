@@ -637,14 +637,14 @@ describe("POST /v1/redeem-credit", () => {
 
   it("answers 200 credited with the balance, held by PayAsYouAsk", async () => {
     const { url, calls } = await startCredit({
-      credited: { valueUsdCents: 500n, balanceUsdCents: 700n },
+      credited: { valueUsdCents: 500n, balanceUsdMicros: 7_000_000n },
     });
     const response = await post(`${url}/v1/redeem-credit`, { code: "PAYA-X", accountId: ACCOUNT });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       status: "credited",
       valueUsdCents: "500",
-      balanceUsdCents: "700",
+      balanceUsdMicros: "7000000",
       heldBy: "PayAsYouAsk",
     });
     expect(calls).toEqual([{ code: "PAYA-X", accountId: ACCOUNT }]);

@@ -72,7 +72,6 @@ export type ImageIntervals = {
 
 export type ImageSessionPorts = {
   readonly servicePubkey: string | undefined;
-  readonly model: string;
   readonly fetchQuote: () => Promise<QuotesResult>;
   readonly requestImage: (request: ImageRequest) => Promise<ImageReply>;
   readonly readStatus: (paymentHash: string) => Promise<ImageJobStatus>;
@@ -94,6 +93,7 @@ export type ImageSession = {
   readonly getState: () => ImageState;
   readonly subscribe: (listener: () => void) => () => void;
   readonly start: () => Promise<void>;
+  readonly selectModel: (model: string) => void;
   readonly send: (prompt: string) => Promise<void>;
   readonly checkAgain: () => Promise<void>;
   readonly stop: () => void;
@@ -104,7 +104,7 @@ type Pending = {
   readonly invoice: string;
   readonly token: string;
   readonly paymentHash: string;
-  readonly priceUsdCents: bigint;
+  readonly priceUsdMicros: bigint;
   readonly priceShannons: bigint;
   readonly feeShannons: bigint;
   /** Sent, or reported by the node: from then on it is polled, never sent again. */
@@ -161,8 +161,10 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
       const flooredMs = Math.max(delayMs, intervals.quoteRefreshMinMs);
       cancelRefresh = ports.scheduleQuoteRefresh(() => void refreshQuote(), flooredMs);
     };
-    const quote =
-      "ok" in result ? result.ok.quotes.find((listed) => listed.model === ports.model) : undefined;
+    const quotes =
+      "ok" in result ? result.ok.quotes.filter((listed) => listed.kind === "image") : [];
+    const shown = state.quote.kind === "ready" ? state.quote.model : undefined;
+    const quote = quotes.find((listed) => listed.model === shown) ?? quotes[0];
     if (!("ok" in result) || quote === undefined) {
       setState({ ...state, quote: { kind: "unavailable" } });
       schedule(0);
@@ -171,7 +173,7 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
     const { isSimulated } = result.ok;
     setState({
       ...state,
-      quote: { kind: "ready", isSimulated, quotes: [quote], model: quote.model, quote },
+      quote: { kind: "ready", isSimulated, quotes, model: quote.model, quote },
     });
     schedule(quote.validUntilMs - ports.nowMs());
   }
@@ -215,7 +217,7 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
   ): Promise<void> {
     record.preimageHex = preimageHex;
     record.receipt = {
-      priceUsdCents: record.priceUsdCents,
+      priceUsdMicros: record.priceUsdMicros,
       priceShannons: record.priceShannons,
       feeShannons: payment.fee,
       paymentHash: record.paymentHash,
@@ -345,7 +347,7 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
       invoice: challenge.invoice,
       token: challenge.token,
       paymentHash,
-      priceUsdCents: quote.priceUsdCents,
+      priceUsdMicros: quote.priceUsdMicros,
       priceShannons: challenge.priceShannons,
       feeShannons: challenge.feeShannons,
       isSent: false,
@@ -395,6 +397,11 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
         await refreshQuote();
         await readFunds();
       }),
+    selectModel(model) {
+      if (state.quote.kind !== "ready") return;
+      const quote = state.quote.quotes.find((listed) => listed.model === model);
+      if (quote !== undefined) setState({ ...state, quote: { ...state.quote, model, quote } });
+    },
     send: (prompt) => exclusive(() => sendPrompt(prompt)),
     checkAgain: () =>
       exclusive(async () => {

@@ -34,7 +34,7 @@ function sampleState(): CreditState {
     amountShannons: 50_000_000_000n,
   });
   ledger.creditTopUp(HASH, NOW);
-  ledger.reserveUse(ACCOUNT, "use-1", 4n);
+  ledger.reserveUse(ACCOUNT, "use-1", 40_000n);
   ledger.commitUse("use-1", "test-image-model", NOW + 1);
   return ledger.exportState();
 }
@@ -44,9 +44,29 @@ describe("credit store", () => {
     const file = tempFile();
     const state = sampleState();
     await saveCreditState(file, state);
-    expect(readFileSync(file, "utf8")).toContain('"balanceUsdCents":"496"');
+    expect(readFileSync(file, "utf8")).toContain('"balanceUsdMicros":"4960000"');
     expect(loadCreditState(file)).toEqual(state);
     expect(readdirSync(join(file, ".."))).toEqual(["credit.json"]);
+  });
+
+  it("reads a file written in whole cents as millionths of a dollar", () => {
+    const file = tempFile();
+    mkdirSync(join(file, ".."), { recursive: true });
+    const history = [
+      { kind: "topup", amountUsdCents: "500", atMs: NOW, balanceAfterUsdCents: "500" },
+      { kind: "use", amountUsdCents: "4", model: "m", atMs: NOW, balanceAfterUsdCents: "496" },
+    ];
+    writeFileSync(
+      file,
+      JSON.stringify({ accounts: { [ACCOUNT]: { balanceUsdCents: "496", history } }, topUps: [] }),
+    );
+    const account = loadCreditState(file).accounts[ACCOUNT];
+    expect(account?.balanceUsdMicros).toBe(4_960_000n);
+    expect(account?.history.map((entry) => entry.amountUsdMicros)).toEqual([5_000_000n, 40_000n]);
+    expect(account?.history.map((entry) => entry.balanceAfterUsdMicros)).toEqual([
+      5_000_000n,
+      4_960_000n,
+    ]);
   });
 
   it("starts empty when the file is missing", () => {
@@ -60,8 +80,8 @@ describe("credit store", () => {
     for (const content of [
       "{not json",
       '{"accounts":[],"topUps":[]}',
-      saved.replace('"balanceUsdCents":"496"', '"balanceUsdCents":496'),
-      saved.replace('"balanceUsdCents":"496"', '"balanceUsdCents":"-496"'),
+      saved.replace('"balanceUsdMicros":"4960000"', '"balanceUsdMicros":4960000'),
+      saved.replace('"balanceUsdMicros":"4960000"', '"balanceUsdMicros":"-4960000"'),
       saved.replace(`"paymentHashHex":"${HASH}",`, ""),
       saved.replace('"status":"credited"', '"status":"maybe"'),
       saved.replace(ACCOUNT, "not-an-account"),

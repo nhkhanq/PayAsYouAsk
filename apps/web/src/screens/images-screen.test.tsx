@@ -13,7 +13,8 @@ import { ImagesScreen } from "#src/screens/images-screen.tsx";
 const HASH = `0x${"12".repeat(32)}`;
 const QUOTE: ChatQuote = {
   model: "test-image-model",
-  priceUsdCents: 4n,
+  kind: "image",
+  priceUsdMicros: 40_000n,
   priceShannons: 6_000_000_000n,
   feeShannons: 120_000_000n,
   validUntilMs: 1_800_000_060_000,
@@ -30,7 +31,7 @@ const DELIVERED: ImageItem = {
   imageUrl: "data:image/png;base64,iVBORw0KGgo=",
   isSimulated: true,
   receipt: {
-    priceUsdCents: 4n,
+    priceUsdMicros: 40_000n,
     priceShannons: QUOTE.priceShannons,
     feeShannons: 6_000_000n,
     paymentHash: HASH,
@@ -60,6 +61,7 @@ function fixedSession(state: ImageState): ImageSession {
     getState: () => state,
     subscribe: () => () => undefined,
     start: () => Promise.resolve(),
+    selectModel: () => undefined,
     send: () => Promise.resolve(),
     checkAgain: () => Promise.resolve(),
     stop: () => undefined,
