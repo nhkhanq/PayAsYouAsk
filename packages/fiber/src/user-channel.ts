@@ -26,6 +26,10 @@ import type {
 } from "#src/rpc-types.ts";
 
 const PER_THOUSAND = 1000n;
+// send_payment_with_router takes no max_fee_rate and keeps fnn's default of 5 per thousand
+// (README:810), so a route whose fee is a reseller's commission is sent without pinning.
+const ROUTER_MAX_FEE_RATE_PER_THOUSAND = 5n;
+const ROUTER_FEE_TOO_HIGH_PATTERN = /max_fee_amount is too low/i;
 // fnn answers so for a route whose fee is above max_fee_rate, or one not yet gossiped.
 const NO_PATH_PATTERN = /no path found/i;
 const PAYMENT_NOT_FOUND_PATTERN = /not found/i;
@@ -164,23 +168,31 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
     input: PayInput,
     paymentHash: string,
     pollOptions?: PaymentPollOptions,
-  ): Promise<PayResult> {
+  ): Promise<PayResult | "FEE_ABOVE_ROUTER_CAP"> {
     const noRouteYet = (): PayResult => {
       logger?.(`payment ${paymentHash} wait PAY_NO_ROUTE_YET`);
       return { wait: "PAY_NO_ROUTE_YET", paymentHash };
     };
-    const send = async (deltaMs?: bigint): Promise<PayResult | "EXPIRY_TOO_SMALL"> => {
+    const send = async (
+      deltaMs?: bigint,
+    ): Promise<PayResult | "EXPIRY_TOO_SMALL" | "FEE_ABOVE_ROUTER_CAP"> => {
       const router = await buildPinned(route, input.quote.amountShannons, deltaMs);
       if (router === undefined) return noRouteYet();
       if (routeFeeShannons(router) > input.quote.routingFeeShannons) {
         logger?.(`payment ${paymentHash} refused PAY_FEE_ABOVE_QUOTE`);
         return { refuse: "PAY_FEE_ABOVE_QUOTE" };
       }
+      const routerCap = maxFeeShannons(
+        input.quote.amountShannons,
+        ROUTER_MAX_FEE_RATE_PER_THOUSAND,
+      );
+      if (routeFeeShannons(router) > routerCap) return "FEE_ABOVE_ROUTER_CAP";
       try {
         await client.sendPaymentWithRouter({ invoice: input.invoice, router });
       } catch (error) {
         // A refusal sent nothing, so the same invoice may be tried again; otherwise poll it.
         if (error instanceof FiberRpcError && !isOutcomeUnknown(error)) {
+          if (ROUTER_FEE_TOO_HIGH_PATTERN.test(error.message)) return "FEE_ABOVE_ROUTER_CAP";
           const isTooSmall = EXPIRY_TOO_SMALL_PATTERN.test(error.message);
           return deltaMs !== undefined && isTooSmall ? "EXPIRY_TOO_SMALL" : noRouteYet();
         }
@@ -294,7 +306,9 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
         return check;
       }
       if (input.route !== undefined) {
-        return payPinned(input.route, input, paymentHash, pollOptions);
+        const pinned = await payPinned(input.route, input, paymentHash, pollOptions);
+        if (pinned !== "FEE_ABOVE_ROUTER_CAP") return pinned;
+        logger?.(`payment ${paymentHash} fee above the pinned route's cap, sending unpinned`);
       }
       const params = { invoice, max_fee_rate: maxFeeRatePerThousand };
       const noRouteYet = (): PayResult => {
