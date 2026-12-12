@@ -35,7 +35,7 @@ the route), list and close channels cooperatively, and poll every operation to o
 | `src/smoke/invoice-smoke.ts`      | Creates, reads and cancels one invoice on a real node                       |
 | `src/fiber-js-transport.ts`       | The same transport over fiber-js `invokeCommand`, errors coded and redacted |
 | `src/in-page-node.ts`             | `startInPageNode`: start or restore, refuse a node whose storage was lost   |
-| `src/user-channel.ts`             | `createUserChannelOps`: open one-way, pay with a fee cap, list, close       |
+| `src/user-channel.ts`             | `createUserChannelOps`: open one-way, pay, pin a route, list, close         |
 | `src/external-funding.ts`         | Open a channel the user's wallet funds; submit once, or abandon the opening |
 | `src/node-lifecycle.ts`           | `createNodeLifecycle`: keys, restore, reconnect, pause, one tracked payment |
 | `src/smoke/user-channel-smoke.ts` | Open, pay three invoices, list and close against a real `fnn`               |

@@ -87,6 +87,8 @@ uses the same proxy.
 | `src/chat/chat-session.ts`          | One paid message at a time: price, payment, answer, receipt and balance                        |
 | `src/chat/service-client.ts`        | Quotes, the 402 challenge and the streamed answer, through `/service`                          |
 | `src/chat/pending-chat.ts`          | The message whose payment or answer is not settled, saved before paying                        |
+| `src/images/image-session.ts`       | One image at a time: price, hold payment, held, then delivered and charged, or not charged     |
+| `src/images/image-client.ts`        | The image challenge, job status, content and hold channel, through `/service`                  |
 | `src/styles/tokens.css`             | Design tokens: every color, space, radius and size comes from here                             |
 | `src/styles/fonts.css`              | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)                                     |
 
@@ -352,3 +354,29 @@ price and fee are not above the price shown; otherwise nothing is paid and the n
   delivered, the receipt stays and no second answer is shown.
 
 Free tries and spending limits are not part of this screen yet.
+
+## Images
+
+`#/images` shows the price of the next image before it is made (US cents, CKB, the reseller's fee; a simulated price
+is labelled). "Hold payment and make image" asks the service for a hold invoice (`POST /service/v1/images`, answered
+with `402`) and pays it from the user's channel only when its price and fee are not above the price shown.
+
+- **Held, never spent, until the outcome is known.** While the image is made the payment stays `Inflight` on the
+  user's node: the screen says the amount is **held** in the channel, and the balance shown still includes it, with
+  the held part named. The state follows `GET /service/v1/images/<paymentHash>`: payment held, generating, then an
+  outcome.
+- **Delivered means charged.** Only when the node reports `Success` with the preimage is the image shown as delivered
+  and charged, with a receipt (price, fee actually paid, payment hash, time). It is then fetched with
+  `Authorization: L402 <token>:<preimage>`; a failed download can be fetched again with the same payment.
+- **Not charged names its reason.** A refused prompt (`CONTENT_REFUSED`) or a failure (`GENERATION_FAILED`,
+  `HOLD_LIMIT_REACHED`, `INVOICE_EXPIRED`, `SERVICE_STOPPING`, or `PAYMENT_FAILED` when the payment failed on the way)
+  releases the hold: the balance shown is unchanged.
+- **Never paid twice.** If the outcome cannot be confirmed in time the image says "We can't confirm yet" and "Check
+  again" polls the same payment. Only a payment that was never sent is sent again, with the same invoice.
+- **Pinned to the hold channel.** When `GET /service/v1/routes` names the service's hold channel for the reseller,
+  the payment is pinned to it with `build_router`, asking a final expiry of 240 minutes (a hop's default
+  `tlc_expiry_delta`); if the node refuses that expiry, the route is built with its default. Without a named hold
+  channel the payment is not pinned.
+- **The gallery lives in this page.** Each image keeps its receipt until the page is closed. A reload during a hold
+  forgets the image here; the service still ends the hold delivered or not charged, and a delivered image is then
+  charged but not shown.

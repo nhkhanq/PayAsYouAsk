@@ -3,6 +3,7 @@ import { createFiberClient } from "#src/fiber-rpc-client.ts";
 import { createFiberJsTransport } from "#src/fiber-js-transport.ts";
 import { channelJson, fakeNode, type FakeHandler } from "#src/fixtures/fake-fiber-js.ts";
 import {
+  BUILD_ROUTER_NO_PATH,
   GET_PAYMENT_FAILED,
   GET_PAYMENT_SUCCESS,
   NEW_INVOICE_SHA256,
@@ -238,6 +239,95 @@ describe("pay", () => {
     const result = await ops.waitForPayment(INVOICE_HASH);
     expect(result).toMatchObject({ outcome: "reached", paymentHash: INVOICE_HASH });
     expect(sends()).toEqual([]);
+  });
+});
+
+describe("pay on a pinned route", () => {
+  const OUTPOINT = `0x${"91".repeat(32)}00000000`;
+  const ROUTE = {
+    hops: [{ pubkey: RESELLER }, { pubkey: SERVICE, channel_outpoint: OUTPOINT }],
+    finalTlcExpiryDeltaMs: 14_400_000n,
+  };
+  const hop = (target: string, amount: bigint) => ({
+    target,
+    channel_outpoint: OUTPOINT,
+    amount_received: `0x${amount.toString(16)}`,
+    incoming_tlc_expiry: "0x5265c00",
+  });
+  const routed = (feeShannons: bigint) => ({
+    router_hops: [hop(RESELLER, AMOUNT_SHANNONS + feeShannons), hop(SERVICE, AMOUNT_SHANNONS)],
+  });
+  const pinnedInput = { invoice: INVOICE, quote: QUOTE, maxFeeRatePerThousand: 150n, route: ROUTE };
+
+  it("builds the route with the final expiry, sends on it once, and polls", async () => {
+    const { ops, node, sends } = setup(
+      payHandlers({
+        ["build_router"]: () => routed(QUOTE.routingFeeShannons),
+        ["send_payment_with_router"]: () => SEND_PAYMENT_DRY_RUN.reply.result,
+      }),
+    );
+    const result = await ops.pay(pinnedInput);
+    expect(result).toMatchObject({ outcome: "reached", paymentHash: INVOICE_HASH });
+    expect(node.calls[1]?.args).toEqual([
+      { amount: "0x5f5e100", hops_info: ROUTE.hops, final_tlc_expiry_delta: "0xdbba00" },
+    ]);
+    expect(node.calls.filter((call) => call.name === "send_payment_with_router")).toHaveLength(1);
+    expect(sends()).toHaveLength(0);
+  });
+
+  it("refuses a route whose fee is above the quote, without sending", async () => {
+    const { ops, node } = setup(
+      payHandlers({ ["build_router"]: () => routed(QUOTE.routingFeeShannons + 1n) }),
+    );
+    expect(await ops.pay(pinnedInput)).toEqual({ refuse: "PAY_FEE_ABOVE_QUOTE" });
+    expect(node.calls.map((call) => call.name)).not.toContain("send_payment_with_router");
+  });
+
+  it("sends again on fnn's default expiry when the hop refuses the final expiry", async () => {
+    const tooSmall = "route hop incoming_tlc_expiry is too small";
+    let sent = 0;
+    const { ops, node } = setup(
+      payHandlers({
+        ["build_router"]: () => routed(QUOTE.routingFeeShannons),
+        ["send_payment_with_router"]: () => {
+          sent += 1;
+          return sent === 1 ? rpcError(tooSmall) : SEND_PAYMENT_DRY_RUN.reply.result;
+        },
+      }),
+    );
+    const result = await ops.pay(pinnedInput);
+    expect(result).toMatchObject({ outcome: "reached", paymentHash: INVOICE_HASH });
+    expect(sent).toBe(2);
+    const builds = node.calls.filter((call) => call.name === "build_router");
+    expect(builds.map((call) => call.args[0])).toEqual([
+      { amount: "0x5f5e100", hops_info: ROUTE.hops, final_tlc_expiry_delta: "0xdbba00" },
+      { amount: "0x5f5e100", hops_info: ROUTE.hops },
+    ]);
+  });
+
+  it("waits, without polling, when the pinned send is refused for another reason", async () => {
+    const { ops, node } = setup(
+      payHandlers({
+        ["build_router"]: () => routed(QUOTE.routingFeeShannons),
+        ["send_payment_with_router"]: () => rpcError("Send payment error: channel not ready"),
+      }),
+    );
+    const result = await ops.pay(pinnedInput);
+    expect(result).toEqual({ wait: "PAY_NO_ROUTE_YET", paymentHash: INVOICE_HASH });
+    expect(node.calls.map((call) => call.name)).not.toContain("get_payment");
+  });
+
+  it("builds again with fnn's default expiry, then waits when no route exists", async () => {
+    const { ops, node } = setup(
+      payHandlers({ ["build_router"]: () => rpcError(BUILD_ROUTER_NO_PATH.reply.error.message) }),
+    );
+    const result = await ops.pay(pinnedInput);
+    expect(result).toEqual({ wait: "PAY_NO_ROUTE_YET", paymentHash: INVOICE_HASH });
+    const builds = node.calls.filter((call) => call.name === "build_router");
+    expect(builds.map((call) => call.args)).toEqual([
+      [{ amount: "0x5f5e100", hops_info: ROUTE.hops, final_tlc_expiry_delta: "0xdbba00" }],
+      [{ amount: "0x5f5e100", hops_info: ROUTE.hops }],
+    ]);
   });
 });
 

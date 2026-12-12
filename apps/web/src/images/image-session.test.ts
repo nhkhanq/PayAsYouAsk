@@ -1,0 +1,207 @@
+import { mintL402Token } from "@payasyouask/core";
+import type {
+  LifecyclePayResult,
+  PaymentOutcome,
+  PaymentResult,
+  PayInput,
+} from "@payasyouask/fiber";
+import { describe, expect, it } from "vitest";
+import type { ChatChallenge, ChatQuote } from "#src/chat/service-client.ts";
+import type { ImageContent, ImageJobStatus } from "#src/images/image-client.ts";
+import {
+  createImageSession,
+  type ChannelFunds,
+  type ImageItem,
+  type ImageSessionPorts,
+} from "#src/images/image-session.ts";
+
+const SERVICE_PUBKEY = `02${"bb".repeat(32)}`;
+const HASH = `0x${"12".repeat(32)}`;
+const PREIMAGE = `0x${"34".repeat(32)}`;
+const NOW_MS = 1_800_000_000_000;
+const PRICE_SHANNONS = 6_000_000_000n;
+const FEE_SHANNONS = 120_000_000n;
+const PAID_FEE_SHANNONS = 6_000_000n;
+const BALANCE_SHANNONS = 100_000_000_000n;
+const TOKEN = mintL402Token({
+  tokenId: new Uint8Array(16).fill(7),
+  l402RootKey: new Uint8Array(32).fill(1),
+  paymentHash: new Uint8Array(32).fill(0x12),
+  model: "test-image-model",
+  outputCapTokens: 0,
+  priceShannons: PRICE_SHANNONS,
+  expiresAtMs: NOW_MS + 3_600_000,
+});
+const QUOTE: ChatQuote = {
+  model: "test-image-model",
+  priceUsdCents: 4n,
+  priceShannons: PRICE_SHANNONS,
+  feeShannons: FEE_SHANNONS,
+  validUntilMs: NOW_MS + 60_000,
+};
+const CHALLENGE: ChatChallenge = {
+  token: TOKEN,
+  invoice: "fibt1example0hold0invoice",
+  priceShannons: PRICE_SHANNONS,
+  feeShannons: FEE_SHANNONS,
+  validUntilMs: NOW_MS + 60_000,
+};
+const HELD_SHANNONS = PRICE_SHANNONS + FEE_SHANNONS;
+
+const payment = (status: PaymentResult["status"]): PaymentResult => ({
+  payment_hash: HASH,
+  payment_preimage: status === "Success" ? PREIMAGE : undefined,
+  status,
+  created_at: 0n,
+  last_updated_at: 0n,
+  failed_error: undefined,
+  fee: status === "Success" ? PAID_FEE_SHANNONS : 0n,
+});
+const outcome = (state: PaymentOutcome["outcome"], status: PaymentResult["status"]) => ({
+  outcome: state,
+  lastObserved: payment(status),
+  paymentHash: HASH,
+});
+const HELD = outcome("timeout", "Inflight");
+
+type Options = {
+  readonly statuses: readonly ImageJobStatus[];
+  readonly waits?: readonly PaymentOutcome[];
+  readonly pay?: LifecyclePayResult;
+};
+
+function harness(options: Options) {
+  const calls = { pay: [] as PayInput[], wait: 0, fetched: [] as string[] };
+  const statuses = [...options.statuses];
+  const waits = [...(options.waits ?? [])];
+  const funds = { local: BALANCE_SHANNONS, held: 0n };
+  const seen: ImageItem[] = [];
+  const seenFunds: ChannelFunds[] = [];
+  let nowMs = NOW_MS;
+  const settle = (state: PaymentResult["status"]): void => {
+    if (state === "Success") funds.held = 0n;
+    if (state === "Failed") {
+      funds.local += funds.held;
+      funds.held = 0n;
+    }
+  };
+  const ports: ImageSessionPorts = {
+    servicePubkey: SERVICE_PUBKEY,
+    model: "test-image-model",
+    fetchQuote: () => Promise.resolve({ ok: { isSimulated: true, quotes: [QUOTE] } }),
+    requestImage: () => Promise.resolve({ challenge: CHALLENGE }),
+    readStatus: () => {
+      const next = statuses.length > 1 ? statuses.shift() : statuses[0];
+      return Promise.resolve(next ?? { unavailable: "SERVICE_UNAVAILABLE" });
+    },
+    fetchImage: (_hash, authorization): Promise<ImageContent> => {
+      calls.fetched.push(authorization);
+      return Promise.resolve({ ok: new Blob(["png"]), isSimulated: true });
+    },
+    showImage: () => "blob:image-1",
+    holdRoute: () => Promise.resolve(undefined),
+    pay: (input) => {
+      calls.pay.push(input);
+      funds.local -= HELD_SHANNONS;
+      funds.held = HELD_SHANNONS;
+      return Promise.resolve(options.pay ?? HELD);
+    },
+    waitForPayment: () => {
+      calls.wait += 1;
+      const next = waits.shift() ?? HELD;
+      settle(next.lastObserved?.status ?? "Inflight");
+      return Promise.resolve(next);
+    },
+    readFunds: () =>
+      Promise.resolve({ inChannelShannons: funds.local + funds.held, heldShannons: funds.held }),
+    nowMs: () => nowMs,
+    newImageId: () => "image-1",
+    sleep: (ms) => {
+      nowMs += ms;
+      return Promise.resolve();
+    },
+    scheduleQuoteRefresh: () => () => undefined,
+    intervals: { statusPollMs: 1000, statusTimeoutMs: 10_000, quoteRefreshMinMs: 5000 },
+  };
+  const session = createImageSession(ports);
+  session.subscribe(() => {
+    const state = session.getState();
+    const item = state.items[0];
+    if (item !== undefined) seen.push(item);
+    if (state.funds !== undefined) seenFunds.push(state.funds);
+  });
+  const item = (): ImageItem | undefined => session.getState().items[0];
+  return { session, calls, seen, seenFunds, item };
+}
+
+async function sent(options: Options) {
+  const run = harness(options);
+  await run.session.start();
+  await run.session.send("A red kite over the sea");
+  return run;
+}
+
+describe("image session", () => {
+  it("shows a held payment as held in the channel, never spent, while it is made", async () => {
+    const { seen, seenFunds } = await sent({
+      statuses: [{ status: "generating" }, { status: "delivered" }],
+      waits: [outcome("reached", "Success")],
+    });
+    const whileHeld = seen.filter((item) => item.status === "held" || item.status === "generating");
+    expect(whileHeld.map((item) => item.status)).toEqual(expect.arrayContaining(["generating"]));
+    expect(whileHeld.every((item) => item.receipt === undefined)).toBe(true);
+    expect(whileHeld.every((item) => item.holdShannons === HELD_SHANNONS)).toBe(true);
+    expect(seenFunds).toContainEqual({
+      inChannelShannons: BALANCE_SHANNONS,
+      heldShannons: HELD_SHANNONS,
+    });
+  });
+
+  it("shows delivered and charged with a receipt only after the node's Success", async () => {
+    const { item, calls } = await sent({
+      statuses: [{ status: "delivered" }],
+      waits: [outcome("reached", "Success")],
+    });
+    expect(item()).toMatchObject({
+      status: "delivered",
+      imageUrl: "blob:image-1",
+      isSimulated: true,
+      receipt: {
+        priceUsdCents: 4n,
+        priceShannons: PRICE_SHANNONS,
+        feeShannons: PAID_FEE_SHANNONS,
+        paymentHash: HASH,
+      },
+    });
+    expect(calls.fetched).toEqual([`L402 ${TOKEN}:${"34".repeat(32)}`]);
+  });
+
+  it.each([["CONTENT_REFUSED" as const], ["GENERATION_FAILED" as const]])(
+    "shows not charged with %s, no receipt, and the balance unchanged",
+    async (reason) => {
+      const { item, session } = await sent({ statuses: [{ status: "not_charged", reason }] });
+      expect(item()).toMatchObject({ status: "not-charged", notCharged: reason });
+      expect(item()?.receipt).toBeUndefined();
+      expect(session.getState().funds?.inChannelShannons).toBe(BALANCE_SHANNONS);
+      expect(session.getState().hasPending).toBe(false);
+    },
+  );
+
+  it("names PAYMENT_FAILED when the node fails the hold before the service decides", async () => {
+    const { item } = await sent({
+      statuses: [{ status: "awaiting_payment" }],
+      pay: outcome("failed", "Failed"),
+    });
+    expect(item()).toMatchObject({ status: "not-charged", notCharged: "PAYMENT_FAILED" });
+  });
+
+  it("after a timeout, checking again polls the same payment and never pays twice", async () => {
+    const run = await sent({ statuses: [{ status: "unconfirmed" }] });
+    expect(run.item()?.status).toBe("unknown");
+    await run.session.checkAgain();
+    await run.session.checkAgain();
+    expect(run.calls.pay).toHaveLength(1);
+    expect(run.calls.wait).toBe(2);
+    expect(run.item()?.receipt).toBeUndefined();
+  });
+});

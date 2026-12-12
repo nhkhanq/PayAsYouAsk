@@ -110,12 +110,12 @@ export type ChatSession = {
   readonly stop: () => void;
 };
 
-const isGone = (channel: Channel): boolean =>
+export const isChannelGone = (channel: Channel): boolean =>
   channel.state.state_name === "Closed" || channel.state.state_name === "ShuttingDown";
 
 export function channelBalanceShannons(channels: readonly Channel[]): bigint {
   return channels
-    .filter((channel) => !isGone(channel))
+    .filter((channel) => !isChannelGone(channel))
     .reduce((sum, channel) => sum + channel.local_balance, 0n);
 }
 
