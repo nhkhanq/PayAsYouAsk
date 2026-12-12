@@ -1,200 +1,225 @@
 .screen {
+  composes: screen from "../styles/ui.module.css";
+}
+
+.head {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  max-width: var(--measure);
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.art {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 22px;
+  background: var(--gradient-spark);
+  color: var(--mark-ink);
+  box-shadow: 0 10px 30px hsl(78 91% 50% / 0.25);
+  transform: rotate(-8deg);
 }
 
 .title {
-  font-size: var(--text-4xl);
-  font-weight: var(--weight-display);
-  letter-spacing: var(--tracking-tight);
-  line-height: var(--leading-tight);
-}
-
-.title:focus-visible {
-  outline: none;
+  composes: title from "../styles/ui.module.css";
 }
 
 .lead {
-  font-size: var(--text-xl);
-  line-height: var(--leading-snug);
-}
-
-.link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target-min);
-  color: var(--link);
-  font-weight: var(--weight-bold);
+  composes: lead from "../styles/ui.module.css";
+  margin-top: var(--space-1);
+  font-size: var(--text-base);
 }
 
 .form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  composes: section form from "../styles/ui.module.css";
 }
 
 .label {
-  font-weight: var(--weight-bold);
+  composes: label from "../styles/ui.module.css";
+}
+
+.code {
+  composes: code from "../styles/ui.module.css";
+  min-height: 60px;
 }
 
 .input {
-  min-height: var(--target-min);
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--surface-raised);
+  composes: input from "../styles/ui.module.css";
 }
 
 .button {
-  align-self: flex-start;
-  min-height: var(--target-min);
-  padding: var(--space-2) var(--space-5);
-  border: none;
-  border-radius: var(--radius-control);
-  background: var(--action);
-  color: var(--action-text);
-  font-weight: var(--weight-bold);
-  cursor: pointer;
-  transition: background var(--duration-quick) var(--ease-out);
+  composes: button from "../styles/ui.module.css";
+  min-height: 52px;
 }
 
-.button:hover:enabled {
-  background: var(--action-hover);
-}
-
-.button:disabled {
-  cursor: not-allowed;
+.link {
+  composes: link from "../styles/ui.module.css";
 }
 
 .note {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+  composes: note from "../styles/ui.module.css";
 }
 
 .result {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-left: var(--border-width-strong) solid currentColor;
-  border-radius: var(--radius-control);
-  overflow-wrap: anywhere;
-}
-
-.made {
-  background: var(--state-paid-bg);
-  color: var(--state-paid);
-}
-
-.refused {
-  background: var(--state-failed-bg);
-  color: var(--state-failed);
-}
-
-.unknown {
-  background: var(--state-unknown-bg);
-  color: var(--state-unknown);
-}
-
-.pending {
-  background: var(--state-pending-bg);
-  color: var(--state-pending);
+  composes: result from "../styles/ui.module.css";
 }
 
 .resultText {
-  color: var(--text);
+  composes: resultText from "../styles/ui.module.css";
 }
 
+.made {
+  composes: made from "../styles/ui.module.css";
+}
+
+.pending {
+  composes: pending from "../styles/ui.module.css";
+}
+
+.unknown {
+  composes: unknown from "../styles/ui.module.css";
+}
+
+.refused {
+  composes: refused from "../styles/ui.module.css";
+}
+
+.result .button {
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-raised);
+}
+
+/* Setup progress: a vertical track with one glowing current step. */
 .steps {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: 0;
+  padding: var(--space-5);
   list-style: none;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
 }
 
 .step {
+  position: relative;
   display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
+  gap: var(--space-4);
+  padding-bottom: var(--space-5);
+}
+
+.step:last-child {
+  padding-bottom: 0;
+}
+
+.step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 30px;
+  bottom: 4px;
+  left: 13px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.stepDone:not(:last-child)::before {
+  background: var(--gradient-brand);
+}
+
+.marker {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: var(--border-width-strong) solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-raised);
+  color: var(--action-text);
+}
+
+.stepDone .marker {
+  border-color: transparent;
+  background: var(--gradient-brand);
+}
+
+.stepCurrent .marker {
+  border-color: var(--action);
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+.stepCurrent .marker::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--action);
+}
+
+.stepStopped .marker {
+  border-color: var(--state-failed);
+  background: var(--state-failed-bg);
 }
 
 .stepBody {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 2px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
 .stepHeading {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
-  align-items: baseline;
+  padding-top: 3px;
 }
 
 .stepTitle {
+  color: var(--text);
+  font-size: var(--text-base);
   font-weight: var(--weight-bold);
+}
+
+.stepWaiting .stepTitle {
+  color: var(--text-subtle);
 }
 
 .stepStatus {
-  font-size: var(--text-sm);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-round);
+  background: var(--surface-sunken);
+  font-size: var(--text-xs);
   font-weight: var(--weight-bold);
 }
 
-/* Each status has its own shape as well as its own color. */
-.marker {
-  flex: none;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  margin-top: var(--space-1);
-  border: var(--border-width-strong) solid currentColor;
-  border-radius: var(--radius-round);
-}
-
-.stepDone {
+.stepDone .stepStatus {
+  background: var(--state-paid-bg);
   color: var(--state-paid);
 }
 
-.stepDone .marker {
-  background: currentColor;
+.stepCurrent .stepStatus {
+  background: var(--brand-tint);
+  color: var(--brand-tint-text);
 }
 
-.stepCurrent {
-  color: var(--state-pending);
-}
-
-.stepCurrent .marker {
-  box-shadow: 0 0 0 var(--border-width-strong) var(--state-pending-bg);
-}
-
-.stepWaiting {
-  color: var(--text-muted);
-}
-
-.stepWaiting .marker {
-  border-style: dashed;
-}
-
-.stepStopped {
+.stepStopped .stepStatus {
+  background: var(--state-failed-bg);
   color: var(--state-failed);
 }
 
-.stepStopped .marker {
-  border-radius: 0;
-  background: currentColor;
-  transform: rotate(45deg);
-}
-
-.stepBody p {
-  color: var(--text);
-}
-
 .stepBody .note {
-  color: var(--text-muted);
-}
-
-.stepBody .stepHeading {
-  color: inherit;
+  font-size: var(--text-xs);
 }

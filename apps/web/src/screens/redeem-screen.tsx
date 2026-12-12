@@ -2,6 +2,7 @@ import { formatCkb } from "@payasyouask/core";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { JSX, ReactNode, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
+import { Icon } from "#src/components/icon.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
@@ -146,10 +147,17 @@ export function RedeemScreen({
 
   return (
     <section className={styles.screen}>
-      <h1 className={styles.title} tabIndex={-1}>
-        {t("redeem.title")}
-      </h1>
-      <p className={styles.lead}>{t("redeem.lead")}</p>
+      <div className={styles.head}>
+        <span className={styles.art} aria-hidden="true">
+          <Icon name="ticket" size={30} />
+        </span>
+        <div>
+          <h1 className={styles.title} tabIndex={-1}>
+            {t("redeem.title")}
+          </h1>
+          <p className={styles.lead}>{t("redeem.lead")}</p>
+        </div>
+      </div>
       {isSetupShown && <Steps state={state} />}
       <SetupResult state={state} setup={setup} />
       {isPaused && (
@@ -185,9 +193,10 @@ export function RedeemScreen({
                 input.value = kept;
               }
             }}
-            className={styles.input}
+            className={styles.code}
             id="redeem-voucher-code"
             name="code"
+            placeholder={t("redeem.codePlaceholder")}
             autoComplete="off"
             spellCheck={false}
             translate="no"
@@ -195,6 +204,7 @@ export function RedeemScreen({
           />
           <button className={styles.button} type="submit">
             {t("redeem.submit")}
+            <Icon name="arrowRight" size={18} />
           </button>
         </form>
       )}
@@ -216,7 +226,9 @@ function Steps({ state }: { readonly state: SetupState }): JSX.Element {
             data-step-status={status}
             aria-current={status === "current" ? "step" : undefined}
           >
-            <span className={styles.marker} aria-hidden="true" />
+            <span className={styles.marker} aria-hidden="true">
+              {status === "done" && <Icon name="check" size={14} />}
+            </span>
             <div className={styles.stepBody}>
               <p className={styles.stepHeading}>
                 <span className={styles.stepTitle}>{t(`redeem.step.${step}.title`)}</span>

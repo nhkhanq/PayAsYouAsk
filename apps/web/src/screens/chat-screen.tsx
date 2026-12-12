@@ -1,18 +1,25 @@
 import { formatCkb } from "@payasyouask/core";
-import { useEffect, useState } from "react";
-import type { JSX, SubmitEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { JSX } from "react";
 import type {
   ChatMessage,
   ChatSession,
   MessageStatus,
   QuoteView,
-  Receipt,
   SpendingRefusal,
 } from "#src/chat/chat-session.ts";
 import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
 import type { ContentCategory } from "#src/chat/service-client.ts";
 import { getPageChatSession, useChatSessionState } from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
+import { Composer } from "#src/components/composer.tsx";
+import { Icon } from "#src/components/icon.tsx";
+import { Spinner, TypingDots } from "#src/components/loader.tsx";
+import { LogoMark } from "#src/components/logo.tsx";
+import { Popover } from "#src/components/popover.tsx";
+import { ReceiptButton } from "#src/components/receipt.tsx";
+import { Select } from "#src/components/select.tsx";
+import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
@@ -66,6 +73,8 @@ const CAN_CHECK_AGAIN: ReadonlySet<MessageStatus> = new Set<MessageStatus>([
   "answer-again",
 ]);
 
+const IN_FLIGHT: ReadonlySet<MessageStatus> = new Set<MessageStatus>(["paying", "answering"]);
+
 const TONE_CLASSES: Readonly<Record<Tone, string | undefined>> = {
   paid: styles.paid,
   pending: styles.pending,
@@ -79,6 +88,13 @@ const QUOTE_KEYS: Readonly<Record<Exclude<QuoteView["kind"], "ready">, MessageKe
   "not-configured": "chat.notConfigured",
 };
 
+const SUGGESTIONS: readonly MessageKey[] = [
+  "chat.suggestion.trip",
+  "chat.suggestion.explain",
+  "chat.suggestion.caption",
+  "chat.suggestion.email",
+];
+
 let pageChatServices: ChatServices | undefined;
 
 function pageServices(): ChatServices {
@@ -90,40 +106,36 @@ function pageServices(): ChatServices {
   return pageChatServices;
 }
 
-function PriceLine({ quote }: { readonly quote: QuoteView }): JSX.Element {
+function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
   const { t } = useI18n();
   if (quote.kind !== "ready") {
     return (
-      <p className={styles.price} data-state={quote.kind}>
+      <p
+        className={classNames(styles.price, quote.kind !== "loading" && styles.priceOff)}
+        data-state={quote.kind}
+      >
+        {quote.kind === "loading" && <Spinner size={12} />}
         {t(QUOTE_KEYS[quote.kind])}
       </p>
     );
   }
   return (
-    <p className={styles.price} data-state="ready">
-      {t("chat.price", {
-        model: quote.model,
-        cents: quote.quote.priceUsdCents.toString(),
-        ckb: formatCkb(quote.quote.priceShannons),
-        fee: formatCkb(quote.quote.feeShannons),
-      })}
-      {quote.isSimulated ? <span className={styles.tag}>{t("chat.priceSimulated")}</span> : null}
-    </p>
-  );
-}
-
-function ReceiptLine({ receipt }: { readonly receipt: Receipt }): JSX.Element {
-  const { t } = useI18n();
-  return (
-    <p className={styles.receipt} data-receipt="">
-      {t("chat.receipt", {
-        cents: receipt.priceUsdCents.toString(),
-        ckb: formatCkb(receipt.priceShannons),
-        fee: formatCkb(receipt.feeShannons),
-        hash: receipt.paymentHash,
-        time: new Date(receipt.paidAtMs).toLocaleString(),
-      })}
-    </p>
+    <div className={styles.price} data-state="ready">
+      <span className={styles.priceValue}>
+        {t("chat.priceShort", { cents: quote.quote.priceUsdCents.toString() })}
+      </span>
+      <Popover label={t("chat.priceInfo")} icon="info" isIconOnly placement="up">
+        <p>
+          {t("chat.price", {
+            model: quote.model,
+            cents: quote.quote.priceUsdCents.toString(),
+            ckb: formatCkb(quote.quote.priceShannons),
+            fee: formatCkb(quote.quote.feeShannons),
+          })}
+        </p>
+        {quote.isSimulated ? <span className={styles.tag}>{t("chat.priceSimulated")}</span> : null}
+      </Popover>
+    </div>
   );
 }
 
@@ -136,30 +148,72 @@ function MessageItem(props: {
   const view = STATUS_VIEW[message.status];
   const key = message.limit === undefined ? view.key : LIMIT_KEYS[message.limit];
   const isAlert = view.tone === "refused" || view.tone === "unknown";
+  const isWorking = IN_FLIGHT.has(message.status);
   return (
     <li className={styles.message} data-state={message.status}>
-      <p className={styles.prompt}>{message.prompt}</p>
-      {message.answer === "" ? null : <p className={styles.answer}>{message.answer}</p>}
-      {message.isSimulated ? <span className={styles.tag}>{t("chat.simulatedAnswer")}</span> : null}
-      <div
-        className={classNames(styles.status, TONE_CLASSES[view.tone])}
-        role={isAlert ? "alert" : "status"}
-      >
-        <p data-code={message.limit}>
-          {t(key, {
-            code: message.refusal ?? "",
-            model: message.model,
-            category: t(CATEGORY_KEYS[message.contentCategory ?? "other"]),
-          })}
-        </p>
-        {CAN_CHECK_AGAIN.has(message.status) ? (
-          <button type="button" className={styles.secondary} onClick={props.onCheckAgain}>
-            {t("chat.checkAgain")}
-          </button>
-        ) : null}
+      <p className={styles.mine}>{message.prompt}</p>
+      <div className={styles.reply}>
+        <LogoMark size={30} mood={isWorking ? "think" : "idle"} className={styles.avatar} />
+        <div className={styles.replyBody}>
+          {message.answer === "" ? (
+            isWorking && <TypingDots />
+          ) : (
+            <p className={styles.answer}>{message.answer}</p>
+          )}
+          <div className={styles.meta}>
+            <div
+              className={classNames(styles.status, TONE_CLASSES[view.tone])}
+              role={isAlert ? "alert" : "status"}
+            >
+              <p data-code={message.limit}>
+                {t(key, {
+                  code: message.refusal ?? "",
+                  model: message.model,
+                  category: t(CATEGORY_KEYS[message.contentCategory ?? "other"]),
+                })}
+              </p>
+              {CAN_CHECK_AGAIN.has(message.status) ? (
+                <button type="button" className={styles.checkAgain} onClick={props.onCheckAgain}>
+                  <Icon name="refresh" size={14} />
+                  {t("chat.checkAgain")}
+                </button>
+              ) : null}
+            </div>
+            {message.isSimulated ? (
+              <span className={styles.tag}>{t("chat.simulatedAnswer")}</span>
+            ) : null}
+            {message.receipt === undefined ? null : <ReceiptButton receipt={message.receipt} />}
+          </div>
+        </div>
       </div>
-      {message.receipt === undefined ? null : <ReceiptLine receipt={message.receipt} />}
     </li>
+  );
+}
+
+function Hero({ onPick }: { readonly onPick: (text: string) => void }): JSX.Element {
+  const { t } = useI18n();
+  return (
+    <div className={styles.hero}>
+      <LogoMark size={72} mood="blink" className={styles.heroMark} />
+      <p className={styles.heroTitle}>{t("chat.hero")}</p>
+      <p className={styles.heroLead}>{t("chat.empty")}</p>
+      <ul className={styles.suggestions} aria-label={t("chat.suggestionsLabel")}>
+        {SUGGESTIONS.map((key) => (
+          <li key={key}>
+            <button
+              type="button"
+              className={styles.suggestion}
+              onClick={() => {
+                onPick(t(key));
+              }}
+            >
+              <Icon name="sparkle" size={16} />
+              {t(key)}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -170,15 +224,23 @@ export function ChatScreen({
   const { session } = services;
   const state = useChatSessionState(session);
   const [prompt, setPrompt] = useState("");
+  const [isLimitsOpen, setIsLimitsOpen] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
   const { quote } = state;
   const canSend = quote.kind === "ready" && !state.hasPending && prompt.trim() !== "";
+  const lastMessage = state.messages.at(-1);
 
   useEffect(() => {
     document.title = t("app.documentTitle", { screen: t("chat.title"), brand: BRAND_NAME });
   }, [t]);
 
-  const onSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
-    event.preventDefault();
+  useEffect(() => {
+    const end = endRef.current;
+    if (end !== null && "scrollIntoView" in end) end.scrollIntoView({ block: "end" });
+  }, [state.messages.length, lastMessage?.answer, lastMessage?.status]);
+
+  const send = (): void => {
     if (!canSend) return;
     setPrompt("");
     void session.send(prompt);
@@ -186,66 +248,89 @@ export function ChatScreen({
 
   return (
     <section className={styles.screen}>
-      <h1 className={styles.title} tabIndex={-1}>
+      <h1 className={styles.srTitle} tabIndex={-1}>
         {t("chat.title")}
       </h1>
-      <p className={styles.lead}>{t("chat.empty")}</p>
-      {state.balanceShannons === undefined ? null : (
-        <p className={styles.balance} data-balance="">
-          {t("chat.balance", { amount: formatCkb(state.balanceShannons) })}
-        </p>
+      {state.messages.length === 0 ? (
+        <Hero
+          onPick={(text) => {
+            setPrompt(text);
+            textareaRef.current?.focus();
+          }}
+        />
+      ) : (
+        <ol className={styles.thread} aria-label={t("chat.messages")}>
+          {state.messages.map((message) => (
+            <MessageItem
+              key={message.id}
+              message={message}
+              onCheckAgain={() => void session.checkAgain()}
+            />
+          ))}
+        </ol>
       )}
-      <ol className={styles.messages} aria-label={t("chat.messages")}>
-        {state.messages.map((message) => (
-          <MessageItem
-            key={message.id}
-            message={message}
-            onCheckAgain={() => void session.checkAgain()}
-          />
-        ))}
-      </ol>
-      <form className={styles.form} onSubmit={onSubmit}>
-        {quote.kind === "ready" && quote.quotes.length > 1 ? (
-          <label className={styles.field}>
-            <span className={styles.label}>{t("chat.model")}</span>
-            <select
-              className={styles.input}
+      <div ref={endRef} />
+      <div className={styles.dock}>
+        <Composer
+          label={t("chat.prompt")}
+          placeholder={t("chat.placeholder")}
+          value={prompt}
+          onChange={setPrompt}
+          onSubmit={send}
+          canSend={canSend}
+          sendLabel={t("chat.send")}
+          textareaRef={textareaRef}
+        >
+          {quote.kind === "ready" && quote.quotes.length > 1 ? (
+            <Select
+              label={t("chat.model")}
               value={quote.model}
-              onChange={(event) => {
-                session.selectModel(event.target.value);
+              options={quote.quotes.map((listed) => ({
+                value: listed.model,
+                label: listed.model,
+                hint: t("chat.priceShort", { cents: listed.priceUsdCents.toString() }),
+              }))}
+              onChange={(model) => {
+                session.selectModel(model);
               }}
-            >
-              {quote.quotes.map((listed) => (
-                <option key={listed.model} value={listed.model}>
-                  {listed.model}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-        <label className={styles.field}>
-          <span className={styles.label}>{t("chat.prompt")}</span>
-          <textarea
-            className={styles.input}
-            name="prompt"
-            rows={3}
-            value={prompt}
-            onChange={(event) => {
-              setPrompt(event.target.value);
+              icon="sparkle"
+              placement="up"
+            />
+          ) : null}
+          <PriceChip quote={quote} />
+          <button
+            type="button"
+            className={styles.tool}
+            aria-label={t("limits.title")}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setIsLimitsOpen(true);
             }}
-          />
-        </label>
-        <PriceLine quote={quote} />
-        <button type="submit" className={styles.button} disabled={!canSend}>
-          {t("chat.send")}
-        </button>
-      </form>
-      <SpendingLimitsSection
-        store={services.spending}
-        models={quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : []}
-        nowMs={services.nowMs}
-        spendsKey={`${state.messages.length.toString()}:${String(state.hasPending)}`}
-      />
+          >
+            <Icon name="sliders" size={18} />
+          </button>
+        </Composer>
+        {state.balanceShannons === undefined ? null : (
+          <p className={styles.balance} data-balance="">
+            <Icon name="wallet" size={14} />
+            {t("chat.balance", { amount: formatCkb(state.balanceShannons) })}
+          </p>
+        )}
+      </div>
+      <Sheet
+        isOpen={isLimitsOpen}
+        onClose={() => {
+          setIsLimitsOpen(false);
+        }}
+        labelledBy="limits-title"
+      >
+        <SpendingLimitsSection
+          store={services.spending}
+          models={quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : []}
+          nowMs={services.nowMs}
+          spendsKey={`${state.messages.length.toString()}:${String(state.hasPending)}`}
+        />
+      </Sheet>
     </section>
   );
 }

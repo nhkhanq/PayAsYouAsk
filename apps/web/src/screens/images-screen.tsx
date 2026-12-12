@@ -1,10 +1,16 @@
 import { formatCkb } from "@payasyouask/core";
-import { useEffect, useState } from "react";
-import type { JSX, SubmitEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { JSX } from "react";
 import type { QuoteView } from "#src/chat/chat-session.ts";
 import type { ImageItem, ImageSession, ImageStatus } from "#src/images/image-session.ts";
 import { getPageImageSession, useImageSessionState } from "#src/images/use-image-session.ts";
 import { classNames } from "#src/class-names.ts";
+import { Composer } from "#src/components/composer.tsx";
+import { Icon } from "#src/components/icon.tsx";
+import { Spinner } from "#src/components/loader.tsx";
+import { LogoMark } from "#src/components/logo.tsx";
+import { Popover } from "#src/components/popover.tsx";
+import { ReceiptButton } from "#src/components/receipt.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
@@ -62,25 +68,38 @@ function statusKey(item: ImageItem): MessageKey {
   return STATUS_VIEW[item.status].key;
 }
 
-function PriceLine({ quote }: { readonly quote: QuoteView }): JSX.Element {
+function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
   const { t } = useI18n();
   if (quote.kind !== "ready") {
     return (
-      <p className={styles.price} data-state={quote.kind}>
+      <p
+        className={classNames(styles.price, quote.kind !== "loading" && styles.priceOff)}
+        data-state={quote.kind}
+      >
+        {quote.kind === "loading" && <Spinner size={12} />}
         {t(QUOTE_KEYS[quote.kind])}
       </p>
     );
   }
   return (
-    <p className={styles.price} data-state="ready">
-      {t("images.price", {
-        model: quote.model,
-        cents: quote.quote.priceUsdCents.toString(),
-        ckb: formatCkb(quote.quote.priceShannons),
-        fee: formatCkb(quote.quote.feeShannons),
-      })}
-      {quote.isSimulated ? <span className={styles.tag}>{t("images.priceSimulated")}</span> : null}
-    </p>
+    <div className={styles.price} data-state="ready">
+      <span className={styles.priceValue}>
+        {t("images.priceShort", { cents: quote.quote.priceUsdCents.toString() })}
+      </span>
+      <Popover label={t("images.priceInfo")} icon="info" isIconOnly placement="up">
+        <p>
+          {t("images.price", {
+            model: quote.model,
+            cents: quote.quote.priceUsdCents.toString(),
+            ckb: formatCkb(quote.quote.priceShannons),
+            fee: formatCkb(quote.quote.feeShannons),
+          })}
+        </p>
+        {quote.isSimulated ? (
+          <span className={styles.tag}>{t("images.priceSimulated")}</span>
+        ) : null}
+      </Popover>
+    </div>
   );
 }
 
@@ -94,40 +113,39 @@ function ImageEntry(props: {
   const isAlert = view.tone === "refused" || view.tone === "unknown";
   const code = item.notCharged ?? item.refusal ?? "";
   const amount = formatCkb(item.holdShannons ?? 0n);
-  const { receipt } = item;
+  const isMaking = view.tone === "pending";
   return (
-    <li className={styles.message} data-state={item.status}>
-      <p className={styles.prompt}>{item.prompt}</p>
-      {item.imageUrl === undefined ? null : (
-        <img
-          className={own.picture}
-          src={item.imageUrl}
-          alt={t("images.alt", { prompt: item.prompt })}
-        />
-      )}
-      {item.isSimulated ? <span className={styles.tag}>{t("images.simulated")}</span> : null}
-      <div
-        className={classNames(styles.status, TONE_CLASSES[view.tone])}
-        role={isAlert ? "alert" : "status"}
-      >
-        <p>{t(statusKey(item), { amount, code })}</p>
-        {CAN_CHECK_AGAIN.has(item.status) ? (
-          <button type="button" className={styles.secondary} onClick={props.onCheckAgain}>
-            {t("images.checkAgain")}
-          </button>
+    <li className={own.card} data-state={item.status}>
+      <div className={classNames(own.frame, isMaking && own.making)}>
+        {item.imageUrl === undefined ? (
+          <LogoMark size={48} mood={isMaking ? "think" : "idle"} className={own.placeholder} />
+        ) : (
+          <img
+            className={own.picture}
+            src={item.imageUrl}
+            alt={t("images.alt", { prompt: item.prompt })}
+          />
+        )}
+        {item.isSimulated ? (
+          <span className={classNames(styles.tag, own.badge)}>{t("images.simulated")}</span>
         ) : null}
       </div>
-      {receipt === undefined ? null : (
-        <p className={styles.receipt} data-receipt="">
-          {t("images.receipt", {
-            cents: receipt.priceUsdCents.toString(),
-            ckb: formatCkb(receipt.priceShannons),
-            fee: formatCkb(receipt.feeShannons),
-            hash: receipt.paymentHash,
-            time: new Date(receipt.paidAtMs).toLocaleString(),
-          })}
-        </p>
-      )}
+      <div className={own.body}>
+        <p className={own.prompt}>{item.prompt}</p>
+        <div
+          className={classNames(styles.status, TONE_CLASSES[view.tone])}
+          role={isAlert ? "alert" : "status"}
+        >
+          <p>{t(statusKey(item), { amount, code })}</p>
+          {CAN_CHECK_AGAIN.has(item.status) ? (
+            <button type="button" className={styles.checkAgain} onClick={props.onCheckAgain}>
+              <Icon name="refresh" size={14} />
+              {t("images.checkAgain")}
+            </button>
+          ) : null}
+        </div>
+        {item.receipt === undefined ? null : <ReceiptButton receipt={item.receipt} />}
+      </div>
     </li>
   );
 }
@@ -139,6 +157,7 @@ export function ImagesScreen({
   const { session } = services;
   const state = useImageSessionState(session);
   const [prompt, setPrompt] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { quote, funds } = state;
   const canSend = quote.kind === "ready" && !state.hasPending && prompt.trim() !== "";
 
@@ -146,8 +165,7 @@ export function ImagesScreen({
     document.title = t("app.documentTitle", { screen: t("images.title"), brand: BRAND_NAME });
   }, [t]);
 
-  const onSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
-    event.preventDefault();
+  const send = (): void => {
     if (!canSend) return;
     setPrompt("");
     void session.send(prompt);
@@ -155,43 +173,53 @@ export function ImagesScreen({
 
   return (
     <section className={styles.screen}>
-      <h1 className={styles.title} tabIndex={-1}>
+      <h1 className={styles.srTitle} tabIndex={-1}>
         {t("images.title")}
       </h1>
-      <p className={styles.lead}>{t("images.empty")}</p>
-      {funds === undefined ? null : (
-        <p className={styles.balance} data-balance="">
-          {t("images.balance", { amount: formatCkb(funds.inChannelShannons) })}
-        </p>
+      {state.items.length === 0 ? (
+        <div className={styles.hero}>
+          <span className={own.heroArt} aria-hidden="true">
+            <Icon name="images" size={34} />
+          </span>
+          <p className={styles.heroTitle}>{t("images.hero")}</p>
+          <p className={styles.heroLead}>{t("images.empty")}</p>
+        </div>
+      ) : (
+        <ol className={own.gallery} aria-label={t("images.gallery")}>
+          {state.items.map((item) => (
+            <ImageEntry key={item.id} item={item} onCheckAgain={() => void session.checkAgain()} />
+          ))}
+        </ol>
       )}
-      {funds === undefined || funds.heldShannons === 0n ? null : (
-        <p className={own.held} data-held="">
-          {t("images.held", { amount: formatCkb(funds.heldShannons) })}
-        </p>
-      )}
-      <ol className={styles.messages} aria-label={t("images.gallery")}>
-        {state.items.map((item) => (
-          <ImageEntry key={item.id} item={item} onCheckAgain={() => void session.checkAgain()} />
-        ))}
-      </ol>
-      <form className={styles.form} onSubmit={onSubmit}>
-        <label className={styles.field}>
-          <span className={styles.label}>{t("images.prompt")}</span>
-          <textarea
-            className={styles.input}
-            name="prompt"
-            rows={3}
-            value={prompt}
-            onChange={(event) => {
-              setPrompt(event.target.value);
-            }}
-          />
-        </label>
-        <PriceLine quote={quote} />
-        <button type="submit" className={styles.button} disabled={!canSend}>
-          {t("images.send")}
-        </button>
-      </form>
+      <div className={styles.dock}>
+        <Composer
+          label={t("images.prompt")}
+          placeholder={t("images.placeholder")}
+          value={prompt}
+          onChange={setPrompt}
+          onSubmit={send}
+          canSend={canSend}
+          sendLabel={t("images.send")}
+          sendIcon="sparkle"
+          textareaRef={textareaRef}
+        >
+          <PriceChip quote={quote} />
+        </Composer>
+        <div className={own.funds}>
+          {funds === undefined ? null : (
+            <p className={styles.balance} data-balance="">
+              <Icon name="wallet" size={14} />
+              {t("images.balance", { amount: formatCkb(funds.inChannelShannons) })}
+            </p>
+          )}
+          {funds === undefined || funds.heldShannons === 0n ? null : (
+            <p className={own.held} data-held="">
+              <Icon name="lock" size={14} />
+              {t("images.held", { amount: formatCkb(funds.heldShannons) })}
+            </p>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

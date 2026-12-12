@@ -94,7 +94,7 @@ describe("ImagesScreen", () => {
     expect(text("[data-balance]")).toContain(formatCkb(BALANCE_SHANNONS));
     expect(text("[data-held]")).toContain("held for an image, not spent");
     const held = text('li[data-state="generating"]');
-    expect(held).toContain(`${formatCkb(HELD_SHANNONS)} is held in your channel, not spent`);
+    expect(held).toContain(`${formatCkb(HELD_SHANNONS)} held in your channel, not spent`);
     expect(held.toLowerCase()).not.toContain("charged");
     expect(text('li[data-state="delivered"] [data-receipt]')).toContain(HASH);
     expect(container.querySelector('li[data-state="delivered"] img')).not.toBeNull();

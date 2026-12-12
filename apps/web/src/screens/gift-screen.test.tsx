@@ -137,7 +137,7 @@ describe("opening a gift link", () => {
     await render(<App />);
     expect(stateOf()).toBe("ready");
     // Only the format was checked here, so the page promises nothing the reseller has not.
-    expect(container.textContent).toContain("The reseller checks it only when you redeem it");
+    expect(container.textContent).toContain("It's checked when you redeem");
     expect(container.textContent).not.toContain("ready to redeem");
     expect(window.location.hash).toBe("#/gift");
     expect(window.location.href).not.toContain(GIFT_CODE.slice(5));
@@ -151,7 +151,7 @@ describe("opening a gift link", () => {
     await render(<App />);
     const link = container.querySelector<HTMLAnchorElement>("[data-state=ready] a");
     expect(link?.getAttribute("href")).toBe("#/redeem");
-    expect(link?.textContent).toBe("Go to redeem");
+    expect(link?.textContent).toBe("Redeem now");
     pendingVoucher.take();
   });
 

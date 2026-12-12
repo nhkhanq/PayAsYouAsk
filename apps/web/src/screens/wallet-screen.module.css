@@ -1,140 +1,398 @@
 .screen {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  max-width: var(--measure);
+  composes: screen from "../styles/ui.module.css";
 }
 
 .title {
-  font-size: var(--text-4xl);
-  font-weight: var(--weight-display);
-  letter-spacing: var(--tracking-tight);
-  line-height: var(--leading-tight);
-}
-
-.title:focus-visible {
-  outline: none;
+  composes: title from "../styles/ui.module.css";
 }
 
 .lead {
-  font-size: var(--text-xl);
-  line-height: var(--leading-snug);
-}
-
-.link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target-min);
-  color: var(--link);
-  font-weight: var(--weight-bold);
+  composes: lead from "../styles/ui.module.css";
 }
 
 .section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-5);
-  border-top: var(--border-width) solid var(--border);
+  composes: section from "../styles/ui.module.css";
 }
 
 .sectionTitle {
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-tight);
+  composes: sectionTitle from "../styles/ui.module.css";
 }
 
 .form {
+  composes: form from "../styles/ui.module.css";
+}
+
+.label {
+  composes: label from "../styles/ui.module.css";
+}
+
+.input {
+  composes: input from "../styles/ui.module.css";
+}
+
+.button {
+  composes: button from "../styles/ui.module.css";
+}
+
+.secondary {
+  composes: secondary from "../styles/ui.module.css";
+}
+
+.danger {
+  composes: danger from "../styles/ui.module.css";
+}
+
+.link {
+  composes: link from "../styles/ui.module.css";
+}
+
+.note {
+  composes: note from "../styles/ui.module.css";
+}
+
+.result {
+  composes: result from "../styles/ui.module.css";
+}
+
+.resultText {
+  composes: resultText from "../styles/ui.module.css";
+}
+
+.made {
+  composes: made from "../styles/ui.module.css";
+}
+
+.pending {
+  composes: pending from "../styles/ui.module.css";
+}
+
+.unknown {
+  composes: unknown from "../styles/ui.module.css";
+}
+
+.refused {
+  composes: refused from "../styles/ui.module.css";
+}
+
+/* The balance card. */
+.card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 200px;
+  overflow: hidden;
+  padding: var(--space-6) var(--space-5) var(--space-5);
+  border-radius: var(--radius-xl);
+  background:
+    radial-gradient(120% 90% at 100% 0%, hsl(226 100% 70% / 0.85), transparent 60%),
+    radial-gradient(90% 90% at 0% 100%, hsl(78 91% 64% / 0.55), transparent 55%),
+    linear-gradient(135deg, hsl(166 85% 58%), hsl(196 95% 56%));
+  color: var(--mark-ink);
+  box-shadow: var(--glow-brand), var(--shadow-card);
+}
+
+.card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: repeating-linear-gradient(115deg, hsl(0 0% 100% / 0.07) 0 2px, transparent 2px 14px);
+}
+
+.cardMark {
+  position: absolute;
+  top: -26px;
+  right: -26px;
+  z-index: -1;
+  width: 136px;
+  height: 136px;
+  opacity: 0.22;
+  transform: rotate(12deg);
+}
+
+.cardMark path:last-child {
+  stroke: transparent;
+}
+
+.cardLabel {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.cardAmount {
+  font-size: clamp(var(--text-4xl), 11vw, var(--text-5xl));
+  font-weight: var(--weight-display);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardEmpty {
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-tight);
+}
+
+.cardHint {
+  max-width: 22em;
+  font-weight: var(--weight-medium);
+  opacity: 0.85;
+}
+
+.cardId {
+  margin-top: auto;
+  padding-top: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  opacity: 0.7;
+}
+
+/* Quick actions. */
+.actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.actionIcon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  color: var(--link);
+  box-shadow: var(--shadow-raised);
+  transition:
+    transform var(--duration-base) var(--ease-spring),
+    border-color var(--duration-quick) var(--ease-out);
+}
+
+.action:hover .actionIcon {
+  border-color: var(--focus-ring);
+  transform: translateY(-3px) rotate(-4deg);
+}
+
+/* Keep it safe. */
+.safety {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
 
-.label {
+.safetyTitle {
+  font-size: var(--text-sm);
   font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--text-subtle);
 }
 
-.input {
-  min-height: var(--target-min);
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
+.rows {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  list-style: none;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
   background: var(--surface-raised);
 }
 
-.button {
-  align-self: flex-start;
-  min-height: var(--target-min);
-  padding: var(--space-2) var(--space-5);
-  border: none;
-  border-radius: var(--radius-control);
-  background: var(--action);
-  color: var(--action-text);
+.rows > li + li {
+  border-top: var(--border-width) solid var(--border);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--text);
   font-weight: var(--weight-bold);
-  cursor: pointer;
+  text-align: left;
   transition: background var(--duration-quick) var(--ease-out);
 }
 
-.button:hover:enabled {
-  background: var(--action-hover);
+.row:hover {
+  background: var(--surface-sunken);
 }
 
-.button:disabled {
-  cursor: not-allowed;
+.row:focus-visible {
+  outline-offset: -3px;
+}
+
+.rowIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--brand-tint);
+  color: var(--brand-tint-text);
+}
+
+.rowLabel {
+  flex: 1;
+}
+
+.rowChevron {
+  color: var(--text-subtle);
+  transform: rotate(-90deg);
+}
+
+.rowDanger {
+  color: var(--state-failed);
+}
+
+.rowDanger .rowIcon {
+  background: var(--state-failed-bg);
+  color: var(--state-failed);
+}
+
+.badge {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-round);
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+  font-size: var(--text-xs);
+}
+
+.badgeDone {
+  background: var(--state-paid-bg);
+  color: var(--state-paid);
+}
+
+/* Form pieces inside the sheets. */
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width-strong) dashed var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.file:hover,
+.fileInput:focus-visible + .file {
+  border-color: var(--focus-ring);
+  color: var(--text);
+}
+
+.fileInput:focus-visible + .file {
+  outline: var(--border-width-strong) solid var(--focus-ring);
+  outline-offset: 3px;
 }
 
 .checkbox {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: var(--target-min);
-}
-
-.note {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-.result {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-4);
-  border-left: var(--border-width-strong) solid currentColor;
-  border-radius: var(--radius-control);
-  overflow-wrap: anywhere;
+  font-weight: var(--weight-bold);
+  cursor: pointer;
 }
 
-.made {
-  background: var(--state-paid-bg);
-  color: var(--state-paid);
+.checkbox input {
+  appearance: none;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: var(--border-width-strong) solid var(--border-control);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  transition:
+    background var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out);
 }
 
-.refused {
-  background: var(--state-failed-bg);
-  color: var(--state-failed);
+.checkbox input::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: var(--action-text);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transform: scale(0);
+  transition: transform var(--duration-quick) var(--ease-spring);
 }
 
-.unknown {
-  background: var(--state-unknown-bg);
-  color: var(--state-unknown);
+.checkbox input:checked {
+  border-color: transparent;
+  background: var(--gradient-brand);
 }
 
-.pending {
-  background: var(--state-pending-bg);
-  color: var(--state-pending);
+.checkbox input:checked::after {
+  transform: scale(1);
 }
 
-.resultText {
-  color: var(--text);
-}
-
+/* The backup reminder shown above every screen. */
 .prompt {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-control);
-  background: var(--state-unknown-bg);
+  display: flex;
 }
 
 .promptLink {
-  color: var(--link);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+  font-size: var(--text-sm);
   font-weight: var(--weight-bold);
+  text-decoration: none;
+  animation: pop-in var(--duration-base) var(--ease-out);
+}
+
+.promptLink:hover {
+  border-color: currentColor;
+}
+
+.promptLink svg {
+  flex: none;
 }

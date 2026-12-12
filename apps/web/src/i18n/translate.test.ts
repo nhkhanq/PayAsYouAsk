@@ -9,13 +9,11 @@ describe("translate", () => {
   });
 
   it("substitutes named parameters", () => {
-    expect(translate(en, "screen.comingSoon", { screen: "Wallet" })).toBe(
-      "Wallet is coming. Nothing on this screen is real yet.",
-    );
+    expect(translate(en, "chat.balance", { amount: "12 CKB" })).toBe("12 CKB in your channel");
   });
 
   it("leaves a placeholder in place when its parameter is not given", () => {
-    expect(translate(en, "screen.comingSoon")).toContain("{screen}");
+    expect(translate(en, "chat.balance")).toContain("{amount}");
   });
 
   it("throws a coded error for a key that is not in the catalogue", () => {

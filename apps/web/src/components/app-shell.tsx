@@ -1,24 +1,46 @@
+import { formatCkb } from "@payasyouask/core";
 import { useEffect, useRef } from "react";
 import type { JSX, MouseEvent, ReactNode } from "react";
 import styles from "#src/components/app-shell.module.css";
-import { DropMark } from "#src/components/drop-mark.tsx";
+import { Icon, type IconName } from "#src/components/icon.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
-import { NavIcon } from "#src/components/nav-icons.tsx";
+import { LogoMark, Wordmark } from "#src/components/logo.tsx";
 import { NodeStatus } from "#src/components/node-status.tsx";
 import { classNames } from "#src/class-names.ts";
-import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
+import { channelFunds } from "#src/images/image-session.ts";
+import type { NodeStatus as Status } from "#src/node/node-runtime.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import { NAV_ROUTES, routeHref } from "#src/routes.ts";
 import type { NavRouteId, RouteId } from "#src/routes.ts";
 
-const NAV_KEYS: Readonly<Record<NavRouteId, MessageKey>> = {
-  chat: "nav.chat",
-  images: "nav.images",
-  wallet: "nav.wallet",
-  help: "nav.help",
+const NAV: Readonly<Record<NavRouteId, { readonly key: MessageKey; readonly icon: IconName }>> = {
+  chat: { key: "nav.chat", icon: "chat" },
+  images: { key: "nav.images", icon: "images" },
+  wallet: { key: "nav.wallet", icon: "wallet" },
+  help: { key: "nav.help", icon: "help" },
 };
+
+// Channels are listed once the node has connected; before that the balance is not known.
+function balanceOf(status: Status): bigint | undefined {
+  if (!("phase" in status) || status.phase === "starting") return undefined;
+  if (status.channels.length === 0) return undefined;
+  return channelFunds(status.channels).inChannelShannons;
+}
+
+function BalancePill({ status }: { readonly status: Status }): JSX.Element | null {
+  const { t } = useI18n();
+  const shannons = balanceOf(status);
+  if (shannons === undefined) return null;
+  return (
+    <a className={styles.balance} href={routeHref("wallet")} data-shell-balance="">
+      <Icon name="wallet" size={16} />
+      <span className={styles.amount}>{formatCkb(shannons)}</span>
+      <span className={styles.balanceLabel}>{t("shell.inChannel")}</span>
+    </a>
+  );
+}
 
 type AppShellProps = {
   readonly route: RouteId;
@@ -37,6 +59,7 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
       return;
     }
     previousRoute.current = route;
+    if (mainRef.current !== null) mainRef.current.scrollTop = 0;
     mainRef.current?.querySelector("h1")?.focus({ preventScroll: true });
   }, [route]);
 
@@ -51,39 +74,48 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
       <a className={styles.skipLink} href="#main" onClick={skipToContent}>
         {t("app.skipToContent")}
       </a>
+      <p className={styles.notice} role="note">
+        <Icon name="flask" size={14} />
+        {t("app.notice")}
+      </p>
       <header className={styles.header}>
-        <div className={styles.brand}>
-          <DropMark />
-          <span className={styles.wordmark} translate="no">
-            {BRAND_NAME}
-          </span>
-        </div>
-        <nav className={styles.nav} aria-label={t("nav.label")}>
-          <ul className={styles.navList}>
-            {NAV_ROUTES.map((id) => (
-              <li key={id} className={styles.navItem}>
-                <a
-                  className={classNames(styles.navLink, id === route && styles.current)}
-                  href={routeHref(id)}
-                  aria-current={id === route ? "page" : undefined}
-                >
-                  <NavIcon route={id} />
-                  <span>{t(NAV_KEYS[id])}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <div className={styles.tools}>
-          <LanguageSwitch locales={locales} names={names} />
+        <a className={styles.brand} href={routeHref("chat")}>
+          <LogoMark mood="blink" />
+          <Wordmark />
+        </a>
+        <div className={styles.account}>
+          <NodeStatus status={nodeStatus} placement="bar" />
+          <BalancePill status={nodeStatus} />
         </div>
       </header>
+      <nav className={styles.nav} aria-label={t("nav.label")}>
+        <ul className={styles.navList}>
+          {NAV_ROUTES.map((id) => (
+            <li key={id} className={styles.navItem}>
+              <a
+                className={classNames(styles.navLink, id === route && styles.current)}
+                href={routeHref(id)}
+                aria-current={id === route ? "page" : undefined}
+              >
+                <Icon name={NAV[id].icon} size={22} className={styles.navIcon} />
+                <span>{t(NAV[id].key)}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className={styles.side}>
+        <a className={styles.cta} href={routeHref("redeem")}>
+          <Icon name="ticket" size={18} />
+          {t("wallet.redeemLink")}
+        </a>
+        <LanguageSwitch locales={locales} names={names} />
+      </div>
       <main className={styles.main} id="main" ref={mainRef} tabIndex={-1}>
-        <NodeStatus status={nodeStatus} />
-        {children}
-        <p className={styles.notice} role="note">
-          {t("app.notice")}
-        </p>
+        <div className={styles.content}>
+          <NodeStatus status={nodeStatus} placement="main" />
+          {children}
+        </div>
       </main>
     </div>
   );

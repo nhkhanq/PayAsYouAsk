@@ -56,10 +56,10 @@ describe("node status", () => {
     expect(new Set(seen.values()).size).toBe(4);
   });
 
-  it("shows a short node id when ready", async () => {
+  it("keeps the node id out of the status pill", async () => {
     await show({ phase: "ready", channels: [], nodeId: NODE_ID });
-    expect(region()?.textContent).toContain(`Node ${NODE_ID.slice(0, 10)}`);
-    expect(region()?.textContent).not.toContain(NODE_ID);
+    expect(region()?.textContent).toContain(en["node.phase.ready"]);
+    expect(region()?.textContent).not.toContain(NODE_ID.slice(0, 10));
   });
 
   it("explains credit mode on an unsupported browser, without error wording", async () => {

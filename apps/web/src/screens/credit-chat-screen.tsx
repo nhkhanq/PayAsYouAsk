@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { JSX, SubmitEvent } from "react";
+import { Select } from "#src/components/select.tsx";
 import {
   CREDIT_IMAGE_MODEL,
   sendCreditChat,
@@ -76,26 +77,15 @@ export function CreditChatScreen({
           if (typeof prompt === "string" && prompt.trim() !== "") void send(prompt);
         }}
       >
-        {chatQuotes.length > 1 && (
-          <>
-            <label className={styles.label} htmlFor="credit-chat-model">
-              {t("credit.modelLabel")}
-            </label>
-            <select
-              className={styles.input}
-              id="credit-chat-model"
-              value={quote?.model}
-              onChange={(event) => {
-                setModel(event.currentTarget.value);
-              }}
-            >
-              {chatQuotes.map((each) => (
-                <option key={each.model} value={each.model}>
-                  {each.model}
-                </option>
-              ))}
-            </select>
-          </>
+        {chatQuotes.length > 1 && quote !== undefined && (
+          <Select
+            label={t("credit.modelLabel")}
+            value={quote.model}
+            options={chatQuotes.map((each) => ({ value: each.model, label: each.model }))}
+            onChange={setModel}
+            icon="sparkle"
+            isLabelShown
+          />
         )}
         <label className={styles.label} htmlFor="credit-chat-prompt">
           {t("credit.chat.promptLabel")}

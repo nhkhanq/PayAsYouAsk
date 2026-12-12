@@ -8,7 +8,6 @@ import {
 import { useState } from "react";
 import type { JSX, SubmitEvent } from "react";
 import type { SpendingStore } from "#src/chat/spending-store.ts";
-import { classNames } from "#src/class-names.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import styles from "#src/screens/chat-screen.module.css";
@@ -87,8 +86,8 @@ export function SpendingLimitsSection(props: {
       <h2 className={styles.sectionTitle} id="limits-title">
         {t("limits.title")}
       </h2>
-      <p>{t("limits.lead")}</p>
-      <p data-spent-today="">
+      <p className={styles.hint}>{t("limits.lead")}</p>
+      <p className={styles.spent} data-spent-today="">
         {current === undefined
           ? t("limits.unreadable")
           : t("limits.spentToday", {
@@ -123,7 +122,7 @@ export function SpendingLimitsSection(props: {
       </form>
       {view === undefined ? null : (
         <p
-          className={classNames(styles.status, view.ok ? undefined : styles.refused)}
+          className={view.ok ? styles.saved : styles.notSaved}
           data-state={`limits-${save}`}
           role={view.ok ? "status" : "alert"}
         >

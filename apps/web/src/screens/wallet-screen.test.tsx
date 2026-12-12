@@ -211,8 +211,16 @@ describe("wallet screen: links", () => {
   it("links to redeeming a voucher and to giving one", async () => {
     const { services } = fakeServices({ status: { phase: "ready", channels: [] } });
     await show(services);
-    expect(container.querySelector("a[href='#/redeem']")?.textContent).toBe("Redeem a voucher");
+    expect(container.querySelector("a[href='#/redeem']")?.textContent).toBe("Redeem");
     expect(container.querySelector("a[href='#/gift']")).not.toBeNull();
+  });
+
+  it("shows a short wallet id, never the whole node id", async () => {
+    const nodeId = `02${"ab".repeat(32)}`;
+    const { services } = fakeServices({ status: { phase: "ready", channels: [], nodeId } });
+    await show(services);
+    expect(container.textContent).toContain(`Wallet ${nodeId.slice(0, 10)}`);
+    expect(container.textContent).not.toContain(nodeId);
   });
 });
 
@@ -280,7 +288,7 @@ describe("wallet screen: remove this node", () => {
     await confirmAndRemove();
     const refused = resultOf("clear-refused");
     expect(refused?.getAttribute("data-code")).toBe("CLEAR_SETUP_IN_PROGRESS");
-    expect(refused?.textContent).toContain("being redeemed");
+    expect(refused?.textContent).toContain("voucher setup is still running");
     expect(calls).not.toContain("stop");
   });
 
@@ -383,7 +391,11 @@ describe("wallet screen: withdraw", () => {
     const { services, calls } = fakeServices({ status: ready });
     await show(services);
     await withdrawTo(ADDRESS);
-    expect(buttonNamed("Withdraw")?.disabled).toBe(true);
+    const submit = container
+      .querySelector("#withdraw-address")
+      ?.closest("form")
+      ?.querySelector<HTMLButtonElement>("button[type=submit]");
+    expect(submit?.disabled).toBe(true);
     await withdrawTo(ADDRESS);
     expect(calls.filter((call) => call === "closeChannel")).toHaveLength(1);
   });
@@ -441,7 +453,7 @@ describe("wallet screen: send on-chain money", () => {
     await sendOnChain();
     const refused = resultOf("refused");
     expect(refused?.getAttribute("data-code")).toBe("SWEEP_SETUP_OPENING");
-    expect(refused?.textContent).toContain("Open Redeem a voucher");
+    expect(refused?.textContent).toContain("Follow it in Redeem a voucher");
     expect(calls).not.toContain("signSweep");
   });
 

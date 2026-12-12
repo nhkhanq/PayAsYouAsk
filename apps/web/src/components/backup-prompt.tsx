@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { Icon } from "#src/components/icon.tsx";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { PageNodeStore } from "#src/node/indexed-db-node-store.ts";
 import { routeHref } from "#src/routes.ts";
@@ -56,6 +57,7 @@ export function BackupPrompt({ state }: { readonly state: BackupState }): JSX.El
   return (
     <p className={styles.prompt} data-backup-prompt>
       <a className={styles.promptLink} href={routeHref("wallet")}>
+        <Icon name="shield" size={18} />
         {t("backup.prompt")}
       </a>
     </p>

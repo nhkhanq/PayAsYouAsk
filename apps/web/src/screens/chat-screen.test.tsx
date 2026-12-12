@@ -113,7 +113,7 @@ describe("ChatScreen", () => {
     await show(READY);
     const price = container.querySelector('[data-state="ready"]')?.textContent ?? "";
     expect(price).toContain("fast-chat");
-    expect(price).toContain("1 US cents");
+    expect(price).toContain("1¢");
     expect(price).toContain(formatCkb(QUOTE.priceShannons));
     expect(price).toContain(formatCkb(QUOTE.feeShannons));
     expect(price).toContain("Simulated price");
@@ -158,7 +158,7 @@ describe("ChatScreen", () => {
     await show({ ...READY, messages: [stopped] });
     const status = container.querySelector('[data-code="MODEL_LIMIT_REACHED"]');
     expect(status?.textContent).toBe(
-      "Not sent: this message would go above your daily limit for fast-chat. Nothing was paid.",
+      "Not sent: over your daily limit for fast-chat. Nothing was paid.",
     );
     expect(await seriousViolations()).toEqual([]);
   });
