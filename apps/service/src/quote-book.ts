@@ -14,12 +14,19 @@ export class QuoteBookError extends RangeError {
 export type UsdCentsQuote =
   { readonly ok: RateQuote } | { readonly refuse: "RATE_STALE" | "RATE_MISSING" };
 
+// The app refreshes a shown quote when it expires, at most a few seconds late.
+const SHOWN_QUOTE_GRACE_MS = 15_000;
+
 export type QuoteBook = {
-  /** Synchronous: priced from the last reading, which core refuses once it is stale. */
+  /**
+   * What a use is charged: the cheapest of the current reading and any reading that a quote still
+   * valid may show, so a rise in the rate never refuses a price the user was shown.
+   */
   readonly quote: (model: string) => QuoteResult;
   /** A top-up from the service's direct peer: no routing fee. */
   readonly quoteUsdCents: (priceUsdCents: bigint) => UsdCentsQuote;
   readonly has: (model: string) => boolean;
+  /** What is shown: priced from the current reading only. */
   readonly list: () =>
     { readonly ok: readonly Quote[] } | { readonly refuse: "RATE_STALE" | "RATE_MISSING" };
   /** True while prices or the rate are placeholders, so every answer can say so. */
@@ -45,16 +52,53 @@ export function createQuoteBook(options: {
     }
   }
 
-  function priced(priceUsdCents: bigint, rateFeePpm: bigint, subject: string): UsdCentsQuote {
-    const built = buildRateQuote({
-      priceUsdCents,
-      reading: rate(),
-      feeRatePpm: rateFeePpm,
-      nowMs: now(),
-      maxRateAgeMs,
-      validitySec,
-    });
-    if ("ok" in built) return built;
+  const honoredMs = validitySec * 1000 + SHOWN_QUOTE_GRACE_MS;
+  let lastSeen: RateReading | undefined;
+  let superseded: { readonly reading: RateReading; readonly untilMs: number }[] = [];
+
+  function currentReading(nowMs: number): RateReading | undefined {
+    const reading = rate();
+    const isSame =
+      reading?.ckbRateMicroUsdCentsPerCkb === lastSeen?.ckbRateMicroUsdCentsPerCkb &&
+      reading?.observedAtMs === lastSeen?.observedAtMs;
+    if (!isSame) {
+      // Every shown quote is priced here, so a reading never seen was never shown.
+      if (lastSeen !== undefined)
+        superseded.push({ reading: lastSeen, untilMs: nowMs + honoredMs });
+      lastSeen = reading;
+    }
+    superseded = superseded.filter((entry) => nowMs < entry.untilMs);
+    return reading;
+  }
+
+  function priced(
+    priceUsdCents: bigint,
+    rateFeePpm: bigint,
+    subject: string,
+    isCharge: boolean,
+  ): UsdCentsQuote {
+    const nowMs = now();
+    const build = (reading: RateReading | undefined) =>
+      buildRateQuote({
+        priceUsdCents,
+        reading,
+        feeRatePpm: rateFeePpm,
+        nowMs,
+        maxRateAgeMs,
+        validitySec,
+      });
+    const built = build(currentReading(nowMs));
+    if ("ok" in built) {
+      if (!isCharge) return built;
+      let cheapest = built.ok;
+      for (const { reading } of superseded) {
+        const earlier = build(reading);
+        if ("ok" in earlier && earlier.ok.totalShannons < cheapest.totalShannons) {
+          cheapest = earlier.ok;
+        }
+      }
+      return { ok: cheapest };
+    }
     // A rate that is not positive cannot be used, which is the same as having none.
     if (built.refuse === "RATE_STALE") return { refuse: "RATE_STALE" };
     if (built.refuse === "RATE_MISSING" || built.refuse === "RATE_NOT_POSITIVE") {
@@ -64,27 +108,27 @@ export function createQuoteBook(options: {
     throw new RangeError(`quote for ${subject} refused: ${built.refuse}`);
   }
 
-  function quote(model: string): QuoteResult {
+  function quote(model: string, isCharge = true): QuoteResult {
     const entry = prices.get(model);
     if (entry === undefined) return { refuse: "MODEL_UNKNOWN" };
-    const built = priced(entry.priceUsdCents, feeRatePpm, model);
+    const built = priced(entry.priceUsdCents, feeRatePpm, model, isCharge);
     if ("refuse" in built) return built;
     return { ok: { ...built.ok, model, outputCapTokens: entry.outputCapTokens } };
   }
 
   return {
-    quote,
+    quote: (model) => quote(model),
     quoteUsdCents(priceUsdCents) {
       if (priceUsdCents <= 0n) {
         throw new QuoteBookError("PRICE_NOT_POSITIVE", "a top-up must be above zero");
       }
-      return priced(priceUsdCents, 0n, "a top-up");
+      return priced(priceUsdCents, 0n, "a top-up", true);
     },
     has: (model) => prices.has(model),
     list() {
       const quotes: Quote[] = [];
       for (const model of prices.keys()) {
-        const result = quote(model);
+        const result = quote(model, false);
         if ("refuse" in result) {
           // The models come from the table, so MODEL_UNKNOWN cannot happen here.
           return { refuse: result.refuse === "RATE_STALE" ? "RATE_STALE" : "RATE_MISSING" };

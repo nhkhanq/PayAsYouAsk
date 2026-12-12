@@ -70,6 +70,42 @@ describe("createQuoteBook", () => {
     );
   });
 
+  it("charges a price shown before a rise in the rate while that quote is valid", () => {
+    const { book, state } = setup(at(1_000_000n));
+    const shown = book.list();
+    state.reading = at(900_000n, NOW_MS + 30_000);
+    state.nowMs = NOW_MS + 50_000;
+    const listed = book.list();
+    const charged = book.quote("test-model");
+    if (!("ok" in shown) || !("ok" in listed) || !("ok" in charged))
+      throw new Error("expected quotes");
+    expect(listed.ok[0]?.priceShannons).toBeGreaterThan(shown.ok[0]?.priceShannons ?? 0n);
+    expect(charged.ok.priceShannons).toBe(shown.ok[0]?.priceShannons);
+  });
+
+  it("charges the new price once every quote shown before the rise has expired", () => {
+    const { book, state } = setup(at(1_000_000n));
+    book.list();
+    state.reading = at(900_000n, NOW_MS + 30_000);
+    state.nowMs = NOW_MS + 30_000;
+    const listed = book.list();
+    state.nowMs += 75_000;
+    const charged = book.quote("test-model");
+    if (!("ok" in listed) || !("ok" in charged)) throw new Error("expected quotes");
+    expect(charged.ok.priceShannons).toBe(listed.ok[0]?.priceShannons);
+  });
+
+  it("charges the current price when the rate falls", () => {
+    const { book, state } = setup(at(1_000_000n));
+    book.list();
+    state.reading = at(1_100_000n, NOW_MS + 10_000);
+    state.nowMs = NOW_MS + 10_000;
+    const listed = book.list();
+    const charged = book.quote("test-model");
+    if (!("ok" in listed) || !("ok" in charged)) throw new Error("expected quotes");
+    expect(charged.ok.priceShannons).toBe(listed.ok[0]?.priceShannons);
+  });
+
   it("lists a quote per model", () => {
     const { book } = setup(at(1_000_000n));
     const listed = book.list();
