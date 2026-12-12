@@ -13,7 +13,8 @@ const proxies = [
   ["/reseller", process.env.RESELLER_URL],
 ].filter(([, target]) => target);
 
-const ckbLimit = Number(process.env.CKB_RATE_LIMIT ?? 300);
+// An in-page node polls the CKB RPC often while it opens a channel; 300 a minute was too few.
+const ckbLimit = Number(process.env.CKB_RATE_LIMIT ?? 1200);
 const ckbWindowMs = Number(process.env.CKB_RATE_WINDOW_SEC ?? 60) * 1000;
 
 const ISOLATION = { "Document-Isolation-Policy": "isolate-and-require-corp" };
@@ -110,8 +111,15 @@ http
     if (match?.[0] === "/ckb") {
       const retryAfter = overCkbLimit(req);
       if (retryAfter) {
-        res.writeHead(429, { "retry-after": String(retryAfter), ...ISOLATION });
-        return res.end();
+        res.writeHead(429, {
+          "content-type": "application/json",
+          "retry-after": String(retryAfter),
+          ...ISOLATION,
+        });
+        // A JSON-RPC error, so that a client reads a refusal instead of failing to parse.
+        return res.end(
+          '{"jsonrpc":"2.0","id":null,"error":{"code":-32005,"message":"rate limited"}}',
+        );
       }
     }
     if (match) return proxy(req, res, match[0], match[1]);

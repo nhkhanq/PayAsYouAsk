@@ -22,7 +22,7 @@ env/fnn.env                FIBER_SECRET_KEY_PASSWORD
 env/service.env            the service's settings (apps/service/README.md)
 env/reseller.env           the reseller kit's settings (apps/reseller/README.md)
 env/web.env                WEB_PORT, WEB_DIST, CKB_RPC_URL, SERVICE_URL, RESELLER_URL,
-                           CKB_RATE_LIMIT (default 300) per CKB_RATE_WINDOW_SEC (default 60)
+                           CKB_RATE_LIMIT (default 1200) per CKB_RATE_WINDOW_SEC (default 60)
 wallets/voucher-a.key      the reseller's voucher wallet key
 data/                      usage, served tokens, credit, vouchers, fee ledger
 ```
