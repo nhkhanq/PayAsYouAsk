@@ -17,8 +17,9 @@ fiber:
   # an operator. Smaller ones wait and are never accepted automatically. The app's
   # VITE_RESELLER_MIN_FUNDING_CKB must not be below it.
   open_channel_auto_accept_min_ckb_funding_amount: 20000000000
-  # What this node adds when it accepts a two-way channel (100 CKB). Users' channels are
-  # one-way, and on those the node adds nothing: its balance starts at zero.
+  # What this node puts in when it accepts a channel (100 CKB), one-way ones included: on
+  # testnet a user's one-way channel closed paying it back these 100 CKB with its fees. It is
+  # locked for the channel's life and returns at close. Whether 0 is accepted is not verified.
   auto_accept_channel_ckb_funding_amount: 10000000000
   bootnode_addrs:
     - "/ip4/54.179.226.154/tcp/8228/p2p/Qmes1EBD4yNo9Ywkfe6eRw9tG1nVNGLDmMud1xJMsoYFKy"
