@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import type { JSX } from "react";
-import { AppShell } from "#src/components/app-shell.tsx";
+import { AppShell, RouteView } from "#src/components/app-shell.tsx";
 import { BackupPrompt, useBackupState } from "#src/components/backup-prompt.tsx";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
-import { getNodeRuntime, getPageNodeStore } from "#src/node/node-runtime.ts";
+import { listenForHandover, takeNodeHere } from "#src/node/node-handover.ts";
+import { getNodeRuntime, getPageNodeStore, PAGE_NODE_LOCK_NAME } from "#src/node/node-runtime.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import type { RouteId } from "#src/routes.ts";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
@@ -50,16 +51,28 @@ export function App(): JSX.Element {
 
   // The runtime is a page singleton: unmounting never stops the node, a second start is a no-op.
   useEffect(() => {
-    void getNodeRuntime().start();
+    const runtime = getNodeRuntime();
+    listenForHandover(runtime);
+    // The window opened last gets the node: a tab left open does not lock out the installed app.
+    const stopWatching = runtime.subscribe(() => {
+      const status = runtime.getStatus();
+      if ("stopped" in status && status.stopped === "NODE_IN_OTHER_TAB") {
+        takeNodeHere(PAGE_NODE_LOCK_NAME);
+      }
+    });
+    void runtime.start();
     // Saved redemption progress goes on wherever the app reopens, not only on the redeem screen.
     void getPageRedeemSetup().resume();
+    return stopWatching;
   }, []);
 
   return (
     <I18nProvider>
       <AppShell route={route}>
         <PageBackupPrompt />
-        <Screen />
+        <RouteView route={route}>
+          <Screen />
+        </RouteView>
       </AppShell>
     </I18nProvider>
   );

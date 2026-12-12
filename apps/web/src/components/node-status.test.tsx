@@ -79,11 +79,12 @@ describe("node status", () => {
     expect(iconKind()).toBe("stopped");
   });
 
-  it("names the app when it is open in another tab", async () => {
+  it("names the app when it is open in another tab, and offers to use it here", async () => {
     await show({ stopped: "NODE_IN_OTHER_TAB" });
-    expect(region()?.textContent).toBe(
-      "PayAsYouAsk is already open in another tab. Close it to use this one.",
+    expect(region()?.querySelector("p")?.textContent).toBe(
+      "PayAsYouAsk is open in another window or tab.",
     );
+    expect(region()?.querySelector("button")?.textContent).toBe(en["node.useHere"]);
   });
 
   it.each([
