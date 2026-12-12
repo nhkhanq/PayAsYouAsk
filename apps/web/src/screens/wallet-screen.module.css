@@ -147,7 +147,8 @@
 }
 
 .cardAmount {
-  font-size: clamp(32px, 10.5vw, var(--text-5xl));
+  font-size: clamp(28px, 8.6vw, var(--text-5xl));
+  white-space: nowrap;
   font-weight: var(--weight-display);
   line-height: var(--leading-tight);
   letter-spacing: -0.04em;
