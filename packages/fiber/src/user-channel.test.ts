@@ -305,6 +305,40 @@ describe("pay on a pinned route", () => {
     ]);
   });
 
+  it("sends unpinned, capped by the given rate, when the route's fee is above fnn's router cap", async () => {
+    const commission = AMOUNT_SHANNONS / 10n;
+    const quote = { ...QUOTE, routingFeeShannons: commission };
+    const { ops, node, sends } = setup(
+      payHandlers({
+        ["build_router"]: () => routed(commission),
+        ["send_payment"]: (params) =>
+          params.dry_run === true ? dryRun(commission) : SEND_PAYMENT_DRY_RUN.reply.result,
+      }),
+    );
+    const result = await ops.pay({ ...pinnedInput, quote });
+    expect(result).toMatchObject({ outcome: "reached", paymentHash: INVOICE_HASH });
+    expect(node.calls.map((call) => call.name)).not.toContain("send_payment_with_router");
+    expect(sends()).toHaveLength(2);
+    expect(sends()[1]?.args[0]).toMatchObject({ max_fee_rate: "0x96" });
+  });
+
+  it("sends unpinned when fnn refuses the pinned route's fee", async () => {
+    const { ops, sends } = setup(
+      payHandlers({
+        ["build_router"]: () => routed(QUOTE.routingFeeShannons),
+        ["send_payment_with_router"]: () =>
+          rpcError("Send payment error: max_fee_amount is too low for selected route"),
+        ["send_payment"]: (params) =>
+          params.dry_run === true
+            ? dryRun(QUOTE.routingFeeShannons)
+            : SEND_PAYMENT_DRY_RUN.reply.result,
+      }),
+    );
+    const result = await ops.pay(pinnedInput);
+    expect(result).toMatchObject({ outcome: "reached", paymentHash: INVOICE_HASH });
+    expect(sends()).toHaveLength(2);
+  });
+
   it("waits, without polling, when the pinned send is refused for another reason", async () => {
     const { ops, node } = setup(
       payHandlers({
