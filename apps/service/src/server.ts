@@ -319,15 +319,11 @@ function quotesReply(book: QuoteBook, model: string | null): Reply {
     simulated: book.isSimulated,
     quotes: quotes.map(quoteView),
   });
-  if (model === null) {
-    const listed = book.list();
-    return "refuse" in listed ? rateReply(listed.refuse) : { status: 200, body: body(listed.ok) };
-  }
-  const quoted = book.quote(model);
-  if ("ok" in quoted) return { status: 200, body: body([quoted.ok]) };
-  return quoted.refuse === "MODEL_UNKNOWN"
-    ? { status: 404, body: { error: "MODEL_UNKNOWN" } }
-    : rateReply(quoted.refuse);
+  if (model !== null && !book.has(model)) return { status: 404, body: { error: "MODEL_UNKNOWN" } };
+  const listed = book.list();
+  if ("refuse" in listed) return rateReply(listed.refuse);
+  const shown = model === null ? listed.ok : listed.ok.filter((quote) => quote.model === model);
+  return { status: 200, body: body(shown) };
 }
 
 const bodyRefusal = (code: BodyRefusalCode): Reply => ({ status: 400, body: { error: code } });
