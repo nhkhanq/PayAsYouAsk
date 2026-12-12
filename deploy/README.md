@@ -62,8 +62,8 @@ simulated one. The demo is on testnet, so its payments have no value while every
 bound the spending before turning it on.
 
 - Give the OpenRouter key a credit limit in OpenRouter's settings, so it stops when the limit is spent.
-- Set `GLOBAL_DAILY_CAP`, `MODEL_DAILY_CAPS` (for example `premium-image:30,premium-chat:200`) and
-  `FREE_TRY_DAILY_CAP` in `env/service.env`; a free try uses `fast-chat`.
+- Set `GLOBAL_DAILY_CAP`, `MODEL_DAILY_CAPS` (for example `flux-3:30,claude-sonnet-5.5:200`) and
+  `FREE_TRY_DAILY_CAP` in `env/service.env`; a free try uses `claude-haiku-5.5`.
 - Set `MODERATION_PROVIDER` with its key so prompts are checked before any charge.
 - Run `smoke:chat` and `smoke:image` once with the key (`apps/service/README.md`), then `pm2 restart service`.
 

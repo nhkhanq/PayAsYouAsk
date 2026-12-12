@@ -3,13 +3,13 @@ import { startupLogFields } from "#src/startup-log.ts";
 
 const CHAT_MODELS = [
   { name: "test-model", simulated: true },
-  { name: "fast-chat", simulated: false },
+  { name: "claude-haiku-5.5", simulated: false },
 ];
-const IMAGE_MODELS = [{ name: "fast-image", simulated: false }];
+const IMAGE_MODELS = [{ name: "flux-3-klein", simulated: false }];
 
 describe("startupLogFields", () => {
   it("labels prices real only when no offered model is simulated", () => {
-    const real = [{ name: "fast-chat", simulated: false }];
+    const real = [{ name: "claude-haiku-5.5", simulated: false }];
     expect(
       startupLogFields({
         host: "h",
@@ -18,7 +18,11 @@ describe("startupLogFields", () => {
         chatModels: real,
         imageModels: IMAGE_MODELS,
       }),
-    ).toMatchObject({ simulated: false, chatModels: ["fast-chat"], imageModels: ["fast-image"] });
+    ).toMatchObject({
+      simulated: false,
+      chatModels: ["claude-haiku-5.5"],
+      imageModels: ["flux-3-klein"],
+    });
   });
 
   it("labels prices simulated even when the rate comes from a real source", () => {
@@ -63,7 +67,7 @@ describe("startupLogFields", () => {
         imageModels: IMAGE_MODELS,
       }),
     ).toMatchObject({
-      chatModels: ["test-model", "fast-chat"],
+      chatModels: ["test-model", "claude-haiku-5.5"],
       simulatedChatModels: ["test-model"],
     });
   });

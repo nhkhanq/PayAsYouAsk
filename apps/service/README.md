@@ -63,41 +63,41 @@ enforces free tries and daily budget caps.
 Read from the environment only, once at start. A missing or malformed value stops the process with a message that names
 the variable, never its value.
 
-| Variable                                                  | Required | What                                                                                                                  |
-| --------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
-| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                                             |
-| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                                      |
-| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                          |
-| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                                |
-| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models       |
-| `PRICE_MARKUP_PERCENT`                                    | No       | Added to a provider model's cost at its caps to set its price, 0 to 300, default `20`                                 |
-| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                             |
-| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                         |
-| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                                          |
-| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD`                       |
-| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                                            |
-| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                                                 |
-| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                                       |
-| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`                              |
-| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                                                    |
-| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`                               |
-| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                                        |
-| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                                    |
-| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default the first offered chat model (`fast-chat`, or `test-model` without a key)  |
-| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                   |
-| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                        |
-| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                            |
-| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                                           |
-| `USED_TOKENS_FILE`                                        | No       | Where served tokens are saved until they expire, default `data/used-tokens.json`                                      |
-| `CREDIT_CAP_USD_CENTS`                                    | No       | Most credit one account may hold, 1 to 100000 US cents, default `1000` (placeholder for one large voucher)            |
-| `CREDIT_FILE`                                             | No       | Where prepaid credit is saved, default `data/credit.json`; an unreadable file stops the start (`CREDIT_FILE_CORRUPT`) |
-| `CREDIT_UNPAID_TOPUPS_PER_CLIENT`                         | No       | Unpaid top-ups one client address may hold at once, 1 or more, default `20`                                           |
-| `CREDIT_UNPAID_TOPUPS_MAX`                                | No       | Unpaid top-ups held at once over all clients, 1 or more, default `10000`                                              |
-| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                                  |
-| `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                                        |
-| `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For` or `Forwarded`; unset, the TCP peer    |
-| `MODERATION_PROVIDER`                                     | No       | Provider whose key checks each prompt before any charge, such as `openai`; unset, none is checked                     |
-| `MODERATION_BASE_URL`                                     | No       | `https` OpenAI-format base URL of that provider, default `https://api.openai.com/v1`                                  |
+| Variable                                                  | Required | What                                                                                                                        |
+| --------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                                                   |
+| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                                            |
+| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                                |
+| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                                      |
+| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models             |
+| `PRICE_MARKUP_PERCENT`                                    | No       | Added to a provider model's cost at its caps to set its price, 0 to 300, default `20`                                       |
+| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                                   |
+| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                               |
+| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                                                |
+| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD`                             |
+| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                                                  |
+| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                                                       |
+| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                                             |
+| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`                                    |
+| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                                                          |
+| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`                                     |
+| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                                              |
+| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                                          |
+| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default the first offered chat model (`claude-haiku-5.5`, or `test-model` without a key) |
+| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                         |
+| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                              |
+| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                                  |
+| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                                                 |
+| `USED_TOKENS_FILE`                                        | No       | Where served tokens are saved until they expire, default `data/used-tokens.json`                                            |
+| `CREDIT_CAP_USD_CENTS`                                    | No       | Most credit one account may hold, 1 to 100000 US cents, default `1000` (placeholder for one large voucher)                  |
+| `CREDIT_FILE`                                             | No       | Where prepaid credit is saved, default `data/credit.json`; an unreadable file stops the start (`CREDIT_FILE_CORRUPT`)       |
+| `CREDIT_UNPAID_TOPUPS_PER_CLIENT`                         | No       | Unpaid top-ups one client address may hold at once, 1 or more, default `20`                                                 |
+| `CREDIT_UNPAID_TOPUPS_MAX`                                | No       | Unpaid top-ups held at once over all clients, 1 or more, default `10000`                                                    |
+| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                                        |
+| `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                                              |
+| `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For` or `Forwarded`; unset, the TCP peer          |
+| `MODERATION_PROVIDER`                                     | No       | Provider whose key checks each prompt before any charge, such as `openai`; unset, none is checked                           |
+| `MODERATION_BASE_URL`                                     | No       | `https` OpenAI-format base URL of that provider, default `https://api.openai.com/v1`                                        |
 
 `FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
 host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
@@ -148,11 +148,15 @@ A simulated answer carries `"simulated": true` in its last line and the header `
 
 Models, priced in US dollars and converted to CKB at the current rate:
 
-| Model          | Answered by                               | Price (20% markup) | Output cap   | Offered when                         |
-| -------------- | ----------------------------------------- | ------------------ | ------------ | ------------------------------------ |
-| `test-model`   | The simulated provider (a fixed answer)   | 1 US cent          | 1,024 tokens | No provider key is set               |
-| `fast-chat`    | OpenRouter, `anthropic/claude-haiku-5.5`  | 0.12 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `premium-chat` | OpenRouter, `anthropic/claude-sonnet-5.5` | 2.23 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| Model                 | Answered by                                                  | Price (20% markup) | Output cap   | Offered when                         |
+| --------------------- | ------------------------------------------------------------ | ------------------ | ------------ | ------------------------------------ |
+| `test-model`          | The simulated provider (a fixed answer)                      | 1 US cent          | 1,024 tokens | No provider key is set               |
+| `claude-haiku-5.5`    | OpenRouter, `anthropic/claude-haiku-5.5`, reasoning off      | 0.12 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `deepseek-v4.1-flash` | OpenRouter, `deepseek/deepseek-v4.1-flash`, reasoning off    | 0.1 US cent        | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gpt-5.6-luna`        | OpenRouter, `openai/gpt-5.6-luna`, reasoning off             | 0.25 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gemini-3.8-flash`    | OpenRouter, `google/gemini-3.8-flash`, minimal reasoning     | 0.92 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gpt-5.6-terra`       | OpenRouter, `openai/gpt-5.6-terra`, reasoning off            | 2.48 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `claude-sonnet-5.5`   | OpenRouter, `anthropic/claude-sonnet-5.5`, minimal reasoning | 2.23 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
 
 A provider model's price is what the provider charges for the most one use can cost, a prompt of `PROMPT_MAX_BYTES`
 (4,096 UTF-8 bytes; a token covers at least one byte, and 64 tokens are allowed for the message template, an
@@ -367,8 +371,8 @@ An image token is refused on `/v1/chat` (`TOKEN_MODEL_MISMATCH`). Image models:
 | Model              | Made by                                                           | Price (20% markup) | Offered when                         |
 | ------------------ | ----------------------------------------------------------------- | ------------------ | ------------------------------------ |
 | `test-image-model` | The simulated generator (a fixed 1x1 PNG)                         | 4 US cents         | No provider key is set               |
-| `fast-image`       | OpenRouter Images API, `black-forest-labs/flux-3-image-klein`, 1K | 1.08 US cents      | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `premium-image`    | OpenRouter Images API, `black-forest-labs/flux-3-image`, 1K       | 5.76 US cents      | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `flux-3-klein`     | OpenRouter Images API, `black-forest-labs/flux-3-image-klein`, 1K | 1.08 US cents      | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `flux-3`           | OpenRouter Images API, `black-forest-labs/flux-3-image`, 1K, PNG  | 5.76 US cents      | `PROVIDER_OPENROUTER_API_KEY` is set |
 
 A simulated image is marked `"simulated": true` in the status and `x-simulated: true` on the download. A provider image
 is asked at a fixed resolution, so each costs the provider the per-image price OpenRouter listed on 2026-12-12 ($0.009

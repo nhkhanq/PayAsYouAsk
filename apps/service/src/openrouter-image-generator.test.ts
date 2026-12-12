@@ -60,6 +60,18 @@ describe("createOpenRouterImageGenerator", () => {
     });
   });
 
+  it("leaves out output_format for a model that picks its own", async () => {
+    const own: ImageModel = { ...FAST, name: "own-format", outputFormat: undefined };
+    const fetchMock = vi.fn(() => Promise.resolve(reply(imageBody(PNG))));
+    const generate = createOpenRouterImageGenerator({
+      models: [{ model: own, providerApiKey: KEY }],
+      fetch: fetchMock,
+    });
+    expect(await run(generate, own.name)).toEqual({ ok: { bytes: PNG, mimeType: "image/png" } });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).not.toHaveProperty("output_format");
+  });
+
   it("returns the decoded image with the format its bytes have, and reports the cost", async () => {
     const { generate, onCost } = generatorWith(
       reply(imageBody(JPEG, { media_type: "image/jpeg" })),

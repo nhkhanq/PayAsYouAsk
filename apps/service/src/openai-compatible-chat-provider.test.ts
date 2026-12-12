@@ -98,6 +98,31 @@ describe("createOpenAiCompatibleChatProvider", () => {
     expect(body).not.toHaveProperty("max_tokens");
   });
 
+  it("sends the model's extra fields, which cannot replace the cap, the prompt or the model", async () => {
+    const { calls, fetchFn } = fakeFetch(() => sse([finishEvent("stop"), "data: [DONE]\n\n"]));
+    const answer = createOpenAiCompatibleChatProvider({
+      baseUrl: "https://provider.example/api/v1",
+      providerApiKey: PROVIDER_API_KEY,
+      fetch: fetchFn,
+      maxTokensField: "max_tokens",
+      extraBody: {
+        reasoning: { enabled: false },
+        max_tokens: 99_999,
+        model: "other",
+        stream: false,
+      },
+      timeouts: TIMEOUTS,
+    });
+    await collect(answer(REQUEST, new AbortController().signal));
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({
+      reasoning: { enabled: false },
+      model: "vendor/model-a",
+      stream: true,
+      messages: [{ role: "user", content: PROMPT }],
+      max_tokens: 256,
+    });
+  });
+
   it("yields each delta, then the finish reason stop", async () => {
     const { fetchFn } = fakeFetch(() =>
       sse([

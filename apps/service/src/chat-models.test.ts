@@ -77,13 +77,29 @@ describe("offeredChatModels", () => {
     }
   });
 
-  it("prices fast-chat at 0.12 cents and premium-chat at 2.23 cents with a 20% markup", () => {
+  it("prices each model at its cost at the caps plus a 20% markup, rounded up", () => {
     const prices = offeredChatModels(CHAT_MODELS, { openrouter: "k" }, MARKUP_PERCENT).map(
       (model) => [model.name, model.priceUsdMicros],
     );
     expect(prices).toEqual([
-      ["fast-chat", 1_200n],
-      ["premium-chat", 22_300n],
+      ["claude-haiku-5.5", 1200n],
+      ["deepseek-v4.1-flash", 1000n],
+      ["gpt-5.6-luna", 2500n],
+      ["llama-4-maverick", 3000n],
+      ["command-a-plus", 3400n],
+      ["deepseek-v4-pro", 5300n],
+      ["mistral-large-4", 6100n],
+      ["minimax-m4", 7900n],
+      ["gemini-3.8-flash", 9200n],
+      ["gpt-5.4-mini", 9300n],
+      ["glm-5.4", 12400n],
+      ["kimi-k3", 16800n],
+      ["qwen3.8-max", 17400n],
+      ["claude-sonnet-5.5", 22300n],
+      ["gpt-5.6-terra", 24800n],
+      ["gemini-3.1-pro", 24800n],
+      ["claude-opus-5.5", 44600n],
+      ["gpt-5.5", 61900n],
     ]);
   });
 });

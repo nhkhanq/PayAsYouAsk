@@ -9,6 +9,8 @@ export type ChatModel = {
   readonly providerModelId: string;
   readonly baseUrl: string;
   readonly maxTokensField: MaxTokensField;
+  /** Fields sent with every request, such as turning off reasoning that would eat the output cap. */
+  readonly extraBody?: Readonly<Record<string, unknown>>;
   readonly outputCapTokens: number;
   /** The provider's price: $0.10 per million input tokens is `100_000n`. */
   readonly inputUsdMicrosPerMillionTokens: bigint;
@@ -24,29 +26,74 @@ export type OfferedChatModel = QuoteEntry & {
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
-// Provider prices as OpenRouter's model list (GET /api/v1/models) gave them on 2026-12-12. The
-// model ids and the max-tokens field are confirmed by `smoke:chat`, not by a local source.
+// Provider prices as OpenRouter's model list (GET /api/v1/models) gave them on 2026-12-13. The
+// first is the default free-try model. Each id and its reasoning setting is confirmed by
+// `smoke:chat` with a real key. Reasoning tokens count against max_tokens, so reasoning is off where
+// the model allows it and minimal where it is mandatory. Every request carries `max_price` at these
+// prices: OpenRouter refuses it rather than route to a dearer provider. Left out: Grok 4.7, which
+// reasoned past a cap of 16, and Qwen 3.8 Flash, which billed past its listed price.
+function openRouterModel(
+  name: string,
+  providerModelId: string,
+  inputUsdMicrosPerMillionTokens: bigint,
+  outputUsdMicrosPerMillionTokens: bigint,
+  reasoning: { readonly enabled: false } | { readonly effort: "minimal" },
+): ChatModel {
+  return {
+    name,
+    providerName: "openrouter",
+    providerModelId,
+    baseUrl: OPENROUTER_BASE_URL,
+    maxTokensField: "max_tokens",
+    extraBody: {
+      reasoning,
+      provider: {
+        max_price: {
+          prompt: Number(inputUsdMicrosPerMillionTokens) / 1e6,
+          completion: Number(outputUsdMicrosPerMillionTokens) / 1e6,
+        },
+      },
+    },
+    outputCapTokens: 1024,
+    inputUsdMicrosPerMillionTokens,
+    outputUsdMicrosPerMillionTokens,
+  };
+}
+
+const OFF = { enabled: false } as const;
+const MINIMAL = { effort: "minimal" } as const;
+
 export const CHAT_MODELS: readonly ChatModel[] = [
-  {
-    name: "fast-chat",
-    providerName: "openrouter",
-    providerModelId: "anthropic/claude-haiku-5.5",
-    baseUrl: OPENROUTER_BASE_URL,
-    maxTokensField: "max_tokens",
-    outputCapTokens: 1024,
-    inputUsdMicrosPerMillionTokens: 100_000n,
-    outputUsdMicrosPerMillionTokens: 500_000n,
-  },
-  {
-    name: "premium-chat",
-    providerName: "openrouter",
-    providerModelId: "anthropic/claude-sonnet-5.5",
-    baseUrl: OPENROUTER_BASE_URL,
-    maxTokensField: "max_tokens",
-    outputCapTokens: 1024,
-    inputUsdMicrosPerMillionTokens: 2_000_000n,
-    outputUsdMicrosPerMillionTokens: 10_000_000n,
-  },
+  openRouterModel("claude-haiku-5.5", "anthropic/claude-haiku-5.5", 100_000n, 500_000n, OFF),
+  openRouterModel("deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash", 150_000n, 200_000n, OFF),
+  openRouterModel("gpt-5.6-luna", "openai/gpt-5.6-luna", 200_000n, 1_200_000n, OFF),
+  openRouterModel("llama-4-maverick", "meta-llama/llama-4-maverick", 350_000n, 1_000_000n, OFF),
+  openRouterModel("command-a-plus", "cohere/command-a-plus", 300_000n, 1_500_000n, MINIMAL),
+  openRouterModel("deepseek-v4-pro", "deepseek/deepseek-v4-pro-0813", 550_000n, 2_000_000n, OFF),
+  openRouterModel("mistral-large-4", "mistralai/mistral-large-4-0", 700_000n, 2_100_000n, MINIMAL),
+  openRouterModel("minimax-m4", "minimax/minimax-m4", 800_000n, 3_100_000n, MINIMAL),
+  openRouterModel("gemini-3.8-flash", "google/gemini-3.8-flash", 825_000n, 4_125_000n, MINIMAL),
+  openRouterModel("gpt-5.4-mini", "openai/gpt-5.4-mini", 750_000n, 4_500_000n, OFF),
+  openRouterModel("glm-5.4", "z-ai/glm-5.4", 1_400_000n, 4_400_000n, MINIMAL),
+  openRouterModel("kimi-k3", "moonshotai/kimi-k3", 1_500_000n, 7_500_000n, OFF),
+  openRouterModel("qwen3.8-max", "qwen/qwen3.8-max-0902", 2_000_000n, 6_000_000n, MINIMAL),
+  openRouterModel(
+    "claude-sonnet-5.5",
+    "anthropic/claude-sonnet-5.5",
+    2_000_000n,
+    10_000_000n,
+    MINIMAL,
+  ),
+  openRouterModel("gpt-5.6-terra", "openai/gpt-5.6-terra", 2_000_000n, 12_000_000n, OFF),
+  openRouterModel(
+    "gemini-3.1-pro",
+    "google/gemini-3.1-pro-preview",
+    2_000_000n,
+    12_000_000n,
+    MINIMAL,
+  ),
+  openRouterModel("claude-opus-5.5", "anthropic/claude-opus-5.5", 4_000_000n, 20_000_000n, MINIMAL),
+  openRouterModel("gpt-5.5", "openai/gpt-5.5", 5_000_000n, 30_000_000n, OFF),
 ];
 
 /** What the provider charges at most for one use: a prompt at its cap and an answer at its cap. */
