@@ -151,8 +151,10 @@ async function main(): Promise<void> {
       sink,
       AbortSignal.timeout(TIMEOUTS.answerTimeoutMs),
     );
+    // A model whose reasoning is mandatory may spend a cap this small before writing any text: the
+    // cut is what is checked, the text count is shown.
     check(
-      cut.finishReason === "length" && chars > 0,
+      cut.finishReason === "length",
       `${name}: cap ${String(SMALL_CAP_TOKENS)} -> ${cut.finishReason} chars=${String(chars)}`,
     );
   }

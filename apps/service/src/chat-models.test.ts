@@ -82,12 +82,24 @@ describe("offeredChatModels", () => {
       (model) => [model.name, model.priceUsdMicros],
     );
     expect(prices).toEqual([
-      ["claude-haiku-5.5", 1_200n],
-      ["deepseek-v4.1-flash", 1_000n],
-      ["gpt-5.6-luna", 2_500n],
-      ["gemini-3.8-flash", 9_200n],
-      ["gpt-5.6-terra", 24_800n],
-      ["claude-sonnet-5.5", 22_300n],
+      ["claude-haiku-5.5", 1200n],
+      ["deepseek-v4.1-flash", 1000n],
+      ["gpt-5.6-luna", 2500n],
+      ["llama-4-maverick", 3000n],
+      ["command-a-plus", 3400n],
+      ["deepseek-v4-pro", 5300n],
+      ["mistral-large-4", 6100n],
+      ["minimax-m4", 7900n],
+      ["gemini-3.8-flash", 9200n],
+      ["gpt-5.4-mini", 9300n],
+      ["glm-5.4", 12400n],
+      ["kimi-k3", 16800n],
+      ["qwen3.8-max", 17400n],
+      ["claude-sonnet-5.5", 22300n],
+      ["gpt-5.6-terra", 24800n],
+      ["gemini-3.1-pro", 24800n],
+      ["claude-opus-5.5", 44600n],
+      ["gpt-5.5", 61900n],
     ]);
   });
 });
