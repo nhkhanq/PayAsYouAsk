@@ -12,6 +12,8 @@ export type ChannelSummary = {
   readonly serviceChannelsReadyCount: number;
   /** Opening, closing or stale; closed ones are not counted. */
   readonly serviceChannelsNotReadyCount: number;
+  /** Payments in flight on ready channels to the service. */
+  readonly serviceInFlightCount: number;
   /** `local_balance` as fnn reports it; whether it includes the channel reserve is not verified. */
   readonly floatShannons: bigint;
   readonly staleChannelsCount: number;
@@ -46,6 +48,7 @@ export function summarizeChannels(
   let takingsLockedShannons = 0n;
   let serviceChannelsReadyCount = 0;
   let serviceChannelsNotReadyCount = 0;
+  let serviceInFlightCount = 0;
   let floatShannons = 0n;
   let staleChannelsCount = 0;
   for (const channel of channels) {
@@ -57,6 +60,7 @@ export function summarizeChannels(
       if (state === "ChannelReady") {
         serviceChannelsReadyCount += 1;
         floatShannons += channel.local_balance;
+        serviceInFlightCount += channel.pending_tlcs.length;
       } else if (state !== "Closed") {
         serviceChannelsNotReadyCount += 1;
       }
@@ -78,6 +82,7 @@ export function summarizeChannels(
     takingsLockedShannons,
     serviceChannelsReadyCount,
     serviceChannelsNotReadyCount,
+    serviceInFlightCount,
     floatShannons,
     staleChannelsCount,
   };

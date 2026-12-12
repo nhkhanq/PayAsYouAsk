@@ -144,6 +144,9 @@ describe("loadResellerConfig: the node and the dashboard", () => {
     ["FIBER_RPC_URL", "http://user:pass@127.0.0.1:8227/"],
     ["FIBER_RPC_URL", "ws://127.0.0.1:8227/"],
     ["FIBER_RPC_URL", "not a url"],
+    ["SERVICE_CHANNEL_MAX_IN_FLIGHT", "0"],
+    ["SERVICE_CHANNEL_MAX_IN_FLIGHT", "121"],
+    ["SERVICE_CHANNEL_MAX_IN_FLIGHT", "2.5"],
     ["LOW_FLOAT_THRESHOLD_CKB", "1.5"],
     ["LOW_FLOAT_THRESHOLD_CKB", "-1"],
     ["LOW_FLOAT_THRESHOLD_CKB", "10000001"],
@@ -181,6 +184,14 @@ describe("loadResellerConfig: the node and the dashboard", () => {
       }
     },
   );
+
+  it("reads the in-flight limit per service channel, default 30", () => {
+    expect(loadResellerConfig(BASE_ENV).serviceChannelMaxInFlight).toBe(30);
+    expect(
+      loadResellerConfig({ ...BASE_ENV, SERVICE_CHANNEL_MAX_IN_FLIGHT: "40" })
+        .serviceChannelMaxInFlight,
+    ).toBe(40);
+  });
 
   it("reads a configured threshold, zero included, and poll interval", () => {
     expect(

@@ -138,6 +138,7 @@ async function main(): Promise<void> {
     logger,
     servicePubkey: config.serviceNodePubkey,
     lowFloatThresholdShannons: config.lowFloatThresholdShannons,
+    serviceChannelMaxInFlight: config.serviceChannelMaxInFlight,
     intervalMs: config.channelPollIntervalMs,
     nowMs: () => Date.now(),
   });

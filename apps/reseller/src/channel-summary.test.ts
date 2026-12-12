@@ -54,6 +54,7 @@ describe("summarizeChannels over the constructed reseller node reply", () => {
       takingsLockedShannons: 15n * CKB,
       serviceChannelsReadyCount: 2,
       serviceChannelsNotReadyCount: 0,
+      serviceInFlightCount: 0,
       floatShannons: 2200n * CKB,
       staleChannelsCount: 0,
     });

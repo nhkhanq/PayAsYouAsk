@@ -32,6 +32,13 @@ export type Schedule = (tick: () => void, intervalMs: number) => () => void;
 export const isFloatLow = (floatShannons: bigint, thresholdShannons: bigint): boolean =>
   floatShannons <= thresholdShannons;
 
+/** True when the ready channels to the service carry their limit of payments in flight, or none is ready. */
+export const needsParallelChannel = (
+  inFlightCount: number,
+  readyCount: number,
+  maxInFlightPerChannel: number,
+): boolean => inFlightCount >= readyCount * maxInFlightPerChannel;
+
 const UNEXPECTED_ERROR_CODE = "MONITOR_ERROR";
 
 const scheduleInterval: Schedule = (tick, intervalMs) => {
@@ -49,6 +56,7 @@ export function createChannelMonitor(options: {
   readonly logger: Logger;
   readonly servicePubkey: string;
   readonly lowFloatThresholdShannons: bigint;
+  readonly serviceChannelMaxInFlight: number;
   readonly intervalMs: number;
   readonly nowMs: () => number;
   readonly schedule?: Schedule;
@@ -62,6 +70,7 @@ export function createChannelMonitor(options: {
     errorCode: undefined,
   };
   let isFloatLowBefore: boolean | undefined;
+  let isBusyBefore: boolean | undefined;
   let isPolling = false;
   let cancel: (() => void) | undefined;
 
@@ -72,6 +81,25 @@ export function createChannelMonitor(options: {
     if (isLow && isFloatLowBefore !== true) logger.warn("float low", fields);
     if (!isLow && isFloatLowBefore === true) logger.info("float recovered", fields);
     isFloatLowBefore = isLow;
+  };
+
+  const noteLoad = (channels: readonly Channel[]): void => {
+    const summary = summarizeChannels(channels, options.servicePubkey);
+    const max = options.serviceChannelMaxInFlight;
+    const isBusy = needsParallelChannel(
+      summary.serviceInFlightCount,
+      summary.serviceChannelsReadyCount,
+      max,
+    );
+    const fields = {
+      inFlight: summary.serviceInFlightCount,
+      readyServiceChannels: summary.serviceChannelsReadyCount,
+      maxInFlightPerChannel: max,
+    };
+    if (isBusy && isBusyBefore !== true)
+      logger.warn("open a parallel channel to the service", fields);
+    if (!isBusy && isBusyBefore === true) logger.info("service channels have room again", fields);
+    isBusyBefore = isBusy;
   };
 
   const read = async (): Promise<void> => {
@@ -90,6 +118,7 @@ export function createChannelMonitor(options: {
     const readAtMs = options.nowMs();
     current = { status: "fresh", channels, readAtMs, errorCode: undefined };
     noteFloat(channels);
+    noteLoad(channels);
     try {
       await options.ledger.record(channels, readAtMs);
     } catch (error) {

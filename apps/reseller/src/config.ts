@@ -21,6 +21,7 @@ export type ResellerConfig = CkbConfig & {
   /** Lowercase hex without 0x, as fnn reports a channel's counterparty. */
   readonly serviceNodePubkey: string;
   readonly lowFloatThresholdShannons: bigint;
+  readonly serviceChannelMaxInFlight: number;
   readonly channelPollIntervalMs: number;
   readonly feeLedgerFile: string;
   /** Without it, vouchers cannot be redeemed to credit. */
@@ -55,6 +56,10 @@ const REDEEM_CONFIRM_WAIT_SEC_RANGE = { min: 1, max: 600 };
 // A placeholder until resellers tell us what float they keep; see the README.
 const DEFAULT_LOW_FLOAT_THRESHOLD_CKB = 1000n;
 const LOW_FLOAT_THRESHOLD_CKB_MAX = 10_000_000n;
+// 40 in flight on one channel passed a testnet load test with no failure; fnn's practical limit
+// is below 125. The alert fires below the tested load.
+const DEFAULT_SERVICE_CHANNEL_MAX_IN_FLIGHT = 30;
+const SERVICE_CHANNEL_MAX_IN_FLIGHT_RANGE = { min: 1, max: 120 };
 const DEFAULT_CHANNEL_POLL_INTERVAL_SEC = 60;
 const CHANNEL_POLL_INTERVAL_SEC_RANGE = { min: 5, max: 3600 };
 const PUBKEY_PATTERN = /^(?:0x)?0[23][0-9a-f]{64}$/i;
@@ -205,6 +210,20 @@ function readLowFloatThresholdShannons(env: Env): bigint {
   return thresholdCkb * SHANNONS_PER_CKB;
 }
 
+function readServiceChannelMaxInFlight(env: Env): number {
+  const value = optional(env, "SERVICE_CHANNEL_MAX_IN_FLIGHT");
+  if (value === undefined) return DEFAULT_SERVICE_CHANNEL_MAX_IN_FLIGHT;
+  const { min, max } = SERVICE_CHANNEL_MAX_IN_FLIGHT_RANGE;
+  const count = /^\d{1,3}$/.test(value) ? Number(value) : 0;
+  if (count < min || count > max) {
+    throw invalid(
+      "SERVICE_CHANNEL_MAX_IN_FLIGHT",
+      `an integer from ${String(min)} to ${String(max)}`,
+    );
+  }
+  return count;
+}
+
 function readChannelPollIntervalMs(env: Env): number {
   const value = optional(env, "CHANNEL_POLL_INTERVAL_SEC");
   if (value === undefined) return DEFAULT_CHANNEL_POLL_INTERVAL_SEC * 1000;
@@ -267,6 +286,7 @@ export function loadResellerConfig(env: Env): ResellerConfig {
     ...(fiberRpcToken === undefined ? {} : { fiberRpcToken }),
     serviceNodePubkey: readServicePubkey(env),
     lowFloatThresholdShannons: readLowFloatThresholdShannons(env),
+    serviceChannelMaxInFlight: readServiceChannelMaxInFlight(env),
     channelPollIntervalMs: readChannelPollIntervalMs(env),
     feeLedgerFile: readFeeLedgerFile(env, ckb),
     ...(serviceUrl === undefined ? {} : { serviceUrl }),
