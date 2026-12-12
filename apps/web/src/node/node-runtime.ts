@@ -149,8 +149,10 @@ export function getPageNodeStore(): PageNodeStore {
   return pageStore;
 }
 
+export const PAGE_NODE_LOCK_NAME = nodeLockName(NODE_KEYS_DATABASE_NAME);
+
 export function lockPageNodeStore(): Promise<NodeLockResult> {
-  return acquireSingleTabLock(navigator.locks, nodeLockName(NODE_KEYS_DATABASE_NAME), LOCK_WAIT_MS);
+  return acquireSingleTabLock(navigator.locks, PAGE_NODE_LOCK_NAME, LOCK_WAIT_MS);
 }
 
 export function newPageDatabasePrefix(): string {

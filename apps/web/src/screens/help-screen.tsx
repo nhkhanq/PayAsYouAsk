@@ -1,12 +1,12 @@
 import { useEffect, useId, useState } from "react";
 import type { JSX } from "react";
 import { Icon } from "#src/components/icon.tsx";
-import { LogoMark } from "#src/components/logo.tsx";
 import { classNames } from "#src/class-names.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import styles from "#src/screens/help-screen.module.css";
+import { PageHeader } from "#src/components/page-header.tsx";
 
 const TOPICS = ["pay", "hold", "fail", "unknown", "browser", "setup", "iphone", "testnet"] as const;
 type Topic = (typeof TOPICS)[number];
@@ -25,15 +25,7 @@ export function HelpScreen(): JSX.Element {
 
   return (
     <section className={styles.screen}>
-      <div className={styles.hero}>
-        <LogoMark size={56} mood="blink" />
-        <div>
-          <h1 className={styles.title} tabIndex={-1}>
-            {t("help.title")}
-          </h1>
-          <p className={styles.lead}>{t("help.lead")}</p>
-        </div>
-      </div>
+      <PageHeader title={t("help.title")} lead={t("help.lead")} icon="mark" />
       <ul className={styles.list}>
         {TOPICS.map((topic) => {
           const isOpen = open === topic;

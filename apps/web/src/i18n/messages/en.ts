@@ -1,5 +1,6 @@
 export const en = {
   "app.skipToContent": "Skip to content",
+  "app.backTo": "Back to {screen}",
   "app.notice": "Testnet preview: never use real funds.",
   "app.documentTitle": "{screen} - {brand}",
   "common.close": "Close",
@@ -29,6 +30,7 @@ export const en = {
   "chat.suggestion.caption": "Write a caption for my photo",
   "chat.suggestion.email": "Make my email sound polite",
   "chat.priceShort": "{cents}¢ a message",
+  "chat.priceCompact": "{cents}¢",
   "chat.priceInfo": "Price details",
   "chat.price": "{model}: {cents}¢ ({ckb}) per message, plus a reseller fee of up to {fee}.",
   "chat.priceSimulated": "Simulated price",
@@ -417,7 +419,10 @@ export const en = {
   "node.storageLost":
     "This browser lost your channel's data, so your wallet is stopped. Don't clear site data; " +
     "ask your reseller for help.",
-  "node.otherTab": "{brand} is already open in another tab. Close it to use this one.",
+  "node.otherTab": "{brand} is open in another window or tab.",
+  "node.moved": "{brand} is now open in another window. Your wallet runs there.",
+  "node.taking": "Moving your wallet to this window…",
+  "node.useHere": "Use it here",
   "node.credit.title": "Credit mode",
   "node.credit.body":
     "This browser can't run your own wallet. Here, a redeemed voucher becomes credit held by " +

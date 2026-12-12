@@ -58,7 +58,8 @@ export function BackupPrompt({ state }: { readonly state: BackupState }): JSX.El
     <p className={styles.prompt} data-backup-prompt>
       <a className={styles.promptLink} href={routeHref("wallet")}>
         <Icon name="shield" size={18} />
-        {t("backup.prompt")}
+        <span className={styles.promptText}>{t("backup.prompt")}</span>
+        <Icon name="chevron" size={16} className={styles.promptGo} />
       </a>
     </p>
   );

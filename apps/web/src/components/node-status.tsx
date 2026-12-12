@@ -5,7 +5,8 @@ import { classNames } from "#src/class-names.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
-import type { NodeStatus as Status } from "#src/node/node-runtime.ts";
+import { takeNodeHere, useHandoverState } from "#src/node/node-handover.ts";
+import { PAGE_NODE_LOCK_NAME, type NodeStatus as Status } from "#src/node/node-runtime.ts";
 import { routeHref } from "#src/routes.ts";
 
 type IconKind = NodePhase | "stopped" | "credit";
@@ -35,6 +36,10 @@ const STOPPED_KEYS: Readonly<Record<NodeStoppedCode, MessageKey>> = {
   NODE_IN_OTHER_TAB: "node.otherTab",
   NODE_STOPPED: "node.stopped.stopped",
 };
+
+const USE_HERE_HELPS: ReadonlySet<NodeStoppedCode> = new Set<NodeStoppedCode>([
+  "NODE_IN_OTHER_TAB",
+]);
 
 const RELOAD_HELPS: ReadonlySet<NodeStoppedCode> = new Set<NodeStoppedCode>([
   "NODE_START_TIMEOUT",
@@ -71,6 +76,7 @@ export function NodeStatus({
   readonly placement?: "bar" | "main";
 }): JSX.Element | null {
   const { t } = useI18n();
+  const handover = useHandoverState();
   const isPhase = "phase" in status;
   if ((placement === "bar" && !isPhase) || (placement === "main" && isPhase)) return null;
 
@@ -97,6 +103,34 @@ export function NodeStatus({
     );
   }
 
+  if ("stopped" in status && handover !== "none") {
+    const isMoved = handover === "moved";
+    return (
+      <div
+        className={styles.card}
+        data-node-state={handover}
+        role="status"
+        aria-label={t("node.status.label")}
+      >
+        <StatusIcon variant={isMoved ? "paused" : "connecting"} />
+        <div className={styles.text}>
+          <p>{t(isMoved ? "node.moved" : "node.taking", { brand: BRAND_NAME })}</p>
+          {isMoved && (
+            <button
+              type="button"
+              className={styles.reload}
+              onClick={() => {
+                takeNodeHere(PAGE_NODE_LOCK_NAME);
+              }}
+            >
+              {t("node.useHere")}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if ("stopped" in status) {
     return (
       <div
@@ -108,6 +142,17 @@ export function NodeStatus({
         <StatusIcon variant="stopped" />
         <div className={styles.text}>
           <p>{t(STOPPED_KEYS[status.stopped], { brand: BRAND_NAME })}</p>
+          {USE_HERE_HELPS.has(status.stopped) && (
+            <button
+              type="button"
+              className={styles.reload}
+              onClick={() => {
+                takeNodeHere(PAGE_NODE_LOCK_NAME);
+              }}
+            >
+              {t("node.useHere")}
+            </button>
+          )}
           {RELOAD_HELPS.has(status.stopped) && (
             <button
               type="button"

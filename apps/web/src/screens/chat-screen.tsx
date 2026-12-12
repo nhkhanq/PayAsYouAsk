@@ -124,6 +124,9 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
       <span className={styles.priceValue}>
         {t("chat.priceShort", { cents: quote.quote.priceUsdCents.toString() })}
       </span>
+      <span className={styles.priceCompact} aria-hidden="true">
+        {t("chat.priceCompact", { cents: quote.quote.priceUsdCents.toString() })}
+      </span>
       <Popover label={t("chat.priceInfo")} icon="info" isIconOnly placement="up">
         <p>
           {t("chat.price", {
@@ -295,6 +298,7 @@ export function ChatScreen({
               }}
               icon="sparkle"
               placement="up"
+              isCompact
             />
           ) : null}
           <PriceChip quote={quote} />

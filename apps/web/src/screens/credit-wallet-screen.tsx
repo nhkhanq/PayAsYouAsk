@@ -17,6 +17,7 @@ import {
   type Tone,
 } from "#src/screens/credit-screen.tsx";
 import styles from "#src/screens/credit-screen.module.css";
+import { PageHeader } from "#src/components/page-header.tsx";
 
 type RedeemRequest = { readonly code: string; readonly accountId: string };
 
@@ -126,9 +127,7 @@ export function CreditWalletScreen({
 
   return (
     <section className={styles.screen}>
-      <h1 className={styles.title} tabIndex={-1}>
-        {t("wallet.title")}
-      </h1>
+      <PageHeader title={t("wallet.title")} />
       <HeldBy />
       {"ok" in stored && (
         <CreditBalance credit={creditKey === undefined ? { noCredit: true } : credit} />

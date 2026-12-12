@@ -13,6 +13,7 @@ import { createGift } from "#src/reseller-client.ts";
 import type { FetchFn, GiftReplyRefusalCode } from "#src/reseller-client.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/gift-screen.module.css";
+import { PageHeader } from "#src/components/page-header.tsx";
 
 type GiftScreenProps = {
   readonly fetchFn?: FetchFn;
@@ -85,14 +86,7 @@ export function GiftScreen({
 
   return (
     <section className={styles.screen}>
-      <div className={styles.head}>
-        <span className={styles.art} aria-hidden="true">
-          <Icon name="gift" size={30} />
-        </span>
-        <h1 className={styles.title} tabIndex={-1}>
-          {t("gift.title")}
-        </h1>
-      </div>
+      <PageHeader title={t("gift.title")} icon="gift" hasBackToWallet />
       {received !== undefined ? (
         <ReceiveGift fragment={received} />
       ) : (
