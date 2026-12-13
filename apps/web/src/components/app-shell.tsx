@@ -18,6 +18,7 @@ import type { NavRouteId, RouteId } from "#src/routes.ts";
 const NAV: Readonly<Record<NavRouteId, { readonly key: MessageKey; readonly icon: IconName }>> = {
   chat: { key: "nav.chat", icon: "chat" },
   images: { key: "nav.images", icon: "images" },
+  agent: { key: "nav.agent", icon: "bolt" },
   wallet: { key: "nav.wallet", icon: "wallet" },
   help: { key: "nav.help", icon: "help" },
 };
@@ -27,6 +28,7 @@ const ROUTE_ORDER: Readonly<Record<RouteId, number>> = {
   home: -1,
   chat: 0,
   images: 1,
+  agent: 1.5,
   wallet: 2,
   redeem: 2.4,
   gift: 2.5,
@@ -39,6 +41,7 @@ const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
   home: undefined,
   chat: "chat",
   images: "images",
+  agent: "agent",
   wallet: "wallet",
   redeem: "wallet",
   gift: "wallet",

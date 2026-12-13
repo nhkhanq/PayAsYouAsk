@@ -117,6 +117,42 @@ export const en = {
   "chat.suggestion.caption": "Write a caption for my photo",
   "chat.suggestion.email": "Make my email sound polite",
   "chat.priceShort": "{cents}¢ a message",
+  "agent.title": "Agent",
+  "agent.lead":
+    "Give it a goal. It plans the steps and pays for each one from your wallet, never above your budget.",
+  "agent.goal": "Goal",
+  "agent.goalPlaceholder":
+    "For example: compare three ways to learn Spanish and pick one for a busy parent",
+  "agent.budget": "Budget, CKB",
+  "agent.stepCap": "Most per step, CKB",
+  "agent.rules":
+    "Each step is a paid message from your own wallet, using Auto. A step starts only if its highest " +
+    "possible price still fits the budget and the per-step limit. Your spending limits apply too.",
+  "agent.waitingForWallet": "Your wallet is starting. The agent can start once it is ready.",
+  "agent.needsWallet":
+    "The agent pays each step from your own wallet, which this browser can't run. Use a desktop " +
+    "or Android browser.",
+  "agent.start": "Start the agent",
+  "agent.stopButton": "Stop after this step",
+  "agent.stopping": "Stopping after this step…",
+  "agent.spent": "Paid {spent}",
+  "agent.ofBudget": "of {budget}",
+  "agent.paidBy": "Paid {cost} · answered by {model}",
+  "agent.detail": "{detail} · {cost} counted",
+  "agent.status.waiting": "Waiting",
+  "agent.status.running": "Paying and working…",
+  "agent.status.done": "Paid",
+  "agent.status.notCharged": "Not charged",
+  "agent.status.unknown": "Can't confirm yet",
+  "agent.stop.done": "Done. Every step above was paid separately.",
+  "agent.stop.user": "Stopped, as you asked.",
+  "agent.stop.budget": "Stopped: the next step could go over your budget.",
+  "agent.stop.stepCap": "Stopped: one step could cost more than your per-step limit.",
+  "agent.stop.noPrice": "Stopped: no price shows right now. Nothing more was charged.",
+  "agent.stop.stepFailed":
+    "Stopped: a step was not answered. Check it in Chat, where its payment can be checked again.",
+  "agent.stop.planUnreadable": "Stopped: the plan could not be read. Try a clearer goal.",
+  "nav.agent": "Agent",
   "chat.auto": "Auto",
   "chat.autoHint": "Picks the cheapest model that fits; at most {cents}¢",
   "chat.priceCompact": "{cents}¢",

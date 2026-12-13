@@ -57,12 +57,19 @@ afterEach(async () => {
 });
 
 describe("app shell", () => {
-  it("lists Chat, Images, Wallet and Help in order and marks the current one", async () => {
+  it("lists Chat, Images, Agent, Wallet and Help in order and marks the current one", async () => {
     window.location.hash = "#/wallet";
     await render(<App />);
     const links = [...container.querySelectorAll("nav a")];
-    expect(links.map((link) => link.textContent)).toEqual(["Chat", "Images", "Wallet", "Help"]);
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Chat",
+      "Images",
+      "Agent",
+      "Wallet",
+      "Help",
+    ]);
     expect(links.map((link) => link.getAttribute("aria-current"))).toEqual([
+      null,
       null,
       null,
       "page",
