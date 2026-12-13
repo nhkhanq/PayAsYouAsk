@@ -10,7 +10,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke:release": "node src/smoke/release-smoke.ts"
   },
   "dependencies": {
     "@ckb-ccc/core": "1.23.0",
