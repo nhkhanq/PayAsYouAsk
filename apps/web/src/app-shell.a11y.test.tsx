@@ -159,7 +159,11 @@ describe("browser without page isolation", () => {
     window.location.hash = "#/chat";
     await render(<App />);
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    const status = container.querySelector("[role=status]");
+    const light = container.querySelector("[role=status][data-node-light]");
+    expect(light?.getAttribute("data-node-light")).toBe("on");
+    expect(light?.textContent).toBe("Wallet: Prepaid credit");
+    expect(container.querySelector("[data-node-state=ready]")).toBeNull();
+    const status = container.querySelector("[role=status][data-node-state]");
     expect(status?.textContent).toContain(en["node.credit.title"]);
     expect(status?.textContent).toContain(en["node.credit.howTo"]);
     expect(fiberJs.isImported).toBe(false);

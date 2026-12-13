@@ -87,6 +87,39 @@
   animation-delay: 0.35s;
 }
 
+/* The spark as the wallet node's light. Its shape stays, so the colour is not the only sign. */
+.lightBusy .spark {
+  animation: spark-wait 1.6s ease-in-out infinite;
+}
+
+.lightBusy .glint,
+.lightOff .glint {
+  animation: none;
+  opacity: 0;
+}
+
+.lightOff .spark {
+  fill: var(--mark-spark-off);
+  animation: none;
+}
+
+@keyframes spark-wait {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lightBusy .spark {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 @keyframes mark-blink {
   0%,
   92%,

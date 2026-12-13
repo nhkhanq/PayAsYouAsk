@@ -4,7 +4,7 @@ import type { CSSProperties, JSX, MouseEvent, ReactNode } from "react";
 import styles from "#src/components/app-shell.module.css";
 import { Icon, type IconName } from "#src/components/icon.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
-import { LogoMark, Wordmark } from "#src/components/logo.tsx";
+import { LogoMark, Wordmark, type MarkLight } from "#src/components/logo.tsx";
 import { NodeStatus } from "#src/components/node-status.tsx";
 import { classNames } from "#src/class-names.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
@@ -99,9 +99,25 @@ type AppShellProps = {
   readonly children: ReactNode;
 };
 
+// The node's state as the logo's spark, with the same state in words for screen readers and on hover.
+function nodeLight(status: Status): { readonly light: MarkLight; readonly key: MessageKey } {
+  if ("unsupported" in status) return { light: "on", key: "node.phase.credit" };
+  if ("stopped" in status) return { light: "off", key: "node.phase.offline" };
+  switch (status.phase) {
+    case "ready":
+      return { light: "on", key: "node.phase.ready" };
+    case "paused":
+      return { light: "off", key: "node.phase.paused" };
+    default:
+      return { light: "busy", key: `node.phase.${status.phase}` };
+  }
+}
+
 export function AppShell({ route, children }: AppShellProps): JSX.Element {
   const { t, locales, names } = useI18n();
   const nodeStatus = useNodeStatus();
+  const { light, key: lightKey } = nodeLight(nodeStatus);
+  const lightText = t("node.light", { state: t(lightKey) });
   const mainRef = useRef<HTMLElement>(null);
   const owner = NAV_OWNER[route];
   const indicator: CSSProperties & { readonly "--active": string } = {
@@ -135,14 +151,16 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
         {t("app.notice")}
       </p>
       <header className={styles.header}>
-        <a className={styles.brand} href={routeHref("home")}>
-          <LogoMark mood="blink" />
+        <a className={styles.brand} href={routeHref("home")} title={lightText}>
+          <LogoMark mood={light === "on" ? "blink" : "idle"} light={light} />
           <span className={styles.brandWord}>
             <Wordmark />
           </span>
         </a>
+        <span className={styles.srOnly} role="status" data-node-light={light}>
+          {lightText}
+        </span>
         <div className={styles.account}>
-          <NodeStatus status={nodeStatus} placement="bar" />
           <BalancePill status={nodeStatus} />
         </div>
       </header>

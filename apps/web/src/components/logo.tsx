@@ -18,6 +18,15 @@ const GLINTS = [glint(61, 25, 3.4), glint(41, 3, 2.6), glint(63, 3.5, 2)];
 
 export type MarkMood = "idle" | "blink" | "think";
 
+/** The spark as a status light: lit while the wallet node runs, dim while it starts, dark when off. */
+export type MarkLight = "on" | "busy" | "off";
+
+const LIGHT_CLASSES: Readonly<Record<MarkLight, string | undefined>> = {
+  on: undefined,
+  busy: styles.lightBusy,
+  off: styles.lightOff,
+};
+
 const MOOD_CLASSES: Readonly<Record<MarkMood, string | undefined>> = {
   idle: undefined,
   blink: styles.blink,
@@ -27,16 +36,18 @@ const MOOD_CLASSES: Readonly<Record<MarkMood, string | undefined>> = {
 export function LogoMark({
   size,
   mood = "idle",
+  light = "on",
   className,
 }: {
   readonly size?: number;
   readonly mood?: MarkMood;
+  readonly light?: MarkLight;
   readonly className?: string | undefined;
 }): JSX.Element {
   const gradient = `mark-${useId().replace(/:/g, "")}`;
   return (
     <svg
-      className={classNames(styles.mark, MOOD_CLASSES[mood], className)}
+      className={classNames(styles.mark, MOOD_CLASSES[mood], LIGHT_CLASSES[light], className)}
       viewBox="0 0 64 64"
       width={size}
       height={size}

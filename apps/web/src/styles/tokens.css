@@ -103,6 +103,7 @@
   --gradient-spark: linear-gradient(135deg, var(--lime-300), hsl(166 85% 64%));
   --mark-ink: hsl(224 40% 6%);
   --mark-spark: var(--lime-300);
+  --mark-spark-off: hsl(222 10% 30%);
 
   /* Roles. */
   --surface: hsl(220 33% 98%);
