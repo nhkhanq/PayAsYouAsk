@@ -6,9 +6,9 @@ import {
   PROMPT_MAX_BYTES,
   promptByteLength,
 } from "@payasyouask/core";
-import { Button, Card, Dropdown, Input, Modal, Select, Tag } from "antd";
-import type { GetProps, GetRef, MenuProps } from "antd";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { Button, Card, Dropdown, Modal, Select, Tag } from "antd";
+import type { GetRef, MenuProps } from "antd";
+import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import {
   documentQuoteOf,
@@ -30,6 +30,7 @@ import { Popover } from "#src/components/popover.tsx";
 import { ReceiptButton } from "#src/components/receipt.tsx";
 import { DocumentDownloads } from "#src/components/document-downloads.tsx";
 import { MarkdownView } from "#src/components/markdown-view.tsx";
+import { PromptLabel, SENDER_COMPONENTS, submitTypeOf } from "#src/components/prompt-input.tsx";
 import {
   documentPrompt,
   isAgentPrompt,
@@ -44,8 +45,6 @@ import type { MessageKey } from "#src/i18n/messages.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/chat-screen.module.css";
 import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
-
-type TextAreaProps = GetProps<typeof Input.TextArea>;
 
 export type ChatServices = {
   readonly session: ChatSession;
@@ -181,29 +180,6 @@ function PriceChip({
       </Popover>
     </div>
   );
-}
-
-const PromptLabel = createContext<{ readonly label: string; readonly describedBy?: string }>({
-  label: "",
-});
-
-function PromptInput(props: TextAreaProps): JSX.Element {
-  const { label, describedBy } = useContext(PromptLabel);
-  return (
-    <Input.TextArea
-      {...props}
-      name="prompt"
-      aria-label={label}
-      aria-invalid={describedBy !== undefined}
-      {...(describedBy === undefined ? {} : { "aria-describedby": describedBy })}
-    />
-  );
-}
-
-const SENDER_COMPONENTS = { input: PromptInput };
-
-function sendsOnEnter(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches;
 }
 
 function CopyButton({ text }: { readonly text: string }): JSX.Element {
@@ -361,7 +337,6 @@ function Hero({ onPick }: { readonly onPick: (text: string) => void }): JSX.Elem
         aria-label={t("chat.suggestionsLabel")}
         items={SUGGESTIONS.map((key) => ({
           key,
-          icon: <Icon name="sparkle" size={16} />,
           label: t(key),
         }))}
         onItemClick={({ data }) => {
@@ -511,7 +486,7 @@ export function ChatScreen({
             components={SENDER_COMPONENTS}
             value={prompt}
             placeholder={t("chat.placeholder")}
-            submitType={sendsOnEnter() ? "enter" : "shiftEnter"}
+            submitType={submitTypeOf()}
             autoSize={{ minRows: 1, maxRows: 8 }}
             onChange={setPrompt}
             onSubmit={send}

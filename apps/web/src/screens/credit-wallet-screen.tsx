@@ -1,3 +1,4 @@
+import { Button, Input } from "antd";
 import { formatUsdMicrosAsCents, parseVoucherCode } from "@payasyouask/core";
 import { useEffect, useRef, useState } from "react";
 import type { JSX, SubmitEvent } from "react";
@@ -145,14 +146,13 @@ export function CreditWalletScreen({
               {t(redeem.key, { brand: BRAND_NAME, ...redeem.params })}
             </p>
             {unconfirmed !== undefined && (
-              <button
-                className={styles.button}
-                type="button"
+              <Button
+                type="primary"
                 data-action="check-again"
                 onClick={() => void send(unconfirmed)}
               >
                 {t("credit.redeem.checkAgain")}
-              </button>
+              </Button>
             )}
           </Result>
         )}
@@ -182,9 +182,9 @@ export function CreditWalletScreen({
               translate="no"
               required
             />
-            <button className={styles.button} type="submit" disabled={isWorking}>
+            <Button type="primary" htmlType="submit" disabled={isWorking}>
               {t("credit.redeem.submit")}
-            </button>
+            </Button>
           </form>
         )}
       </section>
@@ -198,9 +198,9 @@ export function CreditWalletScreen({
       <p>{t("credit.keyLoss")}</p>
       <p>{t("node.credit.howTo")}</p>
       <p>
-        <a className={styles.link} href={routeHref("credit")}>
+        <Button type="link" href={routeHref("credit")}>
           {t("credit.learnMore")}
-        </a>
+        </Button>
       </p>
     </section>
   );
@@ -304,18 +304,16 @@ function CreditKeySection(props: {
           </p>
         )}
         <div className={styles.actions}>
-          <button
-            className={styles.button}
-            type="button"
+          <Button
+            type="primary"
             onClick={() => {
               setIsShown(true);
             }}
           >
             {t("credit.key.show")}
-          </button>
-          <button
-            className={styles.button}
-            type="button"
+          </Button>
+          <Button
+            type="primary"
             onClick={() => {
               navigator.clipboard.writeText(current.creditKey).then(
                 () => {
@@ -329,7 +327,7 @@ function CreditKeySection(props: {
             }}
           >
             {t(isCopied ? "credit.key.copied" : "credit.key.copy")}
-          </button>
+          </Button>
         </div>
       </section>
     );
@@ -362,8 +360,7 @@ function CreditKeySection(props: {
         <label className={styles.label} htmlFor="credit-key-restore">
           {t("credit.key.label")}
         </label>
-        <input
-          className={styles.input}
+        <Input
           id="credit-key-restore"
           name="creditKey"
           autoComplete="off"
@@ -371,9 +368,9 @@ function CreditKeySection(props: {
           translate="no"
           required
         />
-        <button className={styles.button} type="submit">
+        <Button type="primary" htmlType="submit">
           {t("credit.key.restore")}
-        </button>
+        </Button>
       </form>
     </section>
   );

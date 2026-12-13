@@ -1,3 +1,4 @@
+import { Button } from "antd";
 import type { JSX } from "react";
 import type { NodePhase, NodeStoppedCode } from "@payasyouask/fiber";
 import styles from "#src/components/node-status.module.css";
@@ -94,9 +95,9 @@ export function NodeStatus({
           <p>{t("node.credit.body", { brand: BRAND_NAME })}</p>
           <p className={styles.muted}>{t("node.credit.howTo")}</p>
           <p>
-            <a className={styles.link} href={routeHref("credit")}>
+            <Button type="link" href={routeHref("credit")}>
               {t("credit.learnMore")}
-            </a>
+            </Button>
           </p>
         </div>
       </div>

@@ -37,7 +37,7 @@ export function LogoMark({
   size,
   mood = "idle",
   light = "on",
-  hasSpark = true,
+  hasSpark = false,
   className,
 }: {
   readonly size?: number;

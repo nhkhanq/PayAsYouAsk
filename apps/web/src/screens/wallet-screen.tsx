@@ -1,3 +1,4 @@
+import { Button, Input } from "antd";
 import type { ccc } from "@ckb-ccc/core";
 import { formatCkb, ONE_WAY_CHANNEL_RESERVE_SHANNONS, SHANNONS_PER_CKB } from "@payasyouask/core";
 import type {
@@ -11,8 +12,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { JSX, ReactNode, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
 import { useBackupState, type BackupState } from "#src/components/backup-prompt.tsx";
-import { Icon, type IconName } from "#src/components/icon.tsx";
-import { LogoMark } from "#src/components/logo.tsx";
+import { Icon } from "#src/components/icon.tsx";
 import { PasswordInput } from "#src/components/password-input.tsx";
 import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -260,32 +260,28 @@ const SHEET_TITLES: Readonly<Record<SheetId, string>> = {
 const NODE_ID_SHOWN_CHARS = 10;
 
 function ActionTile(props: {
-  readonly icon: IconName;
   readonly label: string;
+  readonly isMain?: boolean;
   readonly href?: string;
   readonly onOpen?: () => void;
 }): JSX.Element {
-  const content = (
-    <>
-      <span className={styles.actionIcon}>
-        <Icon name={props.icon} size={22} />
-      </span>
-      <span>{props.label}</span>
-    </>
-  );
-  return props.href === undefined ? (
-    <button type="button" className={styles.action} aria-haspopup="dialog" onClick={props.onOpen}>
-      {content}
-    </button>
-  ) : (
-    <a className={styles.action} href={props.href}>
-      {content}
-    </a>
+  return (
+    <Button
+      block
+      size="large"
+      shape="round"
+      type={props.isMain === true ? "primary" : "default"}
+      className={classNames(styles.action)}
+      {...(props.href === undefined
+        ? { "aria-haspopup": "dialog" as const, onClick: props.onOpen }
+        : { href: props.href })}
+    >
+      {props.label}
+    </Button>
   );
 }
 
 function SafetyRow(props: {
-  readonly icon: IconName;
   readonly label: string;
   readonly badge?: { readonly text: string; readonly isDone: boolean };
   readonly isDanger?: boolean;
@@ -299,9 +295,6 @@ function SafetyRow(props: {
         aria-haspopup="dialog"
         onClick={props.onOpen}
       >
-        <span className={styles.rowIcon}>
-          <Icon name={props.icon} size={20} />
-        </span>
         <span className={styles.rowLabel}>{props.label}</span>
         {props.badge !== undefined && (
           <span className={classNames(styles.badge, props.badge.isDone && styles.badgeDone)}>
@@ -366,7 +359,6 @@ export function WalletScreen({
     <section className={styles.screen}>
       <PageHeader title={t("wallet.title")} />
       <div className={styles.card}>
-        <LogoMark size={140} className={styles.cardMark} />
         <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
         {balance === undefined ? (
           <>
@@ -386,14 +378,13 @@ export function WalletScreen({
       </div>
       <ul className={styles.actions} aria-label={t("wallet.actions")}>
         <li>
-          <ActionTile icon="ticket" label={t("wallet.action.redeem")} href={routeHref("redeem")} />
+          <ActionTile isMain label={t("wallet.action.redeem")} href={routeHref("redeem")} />
         </li>
         <li>
-          <ActionTile icon="gift" label={t("wallet.action.gift")} href={routeHref("gift")} />
+          <ActionTile label={t("wallet.action.gift")} href={routeHref("gift")} />
         </li>
         <li>
           <ActionTile
-            icon="bolt"
             label={t("wallet.action.fund")}
             onOpen={() => {
               setSheet("fund");
@@ -402,7 +393,6 @@ export function WalletScreen({
         </li>
         <li>
           <ActionTile
-            icon="withdraw"
             label={t("wallet.action.withdraw")}
             onOpen={() => {
               setSheet("withdraw");
@@ -417,7 +407,6 @@ export function WalletScreen({
         <ul className={styles.rows}>
           {node !== undefined && (
             <SafetyRow
-              icon="shield"
               label={t("wallet.safety.backup")}
               badge={
                 hasBackupFor(backup.mark, node)
@@ -430,7 +419,6 @@ export function WalletScreen({
             />
           )}
           <SafetyRow
-            icon="restore"
             label={t("wallet.safety.restore")}
             onOpen={() => {
               setSheet("restore");
@@ -438,7 +426,6 @@ export function WalletScreen({
           />
           {node !== undefined && (
             <SafetyRow
-              icon="trash"
               label={t("wallet.safety.remove")}
               isDanger
               onOpen={() => {
@@ -596,8 +583,7 @@ function FundSection({
         <label className={styles.label} htmlFor="fund-amount">
           {t("fund.amount")}
         </label>
-        <input
-          className={styles.input}
+        <Input
           id="fund-amount"
           name="amount"
           inputMode="numeric"
@@ -608,9 +594,9 @@ function FundSection({
         <p className={styles.note} id="fund-reserve-note">
           {t("fund.reserveNote")}
         </p>
-        <button className={styles.button} type="submit" disabled={isBusy}>
+        <Button type="primary" htmlType="submit" disabled={isBusy}>
           {t("fund.submit")}
-        </button>
+        </Button>
       </form>
       {state.kind === "opening" && (
         <Result tone="pending" data-state="fund-opening">
@@ -627,26 +613,23 @@ function FundSection({
               {t("fund.JOYID_POPUP_BLOCKED")}
             </Result>
           )}
-          <button
-            className={styles.button}
-            type="button"
+          <Button
+            type="primary"
             data-action="fund-sign"
             onClick={() => {
               run(state.session.sign(), state.session);
             }}
           >
             {t("fund.sign")}
-          </button>
-          <button
-            className={styles.secondary}
-            type="button"
+          </Button>
+          <Button
             data-action="fund-cancel"
             onClick={() => {
               run(state.session.cancel());
             }}
           >
             {t("fund.cancel")}
-          </button>
+          </Button>
         </>
       )}
       {state.kind === "confirming" && (
@@ -736,9 +719,8 @@ function FreeCoins({ funding }: { readonly funding: FundFromJoyIdDeps }): JSX.El
   return (
     <div className={styles.form} data-state="free-coins">
       {state.kind === "awaiting" ? (
-        <button
-          className={styles.button}
-          type="button"
+        <Button
+          type="primary"
           data-action="free-sign"
           onClick={() => {
             setState({ kind: "sending" });
@@ -746,11 +728,10 @@ function FreeCoins({ funding }: { readonly funding: FundFromJoyIdDeps }): JSX.El
           }}
         >
           {t("free.sign")}
-        </button>
+        </Button>
       ) : (
-        <button
-          className={styles.button}
-          type="button"
+        <Button
+          type="primary"
           data-action="free-coins"
           disabled={isBusy}
           onClick={() => {
@@ -768,7 +749,7 @@ function FreeCoins({ funding }: { readonly funding: FundFromJoyIdDeps }): JSX.El
           }}
         >
           {t("free.start")}
-        </button>
+        </Button>
       )}
       <p className={styles.note}>{t("free.note")}</p>
       {state.kind === "sending" && (
@@ -884,14 +865,14 @@ function BackupSection({ services }: { readonly services: WalletServices }): JSX
         <p className={styles.note} id="backup-password-note">
           {t("backup.passwordNote")}
         </p>
-        <button
-          className={styles.button}
-          type="submit"
+        <Button
+          type="primary"
+          htmlType="submit"
           disabled={state.kind === "saving"}
           aria-busy={state.kind === "saving"}
         >
           {t("backup.save")}
-        </button>
+        </Button>
       </form>
       {state.kind === "saving" && (
         <Result tone="pending" data-state="saving">
@@ -1103,8 +1084,7 @@ function WithdrawSection(props: {
         <label className={styles.label} htmlFor="withdraw-address">
           {t("withdraw.address")}
         </label>
-        <input
-          className={styles.input}
+        <Input
           id="withdraw-address"
           name="address"
           placeholder={t("withdraw.addressPlaceholder")}
@@ -1113,24 +1093,22 @@ function WithdrawSection(props: {
           translate="no"
           required
         />
-        <button className={styles.button} type="submit" disabled={isBusy}>
+        <Button type="primary" htmlType="submit" disabled={isBusy}>
           {t("withdraw.submit")}
-        </button>
+        </Button>
         {canSweep && (
           <>
             <p className={styles.note} data-on-chain-shannons={String(onChainShannons)}>
               {t("sweep.lead", { amount: formatCkb(onChainShannons).replace(/ CKB$/, "") })}
             </p>
-            <button
-              className={styles.secondary}
-              type="button"
+            <Button
               disabled={isBusy}
               onClick={() => {
                 void startSweep();
               }}
             >
               {t("sweep.submit")}
-            </button>
+            </Button>
           </>
         )}
       </form>
@@ -1295,14 +1273,14 @@ function RestoreSection({ services }: { readonly services: WalletServices }): JS
           {t("backup.password")}
         </label>
         <PasswordInput id="restore-password" name="password" autoComplete="current-password" />
-        <button
-          className={styles.button}
-          type="submit"
+        <Button
+          type="primary"
+          htmlType="submit"
           disabled={state.kind === "restoring"}
           aria-busy={state.kind === "restoring"}
         >
           {t("restore.submit")}
-        </button>
+        </Button>
       </form>
       {state.kind === "result" && (
         <Result
@@ -1393,9 +1371,8 @@ function ClearSection(props: {
             />
             {t("clear.confirm")}
           </label>
-          <button
-            className={styles.danger}
-            type="button"
+          <Button
+            danger
             data-action="clear"
             disabled={!isConfirmed || state.kind === "removing"}
             aria-busy={state.kind === "removing"}
@@ -1404,7 +1381,7 @@ function ClearSection(props: {
             }}
           >
             {t("clear.submit")}
-          </button>
+          </Button>
         </>
       )}
       {state.kind === "refused" && (

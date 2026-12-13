@@ -121,7 +121,7 @@ export function ApiScreen(): JSX.Element {
 
   return (
     <section className={styles.screen}>
-      <PageHeader title={t("api.title")} lead={t("api.lead")} icon="code" />
+      <PageHeader title={t("api.title")} lead={t("api.lead")} />
 
       <div className={styles.card}>
         <h2 className={styles.heading}>{t("api.base")}</h2>

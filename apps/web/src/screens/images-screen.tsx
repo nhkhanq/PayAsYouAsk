@@ -1,18 +1,25 @@
-import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
-import { useEffect, useRef, useState } from "react";
+import {
+  formatCkb,
+  formatUsdMicrosAsCents,
+  isPromptWithinCap,
+  PROMPT_MAX_BYTES,
+  promptByteLength,
+} from "@payasyouask/core";
+import { Sender, Welcome } from "@ant-design/x";
+import { Button, Card, Select } from "antd";
+import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import type { QuoteView } from "#src/chat/chat-session.ts";
 import type { ImageItem, ImageSession, ImageStatus } from "#src/images/image-session.ts";
 import { getPageImageSession, useImageSessionState } from "#src/images/use-image-session.ts";
 import { classNames } from "#src/class-names.ts";
-import { Composer } from "#src/components/composer.tsx";
 import { Icon } from "#src/components/icon.tsx";
 import { Spinner } from "#src/components/loader.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
 import { Popover } from "#src/components/popover.tsx";
 import { ReceiptButton } from "#src/components/receipt.tsx";
 import { fileNameOf } from "#src/documents/markdown-blocks.ts";
-import { Select } from "#src/components/select.tsx";
+import { PromptLabel, SENDER_COMPONENTS, submitTypeOf } from "#src/components/prompt-input.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
@@ -127,50 +134,55 @@ function ImageEntry(props: {
   const amount = formatCkb(item.holdShannons ?? 0n);
   const isMaking = view.tone === "pending";
   return (
-    <li className={own.card} data-state={item.status}>
-      <div className={classNames(own.frame, isMaking && own.making)}>
-        {item.imageUrl === undefined ? (
-          <LogoMark size={48} mood={isMaking ? "think" : "idle"} className={own.placeholder} />
-        ) : (
-          <img
-            className={own.picture}
-            src={item.imageUrl}
-            alt={t("images.alt", { prompt: item.prompt })}
-          />
-        )}
-        {item.isSimulated ? (
-          <span className={classNames(styles.tag, own.badge)}>{t("images.simulated")}</span>
-        ) : null}
-      </div>
-      <div className={own.body}>
-        <p className={own.prompt}>{item.prompt}</p>
-        <div
-          className={classNames(styles.status, TONE_CLASSES[view.tone])}
-          role={isAlert ? "alert" : "status"}
-        >
-          <p>{t(statusKey(item), { amount, code })}</p>
-          {CAN_CHECK_AGAIN.has(item.status) ? (
-            <button type="button" className={styles.checkAgain} onClick={props.onCheckAgain}>
-              <Icon name="refresh" size={14} />
-              {t("images.checkAgain")}
-            </button>
-          ) : null}
+    <li className={own.entry} data-state={item.status}>
+      <Card
+        className={classNames(own.card)}
+        cover={
+          <div className={classNames(own.frame, isMaking && own.making)}>
+            {item.imageUrl === undefined ? (
+              <LogoMark size={48} mood={isMaking ? "think" : "idle"} className={own.placeholder} />
+            ) : (
+              <img
+                className={own.picture}
+                src={item.imageUrl}
+                alt={t("images.alt", { prompt: item.prompt })}
+              />
+            )}
+            {item.isSimulated ? (
+              <span className={classNames(styles.tag, own.badge)}>{t("images.simulated")}</span>
+            ) : null}
+          </div>
+        }
+      >
+        <div className={own.body}>
+          <p className={own.prompt}>{item.prompt}</p>
+          <div
+            className={classNames(styles.status, TONE_CLASSES[view.tone])}
+            role={isAlert ? "alert" : "status"}
+          >
+            <p>{t(statusKey(item), { amount, code })}</p>
+            {CAN_CHECK_AGAIN.has(item.status) ? (
+              <Button size="small" shape="round" onClick={props.onCheckAgain}>
+                {t("images.checkAgain")}
+              </Button>
+            ) : null}
+          </div>
+          <div className={own.actions}>
+            {item.imageUrl === undefined ? null : (
+              <Button
+                type="primary"
+                shape="round"
+                href={item.imageUrl}
+                download={imageFileName(item.prompt, item.imageType)}
+                data-action="save-image"
+              >
+                {t("images.save")}
+              </Button>
+            )}
+            {item.receipt === undefined ? null : <ReceiptButton receipt={item.receipt} />}
+          </div>
         </div>
-        <div className={own.actions}>
-          {item.imageUrl === undefined ? null : (
-            <a
-              className={own.save}
-              href={item.imageUrl}
-              download={imageFileName(item.prompt, item.imageType)}
-              data-action="save-image"
-            >
-              <Icon name="withdraw" size={15} />
-              {t("images.save")}
-            </a>
-          )}
-          {item.receipt === undefined ? null : <ReceiptButton receipt={item.receipt} />}
-        </div>
-      </div>
+      </Card>
     </li>
   );
 }
@@ -182,9 +194,9 @@ export function ImagesScreen({
   const { session } = services;
   const state = useImageSessionState(session);
   const [prompt, setPrompt] = useState("");
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { quote, funds } = state;
-  const canSend = quote.kind === "ready" && !state.hasPending && prompt.trim() !== "";
+  const isTooLong = !isPromptWithinCap(prompt);
+  const canSend = quote.kind === "ready" && !state.hasPending && prompt.trim() !== "" && !isTooLong;
 
   useEffect(() => {
     document.title = t("app.documentTitle", { screen: t("images.title"), brand: BRAND_NAME });
@@ -202,12 +214,13 @@ export function ImagesScreen({
         {t("images.title")}
       </h1>
       {state.items.length === 0 ? (
-        <div className={styles.hero}>
-          <span className={own.heroArt} aria-hidden="true">
-            <Icon name="images" size={34} />
-          </span>
-          <p className={styles.heroTitle}>{t("images.hero")}</p>
-          <p className={styles.heroLead}>{t("images.empty")}</p>
+        <div className={styles.welcome}>
+          <Welcome
+            variant="borderless"
+            className={classNames(styles.welcomeCard)}
+            title={t("images.hero")}
+            description={t("images.empty")}
+          />
         </div>
       ) : (
         <ol className={own.gallery} aria-label={t("images.gallery")}>
@@ -217,49 +230,77 @@ export function ImagesScreen({
         </ol>
       )}
       <div className={styles.dock}>
-        <Composer
-          label={t("images.prompt")}
-          placeholder={t("images.placeholder")}
-          value={prompt}
-          onChange={setPrompt}
-          onSubmit={send}
-          canSend={canSend}
-          sendLabel={t("images.send")}
-          tooLongMessage={(over) => t("composer.tooLong", { over: String(over) })}
-          sendIcon="sparkle"
-          textareaRef={textareaRef}
+        <PromptLabel
+          value={{
+            label: t("images.prompt"),
+            ...(isTooLong ? { describedBy: "composer-too-long" } : {}),
+          }}
         >
-          {quote.kind === "ready" && quote.quotes.length > 1 ? (
-            <Select
-              label={t("images.model")}
-              value={quote.model}
-              options={quote.quotes.map((listed) => ({
-                value: listed.model,
-                label: listed.model,
-                hint: t("images.priceShort", {
-                  cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
-                }),
-              }))}
-              onChange={(model) => {
-                session.selectModel(model);
-              }}
-              icon="sparkle"
-              placement="up"
-              isCompact
-            />
-          ) : null}
-          <PriceChip quote={quote} />
-        </Composer>
+          <Sender
+            className={classNames(styles.sender)}
+            components={SENDER_COMPONENTS}
+            value={prompt}
+            placeholder={t("images.placeholder")}
+            submitType={submitTypeOf()}
+            autoSize={{ minRows: 1, maxRows: 6 }}
+            onChange={setPrompt}
+            onSubmit={send}
+            suffix={false}
+            footer={(_, { components }) => (
+              <div className={styles.senderFoot}>
+                <div className={styles.senderTools}>
+                  {quote.kind === "ready" && quote.quotes.length > 1 ? (
+                    <Select
+                      variant="borderless"
+                      size="small"
+                      className={classNames(styles.model)}
+                      aria-label={t("images.model")}
+                      value={quote.model}
+                      popupMatchSelectWidth={false}
+                      suffix={<Icon name="chevron" size={14} />}
+                      options={quote.quotes.map((listed) => ({
+                        value: listed.model,
+                        label: listed.model,
+                        hint: t("images.priceShort", {
+                          cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
+                        }),
+                      }))}
+                      optionRender={(option) => (
+                        <span className={styles.modelOption}>
+                          <span>{option.data.label}</span>
+                          <small>{option.data.hint}</small>
+                        </span>
+                      )}
+                      onChange={(model) => {
+                        session.selectModel(model);
+                      }}
+                    />
+                  ) : null}
+                  <PriceChip quote={quote} />
+                </div>
+                <components.SendButton
+                  aria-label={t("images.send")}
+                  data-action="send"
+                  disabled={!canSend}
+                  icon={<Icon name="send" size={18} />}
+                />
+              </div>
+            )}
+          />
+        </PromptLabel>
+        {isTooLong ? (
+          <p id="composer-too-long" className={styles.tooLong} role="status">
+            {t("composer.tooLong", { over: String(promptByteLength(prompt) - PROMPT_MAX_BYTES) })}
+          </p>
+        ) : null}
         <div className={own.funds}>
           {funds === undefined ? null : (
             <p className={styles.balance} data-balance="">
-              <Icon name="wallet" size={14} />
               {t("images.balance", { amount: formatCkb(funds.inChannelShannons) })}
             </p>
           )}
           {funds === undefined || funds.heldShannons === 0n ? null : (
             <p className={own.held} data-held="">
-              <Icon name="lock" size={14} />
               {t("images.held", { amount: formatCkb(funds.heldShannons) })}
             </p>
           )}

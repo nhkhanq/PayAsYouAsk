@@ -26,7 +26,7 @@ export function HelpScreen(): JSX.Element {
 
   return (
     <section className={styles.screen}>
-      <PageHeader title={t("help.title")} lead={t("help.lead")} icon="mark" />
+      <PageHeader title={t("help.title")} lead={t("help.lead")} />
       <ul className={styles.list}>
         {TOPICS.map((topic) => {
           const isOpen = open === topic;

@@ -309,3 +309,11 @@
   white-space: nowrap;
   border: 0;
 }
+
+.content h1,
+.content :global(.ant-welcome-title) {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variation-settings: "opsz" 72;
+}

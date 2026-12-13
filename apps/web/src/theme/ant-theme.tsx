@@ -1,26 +1,6 @@
-// antd and @ant-design/x: the owner chose Ant Design for the app's layout and chat (2026-12-13).
 import { XProvider } from "@ant-design/x";
 import { App as AntApp, theme, type ThemeConfig } from "antd";
-import { useSyncExternalStore } from "react";
 import type { JSX, ReactNode } from "react";
-
-const DARK_QUERY = "(prefers-color-scheme: dark)";
-
-function subscribeToScheme(onChange: () => void): () => void {
-  if (typeof window.matchMedia !== "function") return () => undefined;
-  const query = window.matchMedia(DARK_QUERY);
-  query.addEventListener("change", onChange);
-  return () => {
-    query.removeEventListener("change", onChange);
-  };
-}
-
-const isDarkScheme = (): boolean =>
-  typeof window.matchMedia === "function" && window.matchMedia(DARK_QUERY).matches;
-
-export function useIsDark(): boolean {
-  return useSyncExternalStore(subscribeToScheme, isDarkScheme, () => true);
-}
 
 const SHARED: ThemeConfig["token"] = {
   fontFamily: '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
@@ -72,34 +52,80 @@ export const LIGHT_THEME: ThemeConfig = {
   algorithm: theme.defaultAlgorithm,
   token: {
     ...SHARED,
-    colorPrimary: "#098682",
-    colorInfo: "#0a7fc0",
-    colorSuccess: "#098682",
-    colorWarning: "#b5700d",
-    colorError: "#b6202a",
-    colorLink: "#06696b",
+    colorPrimary: "#121212",
+    colorInfo: "#0b7c75",
+    colorSuccess: "#1e9e5a",
+    colorWarning: "#d99a00",
+    colorError: "#d92c4c",
+    colorLink: "#0b7c75",
+    colorLinkHover: "#0b5f59",
     colorBgBase: "#ffffff",
-    colorBgLayout: "#f8f9fc",
-    colorBorder: "#d3d8e1",
-    colorBorderSecondary: "#e0e4eb",
-    colorTextBase: "#0c1017",
-    colorTextSecondary: "#434d60",
-    colorTextTertiary: "#626c7f",
+    colorBgLayout: "#fafaf7",
+    colorBgContainer: "#ffffff",
+    colorBorder: "#d9d6cc",
+    colorBorderSecondary: "#eceae4",
+    colorFillSecondary: "#f1f0ea",
+    colorFillTertiary: "#f4f3ee",
+    colorTextBase: "#121212",
+    colorTextSecondary: "#4a4a4a",
+    colorTextTertiary: "#6b6b6b",
+    colorTextQuaternary: "#a3a19a",
+    boxShadow: "0 14px 26px rgb(18 18 18 / 0.1)",
+    boxShadowSecondary: "0 14px 26px rgb(18 18 18 / 0.1)",
   },
   components: {
-    Button: { primaryShadow: "none", fontWeight: 600 },
-    Layout: { siderBg: "#f1f3f7", headerBg: "#f8f9fc", bodyBg: "#f8f9fc" },
+    Button: {
+      borderRadius: 999,
+      borderRadiusLG: 999,
+      borderRadiusSM: 999,
+      fontWeight: 700,
+      primaryShadow: "none",
+      defaultShadow: "none",
+      dangerShadow: "none",
+      defaultBorderColor: "#eceae4",
+      defaultHoverBorderColor: "#d9d6cc",
+      defaultHoverColor: "#121212",
+      defaultHoverBg: "#ffffff",
+      defaultActiveBorderColor: "#121212",
+      defaultActiveColor: "#121212",
+      colorPrimaryHover: "#3a3a3a",
+      colorPrimaryActive: "#000000",
+      textHoverBg: "#f1f0ea",
+    },
+    Input: {
+      activeBorderColor: "#121212",
+      hoverBorderColor: "#a3a19a",
+      activeShadow: "0 0 0 1px #121212",
+    },
+    InputNumber: {
+      activeBorderColor: "#121212",
+      hoverBorderColor: "#a3a19a",
+      activeShadow: "0 0 0 1px #121212",
+    },
+    Select: { optionSelectedBg: "#f1f0ea", activeBorderColor: "#121212" },
+    Card: { borderRadiusLG: 20 },
+    Modal: { borderRadiusLG: 24 },
+    Layout: { siderBg: "#ffffff", headerBg: "#fafaf7", bodyBg: "#fafaf7" },
     Menu: {
       itemBg: "transparent",
-      itemSelectedBg: "#d9f7f1",
-      itemSelectedColor: "#06696b",
+      itemSelectedBg: "#f1f0ea",
+      itemSelectedColor: "#121212",
+      itemHoverBg: "#f4f3ee",
     },
-    Drawer: { colorBgElevated: "#f1f3f7" },
+    Drawer: { colorBgElevated: "#ffffff" },
+    Progress: { defaultColor: "#14c4b8" },
+    Checkbox: { colorPrimary: "#121212" },
+    Tag: { defaultBg: "#f1f0ea" },
   },
 };
 
-export function AntTheme({ children }: { readonly children: ReactNode }): JSX.Element {
-  const isDark = useIsDark();
+export function AntTheme({
+  children,
+  isDark = false,
+}: {
+  readonly children: ReactNode;
+  readonly isDark?: boolean;
+}): JSX.Element {
   return (
     <XProvider theme={isDark ? DARK_THEME : LIGHT_THEME}>
       <AntApp component={false}>{children}</AntApp>

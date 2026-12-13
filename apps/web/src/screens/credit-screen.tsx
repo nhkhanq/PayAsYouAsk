@@ -1,3 +1,4 @@
+import { Button } from "antd";
 import { useEffect, useState } from "react";
 import type { JSX, ReactNode } from "react";
 import { classNames } from "#src/class-names.ts";
@@ -101,9 +102,9 @@ export function NeedCredit(): JSX.Element {
   return (
     <Result tone="pending" data-state="need-credit">
       <p className={styles.resultText}>{t("credit.needCredit")}</p>
-      <a className={styles.link} href={routeHref("wallet")}>
+      <Button type="link" href={routeHref("wallet")}>
         {t("credit.walletLink")}
-      </a>
+      </Button>
     </Result>
   );
 }
@@ -123,9 +124,9 @@ export function Unconfirmed(): JSX.Element {
   return (
     <Result tone="unknown" data-state="unconfirmed">
       <p className={styles.resultText}>{t("credit.unconfirmed")}</p>
-      <a className={styles.link} href={routeHref("wallet")}>
+      <Button type="link" href={routeHref("wallet")}>
         {t("credit.historyLink")}
-      </a>
+      </Button>
     </Result>
   );
 }
@@ -135,7 +136,7 @@ export function CreditScreen(): JSX.Element {
   useDocumentTitle("credit.title");
   return (
     <section className={styles.screen}>
-      <PageHeader title={t("credit.title")} icon="info" />
+      <PageHeader title={t("credit.title")} />
       <HeldBy />
       <p className={styles.lead}>{t("credit.why", { brand: BRAND_NAME })}</p>
       <ul className={styles.facts}>
@@ -158,10 +159,10 @@ export function CreditScreen(): JSX.Element {
           <p>{t("node.credit.howTo")}</p>
         </li>
       </ul>
-      <a className={styles.button} href={routeHref("wallet")}>
+      <Button type="primary" href={routeHref("wallet")}>
         {t("credit.walletLink")}
         <Icon name="arrowRight" size={18} />
-      </a>
+      </Button>
     </section>
   );
 }

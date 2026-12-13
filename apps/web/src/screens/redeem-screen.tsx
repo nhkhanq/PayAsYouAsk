@@ -1,3 +1,4 @@
+import { Button } from "antd";
 import { formatCkb } from "@payasyouask/core";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { JSX, ReactNode, SubmitEvent } from "react";
@@ -148,13 +149,7 @@ export function RedeemScreen({
 
   return (
     <section className={styles.screen}>
-      <PageHeader
-        title={t("redeem.title")}
-        lead={t("redeem.lead")}
-        icon="ticket"
-        tone="spark"
-        hasBackToWallet
-      />
+      <PageHeader title={t("redeem.title")} lead={t("redeem.lead")} hasBackToWallet />
       {isSetupShown && <Steps state={state} />}
       <SetupResult state={state} setup={setup} />
       {isPaused && (
@@ -164,9 +159,9 @@ export function RedeemScreen({
       )}
       {(isRunning || (state.kind === "refused" && state.step !== "code")) && (
         <p>
-          <a className={styles.link} href={routeHref("chat")}>
+          <Button type="link" href={routeHref("chat")}>
             {t("redeem.chatLink")}
-          </a>
+          </Button>
         </p>
       )}
       {isFormShown && (
@@ -199,10 +194,10 @@ export function RedeemScreen({
             translate="no"
             required
           />
-          <button className={styles.button} type="submit">
+          <Button type="primary" htmlType="submit">
             {t("redeem.submit")}
             <Icon name="arrowRight" size={18} />
-          </button>
+          </Button>
         </form>
       )}
     </section>
@@ -293,16 +288,15 @@ function SetupResult(props: {
           {onItsWay}
           {simulated}
           <p className={styles.note}>{t("redeem.discardNote")}</p>
-          <button
-            className={styles.button}
-            type="button"
+          <Button
+            type="primary"
             data-action="discard"
             onClick={() => {
               void setup.discard();
             }}
           >
             {t("redeem.discard")}
-          </button>
+          </Button>
         </Result>
       );
     case "refused":
@@ -310,30 +304,28 @@ function SetupResult(props: {
         <Result tone="refused" data-state="refused" data-code={state.code}>
           <p className={styles.resultText}>{t(`redeem.${state.code}`)}</p>
           {state.next === "retry" && (
-            <button
-              className={styles.button}
-              type="button"
+            <Button
+              type="primary"
               data-action="retry"
               onClick={() => {
                 void setup.retry();
               }}
             >
               {STOPPED_PENDING.has(state.code) ? t("redeem.goOnWithStopped") : t("redeem.retry")}
-            </button>
+            </Button>
           )}
           {state.canDiscard && (
             <>
               <p className={styles.note}>{t("redeem.discardNote")}</p>
-              <button
-                className={styles.button}
-                type="button"
+              <Button
+                type="primary"
                 data-action="discard"
                 onClick={() => {
                   void setup.discard();
                 }}
               >
                 {t("redeem.discard")}
-              </button>
+              </Button>
             </>
           )}
         </Result>

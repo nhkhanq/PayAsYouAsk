@@ -1,3 +1,4 @@
+import { Button, Input } from "antd";
 import { formatVoucherCode, parseVoucherCode } from "@payasyouask/core";
 import { useEffect, useState } from "react";
 import type { JSX, SubmitEvent } from "react";
@@ -86,7 +87,7 @@ export function GiftScreen({
 
   return (
     <section className={styles.screen}>
-      <PageHeader title={t("gift.title")} icon="gift" hasBackToWallet />
+      <PageHeader title={t("gift.title")} hasBackToWallet />
       {received !== undefined ? (
         <ReceiveGift fragment={received} />
       ) : (
@@ -114,9 +115,9 @@ function ReceiveGift({ fragment }: { readonly fragment: GiftFragment }): JSX.Ele
       <p className={styles.lead}>{t("gift.receive.lead")}</p>
       <div className={classNames(styles.result, styles.made)} data-state="ready" role="status">
         <p className={styles.resultText}>{t("gift.receive.ready")}</p>
-        <a className={styles.button} href={routeHref("redeem")}>
+        <Button type="primary" href={routeHref("redeem")}>
           {t("gift.receive.redeem")}
-        </a>
+        </Button>
       </div>
       <p className={styles.note}>{t("gift.receive.note")}</p>
     </>
@@ -191,9 +192,9 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
           translate="no"
           required
         />
-        <button className={styles.button} type="submit" disabled={state.kind === "sending"}>
+        <Button type="primary" htmlType="submit" disabled={state.kind === "sending"}>
           {t("gift.give.submit")}
-        </button>
+        </Button>
       </form>
       {state.kind === "sending" && (
         <div
@@ -211,8 +212,7 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
             {t("gift.give.linkLabel")}
           </label>
           <div className={styles.linkRow}>
-            <input
-              className={styles.input}
+            <Input
               id="gift-link"
               readOnly
               translate="no"
