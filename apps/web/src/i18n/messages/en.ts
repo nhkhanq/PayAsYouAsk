@@ -135,7 +135,7 @@ export const en = {
   "api.col.price": "Price, fee included",
   "api.kind.chat": "Chat",
   "api.kind.image": "Image",
-  "api.priceCell": "{cents} · {ckb}",
+  "api.priceCell": "{cents}¢ · {ckb}",
   "api.copy": "Copy",
   "api.copied": "Copied",
   "chat.documentMode": "Document",

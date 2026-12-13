@@ -48,7 +48,7 @@ const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
   redeem: "wallet",
   gift: "wallet",
   credit: undefined,
-  api: "help",
+  api: undefined,
   help: "help",
 };
 
@@ -191,7 +191,11 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
       </nav>
       <div className={styles.side}>
         {"unsupported" in nodeStatus ? null : <ChatSidebar />}
-        <a className={styles.sideLink} href={routeHref("api")} data-route-api="">
+        <a
+          className={styles.sideLink}
+          href={routeHref("api")}
+          aria-current={route === "api" ? "page" : undefined}
+        >
           <Icon name="code" size={18} />
           {t("nav.apiLink")}
         </a>

@@ -430,7 +430,8 @@
     text-decoration: none;
   }
 
-  .sideLink:hover {
+  .sideLink:hover,
+  .sideLink[aria-current="page"] {
     background: var(--surface-sunken);
     color: var(--text);
   }
