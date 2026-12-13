@@ -77,26 +77,21 @@ export function App(): JSX.Element {
     void getPageRedeemSetup().resume();
   }, [isLanding]);
 
-  if (route === "home") {
-    return (
-      <I18nProvider>
-        <AntTheme>
-          <LandingScreen />
-        </AntTheme>
-      </I18nProvider>
-    );
-  }
-  const Screen = (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
+  const Screen = route === "home" ? undefined : (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
 
   return (
     <I18nProvider>
       <AntTheme>
-        <AppShell route={route}>
-          <PageBackupPrompt />
-          <RouteView route={route}>
-            <Screen />
-          </RouteView>
-        </AppShell>
+        {Screen === undefined ? (
+          <LandingScreen />
+        ) : (
+          <AppShell route={route}>
+            <PageBackupPrompt />
+            <RouteView route={route}>
+              <Screen />
+            </RouteView>
+          </AppShell>
+        )}
       </AntTheme>
     </I18nProvider>
   );
