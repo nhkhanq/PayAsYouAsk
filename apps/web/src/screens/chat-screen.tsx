@@ -1,5 +1,5 @@
 import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import type {
   ChatMessage,
@@ -20,8 +20,10 @@ import { LogoMark } from "#src/components/logo.tsx";
 import { Popover } from "#src/components/popover.tsx";
 import { ReceiptButton } from "#src/components/receipt.tsx";
 import { DocumentDownloads } from "#src/components/document-downloads.tsx";
+import { MarkdownView } from "#src/components/markdown-view.tsx";
 import {
   documentPrompt,
+  isAgentPrompt,
   isDocumentPrompt,
   shownPrompt,
   splitTitle,
@@ -32,6 +34,7 @@ import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
+import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/chat-screen.module.css";
 import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
 
@@ -156,6 +159,29 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
   );
 }
 
+function CopyButton({ text }: { readonly text: string }): JSX.Element {
+  const { t } = useI18n();
+  const [isCopied, setIsCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className={styles.action}
+      aria-label={t(isCopied ? "api.copied" : "chat.copy")}
+      title={t(isCopied ? "api.copied" : "chat.copy")}
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(() => {
+          setIsCopied(true);
+          setTimeout(() => {
+            setIsCopied(false);
+          }, 1500);
+        });
+      }}
+    >
+      <Icon name={isCopied ? "check" : "copy"} size={16} />
+    </button>
+  );
+}
+
 function MessageItem(props: {
   readonly message: ChatMessage;
   readonly onCheckAgain: () => void;
@@ -167,7 +193,10 @@ function MessageItem(props: {
   const isAlert = view.tone === "refused" || view.tone === "unknown";
   const isWorking = IN_FLIGHT.has(message.status);
   const isDocument = isDocumentPrompt(message.prompt);
+  const isAgent = isAgentPrompt(message.prompt);
   const titled = isDocument ? splitTitle(message.answer) : undefined;
+  const title = titled?.title ?? documentTitleOf(shownPrompt(message.prompt));
+  const hasAnswer = !isWorking && message.answer !== "";
   return (
     <li className={styles.message} data-state={message.status}>
       <p className={styles.mine}>
@@ -175,6 +204,12 @@ function MessageItem(props: {
           <span className={styles.docTag}>
             <Icon name="file" size={12} />
             {t("chat.documentTag")}
+          </span>
+        ) : null}
+        {isAgent ? (
+          <span className={styles.docTag}>
+            <Icon name="bolt" size={12} />
+            {t("chat.agentTag")}
           </span>
         ) : null}
         {shownPrompt(message.prompt)}
@@ -185,21 +220,24 @@ function MessageItem(props: {
           {message.answer === "" ? (
             isWorking && <TypingDots />
           ) : (
-            <p className={styles.answer}>{message.answer}</p>
+            <MarkdownView className={styles.answer} markdown={message.answer} />
           )}
-          {isDocument && !isWorking && message.answer !== "" ? (
+          {message.isCut === true && hasAnswer ? (
+            <p className={styles.cut} data-cut="">
+              <Icon name="info" size={14} />
+              <span>
+                {t("chat.cut")} <a href={routeHref("agent")}>{t("chat.cutAgent")}</a>
+              </span>
+            </p>
+          ) : null}
+          {isDocument && hasAnswer ? (
             <div className={styles.docCard} data-document-card="">
               <Icon name="file" size={22} />
               <div className={styles.docCardText}>
-                <p className={styles.docCardTitle}>
-                  {titled?.title ?? documentTitleOf(shownPrompt(message.prompt))}
-                </p>
+                <p className={styles.docCardTitle}>{title}</p>
                 <p className={styles.docCardNote}>{t("chat.documentReady")}</p>
               </div>
-              <DocumentDownloads
-                title={titled?.title ?? documentTitleOf(shownPrompt(message.prompt))}
-                markdown={titled?.body ?? message.answer}
-              />
+              <DocumentDownloads title={title} markdown={titled?.body ?? message.answer} />
             </div>
           ) : null}
           <div className={styles.meta}>
@@ -224,12 +262,10 @@ function MessageItem(props: {
             {message.isSimulated ? (
               <span className={styles.tag}>{t("chat.simulatedAnswer")}</span>
             ) : null}
+            {hasAnswer ? <CopyButton text={message.answer} /> : null}
             {message.receipt === undefined ? null : <ReceiptButton receipt={message.receipt} />}
-            {isWorking || message.answer === "" || isDocument ? null : (
-              <DocumentDownloads
-                title={documentTitleOf(shownPrompt(message.prompt))}
-                markdown={message.answer}
-              />
+            {!hasAnswer || isDocument ? null : (
+              <DocumentDownloads title={title} markdown={message.answer} isQuiet />
             )}
           </div>
         </div>
@@ -265,70 +301,6 @@ function Hero({ onPick }: { readonly onPick: (text: string) => void }): JSX.Elem
   );
 }
 
-function ChatHistoryList(props: {
-  readonly history: ChatHistory;
-  readonly currentId: string;
-  readonly canSwitch: boolean;
-  readonly onOpen: (chatId: string) => void;
-}): JSX.Element {
-  const { t } = useI18n();
-  const { history } = props;
-  const chats = useSyncExternalStore(history.subscribe, history.list, history.list);
-  return (
-    <div className={styles.history}>
-      <h2 className={styles.historyTitle} id="chat-history-title">
-        {t("chat.historyTitle")}
-      </h2>
-      <p className={styles.historyNote}>{t("chat.historyNote")}</p>
-      {chats.length === 0 ? (
-        <p className={styles.historyNote} data-state="history-empty">
-          {t("chat.historyEmpty")}
-        </p>
-      ) : (
-        <ul className={styles.historyList}>
-          {chats.map((chat) => (
-            <li
-              key={chat.id}
-              className={classNames(
-                styles.historyItem,
-                chat.id === props.currentId && styles.historyCurrent,
-              )}
-            >
-              <button
-                type="button"
-                className={styles.historyOpen}
-                disabled={!props.canSwitch}
-                aria-current={chat.id === props.currentId ? "true" : undefined}
-                onClick={() => {
-                  props.onOpen(chat.id);
-                }}
-              >
-                <span className={styles.historyName}>{chat.title}</span>
-                <span className={styles.historyMeta}>
-                  {t("chat.historyMeta", {
-                    count: String(chat.messageCount),
-                    date: new Date(chat.updatedAtMs).toLocaleString(),
-                  })}
-                </span>
-              </button>
-              <button
-                type="button"
-                className={styles.tool}
-                aria-label={t("chat.historyDelete", { title: chat.title })}
-                onClick={() => {
-                  history.remove(chat.id);
-                }}
-              >
-                <Icon name="trash" size={16} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 export function ChatScreen({
   services = pageServices(),
 }: { readonly services?: ChatServices } = {}): JSX.Element {
@@ -338,7 +310,6 @@ export function ChatScreen({
   const [prompt, setPrompt] = useState("");
   const [isDocumentMode, setIsDocumentMode] = useState(false);
   const [isLimitsOpen, setIsLimitsOpen] = useState(false);
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const { quote } = state;
@@ -365,36 +336,6 @@ export function ChatScreen({
       <h1 className={styles.srTitle} tabIndex={-1}>
         {t("chat.title")}
       </h1>
-      <div className={styles.toolbar}>
-        <button
-          type="button"
-          className={styles.toolbarButton}
-          aria-haspopup="dialog"
-          data-action="chat-history"
-          onClick={() => {
-            setIsHistoryOpen(true);
-          }}
-        >
-          <Icon name="chat" size={16} />
-          {t("chat.history")}
-        </button>
-        <button
-          type="button"
-          className={styles.toolbarButton}
-          data-action="new-chat"
-          disabled={state.hasPending || state.messages.length === 0}
-          title={state.hasPending ? t("chat.waitForMessage") : undefined}
-          onClick={() => {
-            if (session.newChat()) {
-              setPrompt("");
-              textareaRef.current?.focus();
-            }
-          }}
-        >
-          <Icon name="plus" size={16} />
-          {t("chat.newChat")}
-        </button>
-      </div>
       {state.messages.length === 0 ? (
         <Hero
           onPick={(text) => {
@@ -426,6 +367,38 @@ export function ChatScreen({
           tooLongMessage={(over) => t("composer.tooLong", { over: String(over) })}
           textareaRef={textareaRef}
         >
+          <Popover label={t("chat.tools")} icon="plus" isIconOnly placement="up" closesOnPick>
+            <div className={styles.toolMenu}>
+              <button
+                type="button"
+                className={styles.toolItem}
+                aria-pressed={isDocumentMode}
+                onClick={() => {
+                  setIsDocumentMode(!isDocumentMode);
+                }}
+              >
+                <Icon name="file" size={18} />
+                <span>
+                  <strong>{t("chat.documentMode")}</strong>
+                  <small>{t("chat.documentModeHint")}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className={styles.toolItem}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setIsLimitsOpen(true);
+                }}
+              >
+                <Icon name="sliders" size={18} />
+                <span>
+                  <strong>{t("limits.title")}</strong>
+                  <small>{t("chat.limitsHint")}</small>
+                </span>
+              </button>
+            </div>
+          </Popover>
           {quote.kind === "ready" && quote.quotes.length > 1 ? (
             <Select
               label={t("chat.model")}
@@ -455,30 +428,23 @@ export function ChatScreen({
               isCompact
             />
           ) : null}
-          <button
-            type="button"
-            className={styles.docToggle}
-            aria-pressed={isDocumentMode}
-            title={t("chat.documentModeHint")}
-            onClick={() => {
-              setIsDocumentMode(!isDocumentMode);
-            }}
-          >
-            <Icon name="file" size={14} />
-            {t("chat.documentMode")}
-          </button>
           <PriceChip quote={quote} />
-          <button
-            type="button"
-            className={styles.tool}
-            aria-label={t("limits.title")}
-            aria-haspopup="dialog"
-            onClick={() => {
-              setIsLimitsOpen(true);
-            }}
-          >
-            <Icon name="sliders" size={18} />
-          </button>
+          {isDocumentMode ? (
+            <button
+              type="button"
+              className={styles.docToggle}
+              aria-pressed="true"
+              aria-label={t("chat.documentModeOff")}
+              title={t("chat.documentModeHint")}
+              onClick={() => {
+                setIsDocumentMode(false);
+              }}
+            >
+              <Icon name="file" size={14} />
+              {t("chat.documentMode")}
+              <Icon name="close" size={12} />
+            </button>
+          ) : null}
         </Composer>
         {state.balanceShannons === undefined ? null : (
           <p className={styles.balance} data-balance="">
@@ -487,25 +453,6 @@ export function ChatScreen({
           </p>
         )}
       </div>
-      <Sheet
-        isOpen={isHistoryOpen}
-        onClose={() => {
-          setIsHistoryOpen(false);
-        }}
-        labelledBy="chat-history-title"
-      >
-        <ChatHistoryList
-          history={services.history}
-          currentId={state.chatId}
-          canSwitch={!state.hasPending}
-          onOpen={(chatId) => {
-            const messages = services.history.load(chatId);
-            if (messages !== undefined && session.openChat(chatId, messages)) {
-              setIsHistoryOpen(false);
-            }
-          }}
-        />
-      </Sheet>
       <Sheet
         isOpen={isLimitsOpen}
         onClose={() => {

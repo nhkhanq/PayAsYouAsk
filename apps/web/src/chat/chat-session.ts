@@ -60,6 +60,8 @@ export type ChatMessage = {
   readonly refusal?: string;
   readonly limit?: SpendingRefusal;
   readonly contentCategory?: ContentCategory;
+  /** The answer reached the length one message allows and stops there. */
+  readonly isCut?: true;
 };
 
 export type QuoteView =
@@ -274,6 +276,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
           status: "done",
           isSimulated: line.isSimulated,
           ...(line.model === undefined ? {} : { model: line.model }),
+          ...(line.isCut === true ? { isCut: true as const } : {}),
         });
         return true;
       }

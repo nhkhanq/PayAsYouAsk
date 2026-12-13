@@ -20,6 +20,8 @@ const goToChat = (): void => {
 export function ChatSidebar(props: {
   readonly session?: ChatSession;
   readonly history?: ChatHistory;
+  /** Called once a chat is opened or started, so a menu holding the list can close. */
+  readonly onPick?: () => void;
 }): JSX.Element {
   const { t } = useI18n();
   const session = props.session ?? getPageChatSession();
@@ -37,7 +39,9 @@ export function ChatSidebar(props: {
         disabled={isBusy}
         title={isBusy ? t("chat.waitForMessage") : undefined}
         onClick={() => {
-          if (state.messages.length === 0 || session.newChat()) goToChat();
+          if (state.messages.length > 0 && !session.newChat()) return;
+          goToChat();
+          props.onPick?.();
         }}
       >
         <Icon name="plus" size={18} />
@@ -60,12 +64,12 @@ export function ChatSidebar(props: {
                   disabled={isBusy && !isCurrent}
                   aria-current={isCurrent ? "true" : undefined}
                   onClick={() => {
-                    if (isCurrent) {
-                      goToChat();
-                      return;
+                    if (!isCurrent) {
+                      const messages = history.load(chat.id);
+                      if (messages === undefined || !session.openChat(chat.id, messages)) return;
                     }
-                    const messages = history.load(chat.id);
-                    if (messages !== undefined && session.openChat(chat.id, messages)) goToChat();
+                    goToChat();
+                    props.onPick?.();
                   }}
                 >
                   {chat.title}
@@ -87,5 +91,31 @@ export function ChatSidebar(props: {
         </ul>
       )}
     </div>
+  );
+}
+
+/** New chat as one icon, for the phone's top bar, as in other chat apps. */
+export function NewChatIconButton(props: {
+  readonly className?: string;
+  readonly session?: ChatSession;
+}): JSX.Element {
+  const { t } = useI18n();
+  const session = props.session ?? getPageChatSession();
+  const state = useChatSessionState(session);
+  return (
+    <button
+      type="button"
+      className={props.className}
+      aria-label={t("chat.newChat")}
+      title={state.hasPending ? t("chat.waitForMessage") : t("chat.newChat")}
+      data-action="new-chat"
+      disabled={state.hasPending}
+      onClick={() => {
+        if (state.messages.length > 0 && !session.newChat()) return;
+        goToChat();
+      }}
+    >
+      <Icon name="compose" size={22} />
+    </button>
   );
 }

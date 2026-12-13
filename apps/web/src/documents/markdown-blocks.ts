@@ -60,6 +60,14 @@ const cellsOf = (line: string): string[] =>
 const isTableRow = (line: string | undefined): boolean =>
   line !== undefined && line.trim().startsWith("|") && line.includes("|", 1);
 
+const startsBlock = (line: string, next: string | undefined): boolean =>
+  FENCE.test(line) ||
+  HEADING.test(line) ||
+  RULE.test(line) ||
+  BULLET.test(line) ||
+  ORDERED.test(line) ||
+  (isTableRow(line) && TABLE_DIVIDER.test(next ?? ""));
+
 export function parseMarkdown(markdown: string): Block[] {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
@@ -118,15 +126,30 @@ export function parseMarkdown(markdown: string): Block[] {
       flush();
       const isOrdered = ordered !== null;
       const pattern = isOrdered ? ORDERED : BULLET;
-      const items: Inline[][] = [];
+      const items: string[] = [];
       while (at < lines.length) {
-        const item = pattern.exec(lines[at] ?? "");
-        if (item === null) break;
-        items.push(parseInlines(item[1] ?? ""));
+        const current = lines[at] ?? "";
+        const item = pattern.exec(current);
+        if (item !== null) {
+          items.push(item[1] ?? "");
+          at += 1;
+          continue;
+        }
+        if (current.trim() === "") {
+          // A blank line between items keeps one list, so its numbers run on.
+          let next = at + 1;
+          while (next < lines.length && (lines[next] ?? "").trim() === "") next += 1;
+          if (!pattern.test(lines[next] ?? "")) break;
+          at = next;
+          continue;
+        }
+        if (startsBlock(current, lines[at + 1])) break;
+        // A line that runs on from an item belongs to it.
+        items[items.length - 1] = `${items.at(-1) ?? ""} ${current.trim()}`;
         at += 1;
       }
       at -= 1;
-      blocks.push({ kind: "list", isOrdered, items });
+      blocks.push({ kind: "list", isOrdered, items: items.map(parseInlines) });
       continue;
     }
     paragraph.push(line.trim());
@@ -139,7 +162,7 @@ export const plainText = (inlines: readonly Inline[]): string =>
   inlines.map((inline) => inline.text).join("");
 
 /** A file name from a title: letters and digits kept, accents and spaces made safe. */
-export function fileNameOf(title: string, extension: "docx" | "pdf"): string {
+export function fileNameOf(title: string, extension: string): string {
   const base = title
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")

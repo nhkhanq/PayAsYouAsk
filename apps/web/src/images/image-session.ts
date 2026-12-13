@@ -51,6 +51,8 @@ export type ImageItem = {
   readonly refusal?: string;
   readonly receipt?: Receipt;
   readonly imageUrl?: string;
+  /** The delivered picture's MIME type, which names the file it is saved as. */
+  readonly imageType?: string;
   readonly isSimulated: boolean;
 };
 
@@ -200,7 +202,13 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
     const content = await ports.fetchImage(record.paymentHash, authorization);
     if ("ok" in content) {
       const imageUrl = ports.showImage(content.ok);
-      end(record.id, { status: "delivered", receipt, imageUrl, isSimulated: content.isSimulated });
+      end(record.id, {
+        status: "delivered",
+        receipt,
+        imageUrl,
+        imageType: content.ok.type,
+        isSimulated: content.isSimulated,
+      });
       return;
     }
     if ("refuse" in content) {

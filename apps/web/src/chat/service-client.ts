@@ -29,7 +29,13 @@ export type ChatChallenge = {
 
 export type ChatLine =
   | { readonly delta: string }
-  | { readonly done: true; readonly isSimulated: boolean; readonly model?: string }
+  | {
+      readonly done: true;
+      readonly isSimulated: boolean;
+      readonly model?: string;
+      /** The answer stopped at the output cap: it is whole as paid for, but ends early. */
+      readonly isCut?: true;
+    }
   | { readonly interrupted: true };
 
 export type ChatRequest = {
@@ -196,6 +202,7 @@ function readLine(text: string): ChatLine {
       done: true,
       isSimulated: value.simulated === true,
       ...(model === undefined ? {} : { model }),
+      ...(value.finishReason === "length" ? { isCut: true as const } : {}),
     };
   }
   return INTERRUPTED;

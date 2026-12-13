@@ -2,6 +2,7 @@
 // own wallet, never above the budget the user set: a step starts only when its highest possible
 // price still fits.
 import { PROMPT_MAX_BYTES } from "@payasyouask/core";
+import { agentLabelLine } from "#src/documents/document-prompt.ts";
 
 export const AGENT_MAX_STEPS = 4;
 export const AGENT_GOAL_MAX_LENGTH = 500;
@@ -82,13 +83,13 @@ const STEP_RULES =
 export function planPrompt(goal: string, output: AgentOutput = "answer"): string {
   if (output === "document") {
     return (
-      `You plan a written document. The user asked: ${goal}\n\n` +
+      `${agentLabelLine(goal)}You plan a written document. The user asked: ${goal}\n\n` +
       `List at most ${String(AGENT_MAX_STEPS)} sections of the document, in reading order. ` +
       "Reply with the section titles only, in the user's language, one per line, numbered 1., 2., 3."
     );
   }
   return (
-    `You plan work for an AI assistant. Goal: ${goal}\n\n` +
+    `${agentLabelLine(goal)}You plan work for an AI assistant. Goal: ${goal}\n\n` +
     `Split the goal into at most ${String(AGENT_MAX_STEPS)} short steps, each done by writing ` +
     "text. Reply with the steps only, one per line, numbered 1., 2., 3."
   );
@@ -119,7 +120,7 @@ export function stepPrompt(
 ): string {
   if (output === "document") {
     return fitPrompt(
-      `The user asked for this document: ${goal}\n\nSections written so far:\n`,
+      `${agentLabelLine(title)}The user asked for this document: ${goal}\n\nSections written so far:\n`,
       resultsOf(done),
       `\n\nWrite only the section "${title}" in Markdown: start with "## ${title}", then ` +
         "paragraphs, lists or one table where they help. At most 350 words, in the user's " +
@@ -127,7 +128,7 @@ export function stepPrompt(
     );
   }
   return fitPrompt(
-    `Goal: ${goal}\n\nWork done so far:\n`,
+    `${agentLabelLine(title)}Goal: ${goal}\n\nWork done so far:\n`,
     resultsOf(done),
     `\n\nNow do only this step and reply with its result in at most 150 words: ${title}. ` +
       STEP_RULES,
@@ -141,7 +142,7 @@ export function reportPrompt(
 ): string {
   if (output === "document") {
     return fitPrompt(
-      `The user asked for this document: ${goal}\n\nIts sections:\n`,
+      `${agentLabelLine(goal)}The user asked for this document: ${goal}\n\nIts sections:\n`,
       resultsOf(done),
       '\n\nWrite the document\'s title on the first line, starting with "# ", then a short ' +
         "introduction of at most 120 words in Markdown, in the user's language. Do not repeat " +
@@ -149,7 +150,7 @@ export function reportPrompt(
     );
   }
   return fitPrompt(
-    `Goal: ${goal}\n\nResults of each step:\n`,
+    `${agentLabelLine(goal)}Goal: ${goal}\n\nResults of each step:\n`,
     resultsOf(done),
     "\n\nWrite the final answer to the goal from these results, clearly and concisely. " +
       STEP_RULES,

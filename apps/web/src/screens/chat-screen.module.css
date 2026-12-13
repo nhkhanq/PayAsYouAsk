@@ -207,9 +207,107 @@
 }
 
 .answer {
+  width: 100%;
   line-height: var(--leading-relaxed);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+}
+
+/* On a phone the answer takes the whole width, as in other chat apps. */
+@media (max-width: 40em) {
+  .avatar {
+    display: none;
+  }
+
+  .replyBody {
+    padding-top: 0;
+  }
+}
+
+.action {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-subtle);
+  transition:
+    color var(--duration-quick) var(--ease-out),
+    background var(--duration-quick) var(--ease-out);
+}
+
+.action:hover {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.cut {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+  font-size: var(--text-sm);
+}
+
+.cut svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.cut a {
+  color: inherit;
+  font-weight: var(--weight-bold);
+}
+
+.toolMenu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: min(280px, 76vw);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3));
+}
+
+.toolItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.toolItem:hover {
+  background: var(--surface-sunken);
+}
+
+.toolItem svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.toolItem span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toolItem small {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.toolItem[aria-pressed="true"] {
+  background: var(--brand-tint);
+  color: var(--brand-tint-text);
 }
 
 .meta {
@@ -292,7 +390,7 @@
 
 .dock {
   position: sticky;
-  bottom: calc(var(--nav-height) + var(--space-5) + env(safe-area-inset-bottom));
+  bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -448,124 +546,6 @@
   background: var(--surface-sunken);
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
-}
-
-/* Pinned under the top bar, so New chat stays in reach in a long chat. */
-.toolbar {
-  position: sticky;
-  top: var(--topbar-height);
-  z-index: 10;
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
-  padding: var(--space-2);
-  border-radius: var(--radius-round);
-  background: var(--surface-glass);
-  backdrop-filter: blur(18px) saturate(1.4);
-}
-
-/* On a wide screen the sidebar holds New chat and the saved chats. */
-@media (min-width: 64em) {
-  .toolbar {
-    display: none;
-  }
-}
-
-.toolbarButton {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 36px;
-  padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  transition:
-    color var(--duration-quick) var(--ease-out),
-    border-color var(--duration-quick) var(--ease-out);
-}
-
-.toolbarButton:hover:not(:disabled) {
-  border-color: var(--border-control);
-  color: var(--text);
-}
-
-.toolbarButton:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.history {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.historyTitle {
-  font-size: var(--text-lg);
-  font-weight: var(--weight-bold);
-}
-
-.historyNote {
-  color: var(--text-subtle);
-  font-size: var(--text-sm);
-}
-
-.historyList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  max-height: 60vh;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.historyItem {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-control);
-}
-
-.historyCurrent {
-  border-color: var(--border-strong);
-  background: var(--surface-sunken);
-}
-
-.historyOpen {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: var(--space-2);
-  border: none;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-}
-
-.historyOpen:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.historyName {
-  overflow: hidden;
-  font-weight: var(--weight-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.historyMeta {
-  color: var(--text-subtle);
-  font-size: var(--text-xs);
 }
 
 @media (min-width: 64em) {

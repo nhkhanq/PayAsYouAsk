@@ -6,16 +6,30 @@ export const DOCUMENT_MARKER = "\n\n[Document mode]";
 const DOCUMENT_INSTRUCTIONS =
   " Reply with the complete document only, in Markdown and in the user's language: a title on " +
   'the first line starting with "# ", then sections with "## " headings, paragraphs, lists and ' +
-  "tables where they help. Do not ask questions: assume what is missing and say so in one " +
-  "sentence. Never say you cannot create files: the app turns this text into a Word or PDF file.";
+  "tables where they help. Keep it within about 500 words, so it fits in one answer. Do not ask " +
+  "questions: assume what is missing and say so in one sentence. Never say you cannot create " +
+  "files: the app turns this text into a Word or PDF file.";
+
+// An agent step starts with this tag and a short label, so a chat shows the label in place of the
+// long prompt the agent wrote.
+export const AGENT_TAG = "[Agent] ";
+
+export const isAgentPrompt = (prompt: string): boolean => prompt.startsWith(AGENT_TAG);
+
+/** The first line of an agent's prompt: the tag and a label of at most 200 characters. */
+export const agentLabelLine = (label: string): string =>
+  `${AGENT_TAG}${label.replace(/\s+/g, " ").trim().slice(0, 200)}\n\n`;
 
 export const documentPrompt = (typed: string): string =>
   `${typed.trim()}${DOCUMENT_MARKER}${DOCUMENT_INSTRUCTIONS}`;
 
 export const isDocumentPrompt = (prompt: string): boolean => prompt.includes(DOCUMENT_MARKER);
 
-/** What the user typed, without the instructions document mode added. */
-export const shownPrompt = (prompt: string): string => prompt.split(DOCUMENT_MARKER)[0] ?? prompt;
+/** What the user typed, without the instructions document mode added; an agent step's label. */
+export const shownPrompt = (prompt: string): string =>
+  isAgentPrompt(prompt)
+    ? (prompt.slice(AGENT_TAG.length).split("\n")[0] ?? "")
+    : (prompt.split(DOCUMENT_MARKER)[0] ?? prompt);
 
 const TITLE_LINE = /^\s*#\s+(.+?)\s*$/m;
 

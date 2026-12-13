@@ -4,12 +4,15 @@ import {
   agentDocument,
   fitPrompt,
   parsePlan,
+  planPrompt,
+  reportPrompt,
   runAgent,
   stepPrompt,
   type AgentAnswer,
   type AgentState,
 } from "#src/agent/agent-run.ts";
 import { answerOf } from "#src/agent/page-agent.ts";
+import { shownPrompt } from "#src/documents/document-prompt.ts";
 import type { ChatMessage } from "#src/chat/chat-session.ts";
 
 const CKB = 100_000_000n;
@@ -45,7 +48,7 @@ const input = (budget: bigint, cap = 10n * CKB) => ({
 describe("runAgent", () => {
   it("plans, pays each step, then the final answer, and counts what was paid", async () => {
     const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
-      paid(prompt.startsWith("You plan") ? PLAN : "result"),
+      paid(prompt.includes("You plan") ? PLAN : "result"),
     );
     const updates: AgentState[] = [];
     const state = await runAgent(
@@ -72,7 +75,7 @@ describe("runAgent", () => {
     // 5 CKB ceiling, 12 CKB budget: the plan (2 paid) and one step (2 paid) fit; 4 + 5 = 9 fits,
     // so a third is asked; 6 + 5 = 11 fits; 8 + 5 = 13 does not.
     const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
-      paid(prompt.startsWith("You plan") ? PLAN : "result"),
+      paid(prompt.includes("You plan") ? PLAN : "result"),
     );
     const state = await runAgent(
       input(12n),
@@ -128,7 +131,7 @@ describe("runAgent", () => {
     expect(stopping.prompts).toHaveLength(1);
 
     const failing = fakePorts(1n * CKB, (prompt) =>
-      prompt.startsWith("You plan")
+      prompt.includes("You plan")
         ? paid(PLAN)
         : { status: "unknown", detail: "unknown", costShannons: 2n * CKB },
     );
@@ -141,7 +144,7 @@ describe("runAgent", () => {
     expect(failed.stopReason).toBe("step-failed");
     expect(failed.spentShannons).toBe(4n * CKB);
     const unconfirmed = fakePorts(3n * CKB, (prompt) =>
-      prompt.startsWith("You plan")
+      prompt.includes("You plan")
         ? paid(PLAN)
         : { status: "unknown", detail: "unknown", costShannons: 0n },
     );
@@ -171,6 +174,12 @@ describe("runAgent", () => {
 });
 
 describe("agent prompts", () => {
+  it("shows a short label in a chat in place of the prompt the agent wrote", () => {
+    expect(shownPrompt(planPrompt("Write a\nreport", "document"))).toBe("Write a report");
+    expect(shownPrompt(stepPrompt("Write a report", [], "Risks", "document"))).toBe("Risks");
+    expect(shownPrompt(reportPrompt("Write a report", [], "answer"))).toBe("Write a report");
+  });
+
   it("reads numbered steps, at most four", () => {
     expect(parsePlan(PLAN)).toEqual(["Find options", "Compare them", "Pick one"]);
     expect(parsePlan("1. a\n2. b\n3. c\n4. d\n5. e")).toHaveLength(4);
@@ -231,7 +240,7 @@ describe("answerOf", () => {
 describe("document mode", () => {
   it("writes one section per step and ends as one file: title, introduction, then sections", async () => {
     const { ports, prompts } = fakePorts(5n * CKB, (prompt) => {
-      if (prompt.startsWith("You plan a written document")) return paid("1. Tổng quan\n2. Rủi ro");
+      if (prompt.includes("You plan a written document")) return paid("1. Tổng quan\n2. Rủi ro");
       if (prompt.includes('Write only the section "Tổng quan"')) return paid("## Tổng quan\nA");
       if (prompt.includes('Write only the section "Rủi ro"')) return paid("## Rủi ro\nB");
       return paid("# Báo cáo Fiber\nMở đầu.");

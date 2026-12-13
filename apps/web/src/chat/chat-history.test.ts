@@ -60,6 +60,21 @@ describe("chat history", () => {
     ]);
   });
 
+  it("remembers that an answer was cut at the length limit", () => {
+    const storage = memoryStorage();
+    const cut: ChatMessage = { ...PAID, isCut: true };
+    createChatHistory(
+      () => storage,
+      () => 10,
+    ).save("c1", [cut]);
+    expect(
+      createChatHistory(
+        () => storage,
+        () => 20,
+      ).load("c1"),
+    ).toEqual([cut]);
+  });
+
   it("never saves a message still being paid or answered", () => {
     const storage = memoryStorage();
     const history = createChatHistory(

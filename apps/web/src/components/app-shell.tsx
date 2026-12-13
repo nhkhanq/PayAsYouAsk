@@ -1,5 +1,5 @@
 import { formatCkb } from "@payasyouask/core";
-import { ChatSidebar } from "#src/components/chat-sidebar.tsx";
+import { ChatSidebar, NewChatIconButton } from "#src/components/chat-sidebar.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX, MouseEvent, ReactNode } from "react";
 import styles from "#src/components/app-shell.module.css";
@@ -130,6 +130,36 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
     "--active": String(owner === undefined ? -1 : NAV_ROUTES.indexOf(owner)),
   };
   const previousRoute = useRef(route);
+  const hasChats = !("unsupported" in nodeStatus);
+  // On a phone the pages and the saved chats live in a menu that slides in, as in other chat apps.
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [menuRoute, setMenuRoute] = useState(route);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  if (menuRoute !== route) {
+    setMenuRoute(route);
+    setIsMenuOpen(false);
+  }
+  const closeMenu = (): void => {
+    setIsMenuOpen(false);
+  };
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const opener = menuButtonRef.current;
+    closeButtonRef.current?.focus();
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setIsMenuOpen(false);
+    };
+    const { overflow } = document.body.style;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+      opener?.focus({ preventScroll: true });
+    };
+  }, [isMenuOpen]);
 
   // Moving focus on the first render would make the skip link the second Tab stop.
   useEffect(() => {
@@ -157,6 +187,19 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
         {t("app.notice")}
       </p>
       <header className={styles.header}>
+        <button
+          ref={menuButtonRef}
+          type="button"
+          className={classNames(styles.iconButton, styles.menuButton)}
+          aria-label={t("nav.menu")}
+          aria-expanded={isMenuOpen}
+          aria-controls="app-drawer"
+          onClick={() => {
+            setIsMenuOpen(true);
+          }}
+        >
+          <Icon name="menu" size={24} />
+        </button>
         <a className={styles.brand} href={routeHref("home")} title={lightText}>
           <LogoMark mood={light === "on" ? "blink" : "idle"} light={light} />
           <span className={styles.brandWord}>
@@ -168,42 +211,72 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
         </span>
         <div className={styles.account}>
           <BalancePill status={nodeStatus} />
+          {hasChats ? (
+            <NewChatIconButton className={classNames(styles.iconButton, styles.headerNewChat)} />
+          ) : null}
         </div>
       </header>
-      <nav className={styles.nav} aria-label={t("nav.label")}>
-        <ul
-          className={classNames(styles.navList, owner === undefined && styles.noIndicator)}
-          style={indicator}
-        >
-          {NAV_ROUTES.map((id) => (
-            <li key={id} className={styles.navItem}>
-              <a
-                className={classNames(styles.navLink, id === owner && styles.current)}
-                href={routeHref(id)}
-                aria-current={id === route ? "page" : undefined}
-              >
-                <Icon name={NAV[id].icon} size={22} className={styles.navIcon} />
-                <span>{t(NAV[id].key)}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className={styles.side}>
-        {"unsupported" in nodeStatus ? null : <ChatSidebar />}
-        <a
-          className={styles.sideLink}
-          href={routeHref("api")}
-          aria-current={route === "api" ? "page" : undefined}
-        >
-          <Icon name="code" size={18} />
-          {t("nav.apiLink")}
-        </a>
-        <a className={styles.cta} href={routeHref("redeem")}>
-          <Icon name="ticket" size={18} />
-          {t("wallet.redeemLink")}
-        </a>
-        <LanguageSwitch locales={locales} names={names} />
+      <button
+        type="button"
+        className={styles.scrim}
+        data-open={isMenuOpen ? "" : undefined}
+        aria-label={t("nav.closeMenu")}
+        tabIndex={-1}
+        onClick={closeMenu}
+      />
+      <div id="app-drawer" className={styles.drawer} data-open={isMenuOpen ? "" : undefined}>
+        <div className={styles.drawerTop}>
+          <a className={styles.brand} href={routeHref("home")} onClick={closeMenu}>
+            <LogoMark mood="idle" light={light} />
+            <Wordmark />
+          </a>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            className={styles.iconButton}
+            aria-label={t("nav.closeMenu")}
+            onClick={closeMenu}
+          >
+            <Icon name="close" size={22} />
+          </button>
+        </div>
+        <nav className={styles.nav} aria-label={t("nav.label")}>
+          <ul
+            className={classNames(styles.navList, owner === undefined && styles.noIndicator)}
+            style={indicator}
+          >
+            {NAV_ROUTES.map((id) => (
+              <li key={id} className={styles.navItem}>
+                <a
+                  className={classNames(styles.navLink, id === owner && styles.current)}
+                  href={routeHref(id)}
+                  aria-current={id === route ? "page" : undefined}
+                  onClick={closeMenu}
+                >
+                  <Icon name={NAV[id].icon} size={22} className={styles.navIcon} />
+                  <span>{t(NAV[id].key)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className={styles.side}>
+          {hasChats ? <ChatSidebar onPick={closeMenu} /> : null}
+          <a
+            className={styles.sideLink}
+            href={routeHref("api")}
+            aria-current={route === "api" ? "page" : undefined}
+            onClick={closeMenu}
+          >
+            <Icon name="code" size={18} />
+            {t("nav.apiLink")}
+          </a>
+          <a className={styles.cta} href={routeHref("redeem")} onClick={closeMenu}>
+            <Icon name="ticket" size={18} />
+            {t("wallet.redeemLink")}
+          </a>
+          <LanguageSwitch locales={locales} names={names} />
+        </div>
       </div>
       <main className={styles.main} id="main" ref={mainRef} tabIndex={-1}>
         <div className={styles.content}>

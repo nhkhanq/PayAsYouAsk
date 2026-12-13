@@ -122,3 +122,15 @@
 .remove:hover:not(:disabled) {
   color: var(--state-failed);
 }
+
+/* A touch screen has no hover: delete stays in sight, and each chat is a full finger tall. */
+@media (hover: none) {
+  .open {
+    min-height: var(--target-min);
+    font-size: var(--text-base);
+  }
+
+  .remove {
+    opacity: 0.7;
+  }
+}

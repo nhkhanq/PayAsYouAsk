@@ -7,6 +7,26 @@ import {
 } from "#src/documents/markdown-blocks.ts";
 
 describe("parseMarkdown", () => {
+  it("keeps one numbered list across blank lines, so its numbers run on", () => {
+    const blocks = parseMarkdown("1. **One**: a\n\n2. Two\n\n3. Three\n\nAfter");
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toMatchObject({ kind: "list", isOrdered: true });
+    expect(blocks[0]?.kind === "list" ? blocks[0].items : []).toHaveLength(3);
+    expect(blocks[1]).toMatchObject({ kind: "paragraph" });
+  });
+
+  it("adds a line that runs on from an item to that item", () => {
+    const blocks = parseMarkdown("1. (A) climbing\n(B) cleaning\n- other");
+    expect(blocks).toHaveLength(2);
+    const first = blocks[0];
+    expect(
+      first?.kind === "list"
+        ? first.items.map((item) => item.map((part) => part.text).join(""))
+        : [],
+    ).toEqual(["(A) climbing (B) cleaning"]);
+    expect(blocks[1]).toMatchObject({ kind: "list", isOrdered: false });
+  });
+
   it("reads headings, paragraphs, lists, a table, code and a rule", () => {
     const blocks = parseMarkdown(
       [

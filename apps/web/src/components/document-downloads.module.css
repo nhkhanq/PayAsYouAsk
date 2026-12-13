@@ -27,6 +27,17 @@
   color: var(--text);
 }
 
+.quiet {
+  padding: 0 var(--space-2);
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+}
+
+.quiet:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--surface-sunken);
+}
+
 .button:disabled {
   opacity: 0.6;
 }

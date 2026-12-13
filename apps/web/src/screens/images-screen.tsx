@@ -11,6 +11,7 @@ import { Spinner } from "#src/components/loader.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
 import { Popover } from "#src/components/popover.tsx";
 import { ReceiptButton } from "#src/components/receipt.tsx";
+import { fileNameOf } from "#src/documents/markdown-blocks.ts";
 import { Select } from "#src/components/select.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
@@ -21,6 +22,16 @@ import own from "#src/screens/images-screen.module.css";
 export type ImageServices = { readonly session: ImageSession };
 
 type Tone = "paid" | "pending" | "unknown" | "refused";
+
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+};
+
+/** The name a saved picture gets: its description, made safe, and the type it came in. */
+const imageFileName = (prompt: string, type: string | undefined): string =>
+  fileNameOf(prompt, EXTENSIONS[type ?? ""] ?? "png");
 
 const STATUS_VIEW: Readonly<Record<ImageStatus, { key: MessageKey; tone: Tone }>> = {
   paying: { key: "images.state.paying", tone: "pending" },
@@ -145,7 +156,20 @@ function ImageEntry(props: {
             </button>
           ) : null}
         </div>
-        {item.receipt === undefined ? null : <ReceiptButton receipt={item.receipt} />}
+        <div className={own.actions}>
+          {item.imageUrl === undefined ? null : (
+            <a
+              className={own.save}
+              href={item.imageUrl}
+              download={imageFileName(item.prompt, item.imageType)}
+              data-action="save-image"
+            >
+              <Icon name="withdraw" size={15} />
+              {t("images.save")}
+            </a>
+          )}
+          {item.receipt === undefined ? null : <ReceiptButton receipt={item.receipt} />}
+        </div>
       </div>
     </li>
   );

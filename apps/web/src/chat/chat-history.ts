@@ -103,6 +103,7 @@ function readMessage(value: unknown): ChatMessage | undefined {
     isSimulated,
     ...(receipt === undefined ? {} : { receipt }),
     ...(typeof refusal === "string" ? { refusal } : {}),
+    ...(value.isCut === true ? { isCut: true as const } : {}),
   };
 }
 
@@ -144,6 +145,7 @@ function toJson(chats: readonly SavedChat[]): string {
         isSimulated: message.isSimulated,
         ...(message.receipt === undefined ? {} : { receipt: receiptToJson(message.receipt) }),
         ...(message.refusal === undefined ? {} : { refusal: message.refusal }),
+        ...(message.isCut === true ? { isCut: true } : {}),
       })),
     })),
   });

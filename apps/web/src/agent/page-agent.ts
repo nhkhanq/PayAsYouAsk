@@ -85,6 +85,8 @@ export function createPageAgent(session: ChatSession): PageAgent {
     },
     start(input) {
       if (state?.phase === "running") return;
+      // A run gets a chat of its own: the one on screen stays saved, apart from the agent's steps.
+      if (session.getState().messages.length > 0 && !session.newChat()) return;
       isStopRequested = false;
       const shownModel = (() => {
         const { quote } = session.getState();
