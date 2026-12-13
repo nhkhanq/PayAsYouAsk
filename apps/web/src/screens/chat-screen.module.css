@@ -401,7 +401,7 @@
 .dock::before {
   content: "";
   position: absolute;
-  inset: -24px -100vw -200px;
+  inset: -24px -100vw calc(-1 * (var(--space-4) + env(safe-area-inset-bottom)));
   z-index: -1;
   background: linear-gradient(to bottom, transparent, var(--surface) 30%);
   pointer-events: none;
@@ -558,7 +558,7 @@
   }
 
   .dock::before {
-    inset: -32px -100vw -56px;
+    inset: -32px -100vw calc(-1 * var(--space-7));
   }
 }
 
