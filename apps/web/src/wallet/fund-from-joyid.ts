@@ -396,8 +396,14 @@ export function createCccFundingChain(client: ccc.Client): FundingChain {
       return script;
     },
     async joyIdCellDeps() {
+      // JoyID's testnet code cell moves on upgrade: resolve each dep by its type id.
       const info = await client.getKnownScript(ccc.KnownScript.JoyId);
-      return info.cellDeps.map(({ cellDep }) => toFiberCellDep(cellDep));
+      const deps = await client.getCellDeps(
+        info.cellDeps.map(({ cellDep, type }) =>
+          type === undefined ? { cellDep } : { cellDep, type },
+        ),
+      );
+      return deps.map(toFiberCellDep);
     },
     balanceShannons: (lock) => client.getBalanceSingle(toCccScript(lock)),
     async inputCells(tx) {

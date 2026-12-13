@@ -127,13 +127,12 @@ export type ChatSession = {
   readonly stop: () => void;
 };
 
-export const isChannelGone = (channel: Channel): boolean =>
-  channel.state.state_name === "Closed" || channel.state.state_name === "ShuttingDown";
+// A channel whose funding never confirmed holds nothing the user can spend.
+export const isChannelReady = (channel: Channel): boolean =>
+  channel.state.state_name === "ChannelReady";
 
 export function channelBalanceShannons(channels: readonly Channel[]): bigint {
-  return channels
-    .filter((channel) => !isChannelGone(channel))
-    .reduce((sum, channel) => sum + channel.local_balance, 0n);
+  return channels.filter(isChannelReady).reduce((sum, channel) => sum + channel.local_balance, 0n);
 }
 
 const errorName = (error: unknown): string => (error instanceof Error ? error.name : "unknown");

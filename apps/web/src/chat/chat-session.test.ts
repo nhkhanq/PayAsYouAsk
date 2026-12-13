@@ -11,7 +11,9 @@ import {
   type SpendingLimits,
 } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
+import type { Channel } from "@payasyouask/fiber";
 import {
+  channelBalanceShannons,
   createChatSession,
   type ChatSession,
   type ChatSessionPorts,
@@ -574,5 +576,19 @@ describe("chat session: spending limits", () => {
     const session = await started(ports);
     await session.send("Hello");
     expect(spending.spends).toEqual([]);
+  });
+});
+
+describe("channelBalanceShannons", () => {
+  const channel = (stateName: string, localBalance: bigint): Channel =>
+    ({ state: { state_name: stateName }, local_balance: localBalance }) as unknown as Channel;
+
+  it("counts only ready channels, so an unconfirmed funding shows nothing to spend", () => {
+    const channels = [
+      channel("ChannelReady", 50n),
+      channel("AwaitingChannelReady", 200n),
+      channel("Closed", 30n),
+    ];
+    expect(channelBalanceShannons(channels)).toBe(50n);
   });
 });

@@ -9,7 +9,7 @@ import type {
   PinnedRoute,
 } from "@payasyouask/fiber";
 import {
-  isChannelGone,
+  isChannelReady,
   MAX_FEE_RATE_PER_THOUSAND,
   type QuoteView,
   type Receipt,
@@ -114,7 +114,7 @@ type Pending = {
 };
 
 export function channelFunds(channels: readonly Channel[]): ChannelFunds {
-  const live = channels.filter((channel) => !isChannelGone(channel));
+  const live = channels.filter(isChannelReady);
   const sum = (read: (channel: Channel) => bigint): bigint =>
     live.reduce((total, channel) => total + read(channel), 0n);
   const heldShannons = sum((channel) => channel.offered_tlc_balance);

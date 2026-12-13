@@ -1,5 +1,5 @@
 import type { ccc } from "@ckb-ccc/core";
-import { formatCkb, SHANNONS_PER_CKB } from "@payasyouask/core";
+import { formatCkb, ONE_WAY_CHANNEL_RESERVE_SHANNONS, SHANNONS_PER_CKB } from "@payasyouask/core";
 import type {
   Channel,
   NodeLockResult,
@@ -543,7 +543,10 @@ function FundSection({
 
   function start(form: HTMLFormElement): void {
     const amount = formField(form, "amount").trim();
-    const fundingShannons = WHOLE_CKB_PATTERN.test(amount) ? BigInt(amount) * SHANNONS_PER_CKB : 0n;
+    // The amount typed is what the user can spend; the channel's reserve is added on top.
+    const fundingShannons = WHOLE_CKB_PATTERN.test(amount)
+      ? BigInt(amount) * SHANNONS_PER_CKB + ONE_WAY_CHANNEL_RESERVE_SHANNONS
+      : 0n;
     setState({ kind: "opening" });
     prepareFunding(deps, fundingShannons)
       .then((prepared) => {
@@ -566,7 +569,10 @@ function FundSection({
 
   const isBusy =
     state.kind === "opening" || state.kind === "awaiting" || state.kind === "confirming";
-  const minimum = formatCkb(deps.reseller?.minFundingShannons ?? 0n).replace(/ CKB$/, "");
+  const minimumSpend = (deps.reseller?.minFundingShannons ?? 0n) - ONE_WAY_CHANNEL_RESERVE_SHANNONS;
+  const minimum = formatCkb(
+    minimumSpend > SHANNONS_PER_CKB ? minimumSpend : SHANNONS_PER_CKB,
+  ).replace(/ CKB$/, "");
 
   return (
     <section className={styles.section} aria-labelledby="fund-title">

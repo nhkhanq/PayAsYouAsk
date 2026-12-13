@@ -325,8 +325,9 @@ export const en = {
   "withdraw.timeout": "We can't confirm yet that your channel is closed. Keep this page open.",
   "fund.title": "Top up from JoyID",
   "fund.lead": "Move CKB from your JoyID into your channel. Unspent money comes back on withdraw.",
-  "fund.amount": "Amount (CKB)",
-  "fund.reserveNote": "100 CKB stays as a reserve and comes back when you withdraw.",
+  "fund.amount": "Amount to spend (CKB)",
+  "fund.reserveNote":
+    "JoyID also sends 100 CKB as the channel's reserve. It comes back when you withdraw.",
   "fund.submit": "Top up from JoyID",
   "fund.sign": "Sign in JoyID",
   "fund.cancel": "Cancel",
