@@ -298,6 +298,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     current.isPolling = false;
     if (outcome.outcome !== "timeout" && outcome.lastObserved !== undefined) {
       current.settled = { state: outcome.outcome, payment: outcome.lastObserved };
+      void refreshChannels();
     }
     if (tracking === current) update();
   }
@@ -447,6 +448,21 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     }
   }
 
+  // The balance shown everywhere comes from this list, so it is read again after every change.
+  async function refreshChannels(): Promise<void> {
+    const running = node;
+    if (running === undefined || stopped !== undefined) return;
+    try {
+      const listed = await running.client.listChannels({ include_closed: true });
+      if (node !== running || isStopping()) return;
+      channels = listed;
+      update();
+    } catch (error) {
+      // Recovered: the last list stays shown until the next refresh.
+      logger?.(`list_channels ${errorCode(error)}`);
+    }
+  }
+
   async function pay(input: PayInput): Promise<LifecyclePayResult> {
     const running = node;
     const currentOps = ops;
@@ -530,6 +546,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
       if (stored === undefined) throw new RangeError("the node has no stored keys yet");
       const others = stored.knownChannels.filter((known) => known.channelId !== channel.channelId);
       await saveStored({ ...stored, knownChannels: [...others, channel] });
+      void refreshChannels();
     },
 
     channelOps: () => (stopped === undefined ? ops : undefined),

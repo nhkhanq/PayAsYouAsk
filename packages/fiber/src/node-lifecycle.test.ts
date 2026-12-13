@@ -591,6 +591,24 @@ describe("pay", () => {
     });
   });
 
+  it("lists the channels again once a payment settles, so the shown balance follows", async () => {
+    let lists = 0;
+    const { lifecycle } = setup({
+      extra: {
+        ...payHandlers(() => GET_PAYMENT_SUCCESS.reply.result),
+        ["list_channels"]: () => {
+          lists += 1;
+          return { channels: lists === 1 ? [] : [channelJson(CHANNEL_ID, "ChannelReady")] };
+        },
+      },
+    });
+    await lifecycle.start();
+    await until(lifecycle, isPhase("ready"));
+    await lifecycle.pay(PAY_INPUT);
+    await until(lifecycle, (snapshot) => "channels" in snapshot && snapshot.channels.length === 1);
+    expect(lists).toBe(2);
+  });
+
   it("tracks Failed as failed", async () => {
     const { lifecycle } = setup({ extra: payHandlers(() => GET_PAYMENT_FAILED.reply.result) });
     await lifecycle.start();
