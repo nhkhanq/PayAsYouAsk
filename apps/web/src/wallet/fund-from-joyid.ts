@@ -38,6 +38,7 @@ export type FundRefusalCode =
   | "JOYID_SUB_KEY_UNSUPPORTED"
   | "JOYID_BALANCE_TOO_LOW"
   | "FUND_OPEN_REFUSED"
+  | "FUND_WALLET_CELLS_HELD"
   | "FUND_TX_CHANGED"
   | SpendRefusalCode;
 
@@ -108,6 +109,11 @@ const refused = (code: FundRefusalCode): FundOutcome => ({ kind: "refused", code
 const isRpcRefusal = (error: unknown): boolean =>
   error instanceof FiberRpcError && error.code === "RPC_ERROR";
 
+// The node found too little of the wallet's CKB to spend: the balance check passed, so its coins
+// are still held as inputs of an earlier funding transaction the node keeps re-sending.
+const isWalletCellsHeld = (error: unknown): boolean =>
+  isRpcRefusal(error) && error instanceof Error && /need more capacity/i.test(error.message);
+
 function afterAbandon(outcome: PollOutcome<Channel | undefined>, channelId: string): FundOutcome {
   if (outcome.outcome === "reached") return { kind: "not-funded" };
   // A funded listing after an abandon means the funding went out after all: watch it get ready.
@@ -174,6 +180,7 @@ export async function prepareFunding(
     });
   } catch (error) {
     // Converted to an outcome: after three refusals nothing was opened; other errors are rethrown.
+    if (isWalletCellsHeld(error)) return refused("FUND_WALLET_CELLS_HELD");
     if (isRpcRefusal(error)) return refused("FUND_OPEN_REFUSED");
     throw error;
   }

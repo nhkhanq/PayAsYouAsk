@@ -195,6 +195,18 @@ describe("prepareFunding refusals before anything opens", () => {
     expect(calls).toEqual([]);
   });
 
+  it("says the wallet's coins are held when the node finds too little to spend", async () => {
+    const { deps } = setup({
+      openError: new FiberRpcError(
+        "RPC_ERROR",
+        "Failed to build unsigned funding tx: balance capacity error: need more capacity, value=300.00001377",
+      ),
+    });
+    expect(await prepareFunding(deps, ckb(200n))).toMatchObject({
+      code: "FUND_WALLET_CELLS_HELD",
+    });
+  });
+
   it("refuses FUND_OPEN_REFUSED when the opens were refused, and abandons nothing", async () => {
     const { deps, calls } = setup({ openError: new FiberRpcError("RPC_ERROR", "TxAbort") });
     expect(await prepareFunding(deps, ckb(200n))).toMatchObject({ code: "FUND_OPEN_REFUSED" });

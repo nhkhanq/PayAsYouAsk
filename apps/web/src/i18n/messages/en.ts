@@ -353,6 +353,8 @@ export const en = {
     "This JoyID device key can't fund a channel yet. Use the device that created your JoyID.",
   "fund.FUND_OPEN_REFUSED":
     "The reseller didn't accept the channel now. Nothing left your wallet. Retry in a few minutes.",
+  "fund.FUND_WALLET_CELLS_HELD":
+    "Your JoyID's CKB is still held by an earlier top-up that never went through. Nothing left your wallet. In JoyID, send your CKB to your own address once, then retry.",
   "fund.FUND_SPEND_ABOVE_AMOUNT":
     "This would take more than you asked, so it wasn't signed. Nothing left your wallet.",
   "fund.FUND_NO_WALLET_INPUT":
