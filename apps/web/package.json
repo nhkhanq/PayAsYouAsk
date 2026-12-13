@@ -19,6 +19,7 @@
     "@nervosnetwork/fiber-js": "0.10.1",
     "@payasyouask/core": "workspace:*",
     "@payasyouask/fiber": "workspace:*",
+    "docx": "9.16.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -28,6 +29,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "axe-core": "4.14.1",
+    "fflate": "0.8.3",
     "jsdom": "29.1.1",
     "vite": "8.3.8",
     "vitest": "5.1.0"

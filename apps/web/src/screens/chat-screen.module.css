@@ -450,10 +450,26 @@
   font-weight: var(--weight-bold);
 }
 
+/* Pinned under the top bar, so New chat stays in reach in a long chat. */
 .toolbar {
+  position: sticky;
+  top: var(--topbar-height);
+  z-index: 10;
   display: flex;
   justify-content: space-between;
   gap: var(--space-2);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-round);
+  background: var(--surface-glass);
+  backdrop-filter: blur(18px) saturate(1.4);
+}
+
+/* On a wide screen the sidebar holds New chat and the saved chats. */
+@media (min-width: 64em) {
+  .toolbar {
+    display: none;
+  }
 }
 
 .toolbarButton {
@@ -564,4 +580,75 @@
   .dock::before {
     inset: -32px -24px -56px;
   }
+}
+
+.docToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  transition:
+    color var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out),
+    background var(--duration-quick) var(--ease-out);
+}
+
+.docToggle:hover {
+  border-color: var(--border-control);
+  color: var(--text);
+}
+
+.docToggle[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--brand-tint);
+  color: var(--brand-tint-text);
+}
+
+.docTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: var(--space-2);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-round);
+  background: var(--brand-tint);
+  color: var(--brand-tint-text);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  vertical-align: 1px;
+}
+
+.docCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+}
+
+.docCardText {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.docCardTitle {
+  margin: 0;
+  font-weight: var(--weight-bold);
+}
+
+.docCardNote {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
 }

@@ -116,3 +116,70 @@
 .result {
   composes: result from "../styles/ui.module.css";
 }
+
+.outputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.outputs legend {
+  margin-bottom: var(--space-2);
+}
+
+.output {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+  transition: border-color var(--duration-quick) var(--ease-out);
+}
+
+.output input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.output[data-checked="true"] {
+  border-color: var(--border-control);
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+
+.output:has(input:focus-visible) {
+  outline: 2px solid var(--border-control);
+  outline-offset: 2px;
+}
+
+.outputName {
+  font-weight: var(--weight-bold);
+}
+
+.outputHint {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.file {
+  background: var(--brand-tint);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-card);
+}
+
+.fileTitle {
+  margin: 0;
+  font-weight: var(--weight-bold);
+}

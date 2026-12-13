@@ -3,12 +3,15 @@ import { useEffect, useId, useState } from "react";
 import type { JSX } from "react";
 import {
   AGENT_GOAL_MAX_LENGTH,
+  agentDocument,
+  type AgentOutput,
   type AgentState,
   type AgentStep,
   type AgentStepStatus,
   type AgentStopReason,
 } from "#src/agent/agent-run.ts";
 import { getPageAgent, usePageAgentState, type PageAgent } from "#src/agent/page-agent.ts";
+import { DocumentDownloads } from "#src/components/document-downloads.tsx";
 import { PageHeader } from "#src/components/page-header.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
@@ -27,6 +30,15 @@ const STATUS_KEYS: Readonly<Record<AgentStepStatus, MessageKey>> = {
   done: "agent.status.done",
   "not-charged": "agent.status.notCharged",
   unknown: "agent.status.unknown",
+};
+
+const OUTPUTS: readonly AgentOutput[] = ["document", "answer"];
+
+const OUTPUT_KEYS: Readonly<
+  Record<AgentOutput, { readonly name: MessageKey; readonly hint: MessageKey }>
+> = {
+  document: { name: "agent.output.document", hint: "agent.output.documentHint" },
+  answer: { name: "agent.output.answer", hint: "agent.output.answerHint" },
 };
 
 const STOP_KEYS: Readonly<Record<AgentStopReason, MessageKey>> = {
@@ -75,6 +87,7 @@ function AgentRunner(props: { readonly agent: PageAgent; readonly isReady: boole
   const [goal, setGoal] = useState("");
   const [budget, setBudget] = useState(BUDGET_DEFAULT_CKB);
   const [stepCap, setStepCap] = useState(STEP_CAP_DEFAULT_CKB);
+  const [output, setOutput] = useState<AgentOutput>("document");
   const isRunning = state?.phase === "running";
   const budgetShannons = ckbToShannons(budget);
   const stepCapShannons = ckbToShannons(stepCap);
@@ -93,7 +106,7 @@ function AgentRunner(props: { readonly agent: PageAgent; readonly isReady: boole
         onSubmit={(event) => {
           event.preventDefault();
           if (!canStart) return;
-          agent.start({ goal: goal.trim(), budgetShannons, stepCapShannons });
+          agent.start({ goal: goal.trim(), output, budgetShannons, stepCapShannons });
         }}
       >
         <label className={styles.field} htmlFor={`${id}-goal`}>
@@ -110,6 +123,24 @@ function AgentRunner(props: { readonly agent: PageAgent; readonly isReady: boole
             }}
           />
         </label>
+        <fieldset className={styles.outputs} disabled={isRunning}>
+          <legend className={styles.label}>{t("agent.output")}</legend>
+          {OUTPUTS.map((option) => (
+            <label key={option} className={styles.output} data-checked={output === option}>
+              <input
+                type="radio"
+                name={`${id}-output`}
+                value={option}
+                checked={output === option}
+                onChange={() => {
+                  setOutput(option);
+                }}
+              />
+              <span className={styles.outputName}>{t(OUTPUT_KEYS[option].name)}</span>
+              <span className={styles.outputHint}>{t(OUTPUT_KEYS[option].hint)}</span>
+            </label>
+          ))}
+        </fieldset>
         <div className={styles.row}>
           <label className={styles.field} htmlFor={`${id}-budget`}>
             <span className={styles.label}>{t("agent.budget")}</span>
@@ -171,6 +202,7 @@ function AgentRunner(props: { readonly agent: PageAgent; readonly isReady: boole
 
 function AgentProgress({ state }: { readonly state: AgentState }): JSX.Element {
   const { t } = useI18n();
+  const file = agentDocument(state);
   const percent =
     state.budgetShannons === 0n
       ? 0
@@ -191,6 +223,15 @@ function AgentProgress({ state }: { readonly state: AgentState }): JSX.Element {
           </p>
         )}
       </div>
+      {file === undefined ? null : (
+        <div className={styles.file} data-agent-file="">
+          <div>
+            <p className={styles.fileTitle}>{file.title}</p>
+            <p className={styles.meta}>{t("agent.fileReady")}</p>
+          </div>
+          <DocumentDownloads title={file.title} markdown={file.markdown} />
+        </div>
+      )}
       <ol className={styles.steps}>
         {state.steps.map((step, index) => (
           <StepItem key={`${String(index)}-${step.title}`} step={step} />

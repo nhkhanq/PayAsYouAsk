@@ -1,6 +1,7 @@
 import { PROMPT_MAX_BYTES } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 import {
+  agentDocument,
   fitPrompt,
   parsePlan,
   runAgent,
@@ -185,7 +186,7 @@ describe("agent prompts", () => {
     ];
     const prompt = stepPrompt("goal", long, "next");
     expect(new TextEncoder().encode(prompt).length).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
-    expect(prompt.endsWith("next")).toBe(true);
+    expect(prompt).toContain("this step and reply with its result in at most 150 words: next");
   });
 });
 
@@ -224,5 +225,42 @@ describe("answerOf", () => {
       costShannons: 4n,
     });
     expect(answerOf(undefined)).toMatchObject({ status: "not-charged", detail: "BUSY" });
+  });
+});
+
+describe("document mode", () => {
+  it("writes one section per step and ends as one file: title, introduction, then sections", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, (prompt) => {
+      if (prompt.startsWith("You plan a written document")) return paid("1. Tổng quan\n2. Rủi ro");
+      if (prompt.includes('Write only the section "Tổng quan"')) return paid("## Tổng quan\nA");
+      if (prompt.includes('Write only the section "Rủi ro"')) return paid("## Rủi ro\nB");
+      return paid("# Báo cáo Fiber\nMở đầu.");
+    });
+    const state = await runAgent(
+      { ...input(100n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(state.stopReason).toBe("done");
+    expect(
+      prompts.slice(1).every((prompt) => prompt.includes("Never say you cannot create files")),
+    ).toBe(true);
+    expect(agentDocument(state)).toEqual({
+      title: "Báo cáo Fiber",
+      markdown: "Mở đầu.\n\n## Tổng quan\nA\n\n## Rủi ro\nB",
+    });
+  });
+
+  it("gives no file for a run that stopped before its final answer was paid", async () => {
+    const { ports } = fakePorts(5n * CKB, () => paid("1. One\n2. Two\n3. Three"));
+    const state = await runAgent(
+      { ...input(12n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(state.stopReason).toBe("budget");
+    expect(agentDocument(state)).toBeUndefined();
   });
 });

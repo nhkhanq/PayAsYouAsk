@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatState, MessageStatus, Receipt } from "#src/chat/chat-session.ts";
+import { shownPrompt } from "#src/documents/document-prompt.ts";
 
 export const CHAT_HISTORY_KEY = "payasyouask.chat-history.v1";
 export const MAX_SAVED_CHATS = 30;
@@ -149,7 +150,9 @@ function toJson(chats: readonly SavedChat[]): string {
 }
 
 export const chatTitle = (messages: readonly ChatMessage[]): string => {
-  const first = messages[0]?.prompt.replaceAll(/\s+/g, " ").trim() ?? "";
+  const first = shownPrompt(messages[0]?.prompt ?? "")
+    .replaceAll(/\s+/g, " ")
+    .trim();
   return first.length > TITLE_MAX_LENGTH ? `${first.slice(0, TITLE_MAX_LENGTH - 1)}…` : first;
 };
 

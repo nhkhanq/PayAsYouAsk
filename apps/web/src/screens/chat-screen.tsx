@@ -19,6 +19,14 @@ import { Spinner, TypingDots } from "#src/components/loader.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
 import { Popover } from "#src/components/popover.tsx";
 import { ReceiptButton } from "#src/components/receipt.tsx";
+import { DocumentDownloads } from "#src/components/document-downloads.tsx";
+import {
+  documentPrompt,
+  isDocumentPrompt,
+  shownPrompt,
+  splitTitle,
+} from "#src/documents/document-prompt.ts";
+import { documentTitleOf } from "#src/documents/markdown-blocks.ts";
 import { Select } from "#src/components/select.tsx";
 import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -158,9 +166,19 @@ function MessageItem(props: {
   const key = message.limit === undefined ? view.key : LIMIT_KEYS[message.limit];
   const isAlert = view.tone === "refused" || view.tone === "unknown";
   const isWorking = IN_FLIGHT.has(message.status);
+  const isDocument = isDocumentPrompt(message.prompt);
+  const titled = isDocument ? splitTitle(message.answer) : undefined;
   return (
     <li className={styles.message} data-state={message.status}>
-      <p className={styles.mine}>{message.prompt}</p>
+      <p className={styles.mine}>
+        {isDocument ? (
+          <span className={styles.docTag}>
+            <Icon name="file" size={12} />
+            {t("chat.documentTag")}
+          </span>
+        ) : null}
+        {shownPrompt(message.prompt)}
+      </p>
       <div className={styles.reply}>
         <LogoMark size={30} mood={isWorking ? "think" : "idle"} className={styles.avatar} />
         <div className={styles.replyBody}>
@@ -169,6 +187,21 @@ function MessageItem(props: {
           ) : (
             <p className={styles.answer}>{message.answer}</p>
           )}
+          {isDocument && !isWorking && message.answer !== "" ? (
+            <div className={styles.docCard} data-document-card="">
+              <Icon name="file" size={22} />
+              <div className={styles.docCardText}>
+                <p className={styles.docCardTitle}>
+                  {titled?.title ?? documentTitleOf(shownPrompt(message.prompt))}
+                </p>
+                <p className={styles.docCardNote}>{t("chat.documentReady")}</p>
+              </div>
+              <DocumentDownloads
+                title={titled?.title ?? documentTitleOf(shownPrompt(message.prompt))}
+                markdown={titled?.body ?? message.answer}
+              />
+            </div>
+          ) : null}
           <div className={styles.meta}>
             <div
               className={classNames(styles.status, TONE_CLASSES[view.tone])}
@@ -192,6 +225,12 @@ function MessageItem(props: {
               <span className={styles.tag}>{t("chat.simulatedAnswer")}</span>
             ) : null}
             {message.receipt === undefined ? null : <ReceiptButton receipt={message.receipt} />}
+            {isWorking || message.answer === "" || isDocument ? null : (
+              <DocumentDownloads
+                title={documentTitleOf(shownPrompt(message.prompt))}
+                markdown={message.answer}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -297,6 +336,7 @@ export function ChatScreen({
   const { session } = services;
   const state = useChatSessionState(session);
   const [prompt, setPrompt] = useState("");
+  const [isDocumentMode, setIsDocumentMode] = useState(false);
   const [isLimitsOpen, setIsLimitsOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -317,7 +357,7 @@ export function ChatScreen({
   const send = (): void => {
     if (!canSend) return;
     setPrompt("");
-    void session.send(prompt);
+    void session.send(isDocumentMode ? documentPrompt(prompt) : prompt);
   };
 
   return (
@@ -415,6 +455,18 @@ export function ChatScreen({
               isCompact
             />
           ) : null}
+          <button
+            type="button"
+            className={styles.docToggle}
+            aria-pressed={isDocumentMode}
+            title={t("chat.documentModeHint")}
+            onClick={() => {
+              setIsDocumentMode(!isDocumentMode);
+            }}
+          >
+            <Icon name="file" size={14} />
+            {t("chat.documentMode")}
+          </button>
           <PriceChip quote={quote} />
           <button
             type="button"
