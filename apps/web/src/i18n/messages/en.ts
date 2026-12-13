@@ -126,17 +126,33 @@ export const en = {
   "api.base": "Base URL",
   "api.noKey":
     "No account and no API key: the payment is the key (L402). Testnet only: your node pays in testnet CKB.",
-  "api.howTitle": "How one request works",
-  "api.step.ask":
+  "api.quickstart": "Quickstart",
+  "api.quickstartLead":
+    "One paid request takes four calls: two to the service, two to your own Fiber node.",
+  "api.language": "Language",
+  "api.step.ask.title": "Ask for the price",
+  "api.step.ask.body":
     "POST your prompt. The service answers 402 with the price and an L402 challenge: a token and a Fiber invoice.",
-  "api.step.pay":
-    "Pay the invoice from your own Fiber node with send_payment. Allow a fee of up to 150 per thousand: the reseller's routing fee is its commission.",
-  "api.step.prove": "Poll get_payment until it is Success. Its preimage is your proof of payment.",
-  "api.step.read":
-    "Send the same request again with Authorization: L402 <token>:<preimage>. The answer streams as JSON lines.",
+  "api.step.pay.title": "Pay from your own node",
+  "api.step.pay.body":
+    "Pay the invoice with send_payment. Allow a fee of up to 150 per thousand: the reseller's routing fee is its commission.",
+  "api.step.confirm.title": "Wait for Success",
+  "api.step.confirm.body":
+    "Fiber pushes no events, so poll get_payment. On Success its preimage is your proof of payment.",
+  "api.step.read.title": "Send it again with the proof",
+  "api.step.read.body":
+    "Repeat the same request with Authorization: L402 <token>:<preimage>. The answer streams as JSON lines.",
   "api.unknownRule":
     "A payment you can't confirm yet is not a failure: keep the token and check the same payment again. Never pay a second invoice for the same request.",
-  "api.samples": "Code to start from",
+  "api.response": "Response",
+  "api.cliTitle": "Or let the CLI do it",
+  "api.cliLead":
+    "The agent CLI in this project's repository runs all four steps, with a price ceiling and resume. Run it from the repository root.",
+  "api.cli.exit0": "Answered and paid.",
+  "api.cli.exit2": "Refused before paying. Nothing was paid.",
+  "api.cli.exit3":
+    "Not confirmed yet. Run again with --resume <token>: it checks that payment and never pays twice.",
+  "api.fullTitle": "The whole flow in one file",
   "api.agentNote":
     "For an AI agent, wrap ask() as a tool: every call is one paid request, and your agent never holds more than your node allows.",
   "api.endpoints": "Endpoints",

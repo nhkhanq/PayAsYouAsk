@@ -1,18 +1,25 @@
 import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
+import { Alert, Collapse, Segmented, Tag } from "antd";
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { classNames } from "#src/class-names.ts";
-import { Icon } from "#src/components/icon.tsx";
+import { CodeBlock, CopyButton } from "#src/components/code-block.tsx";
 import { PageHeader } from "#src/components/page-header.tsx";
 import { SERVICE_PROXY_PATH } from "#src/chat/service-config.ts";
 import {
+  cliExample,
   ENDPOINTS,
+  fullExample,
   SAMPLE_IDS,
   SAMPLE_LABELS,
-  sampleOf,
+  SAMPLE_LANGUAGES,
   serviceBaseUrl,
+  STEP_IDS,
+  stepSamples,
   type SampleId,
+  type StepId,
 } from "#src/developers/api-samples.ts";
+import type { Language } from "#src/developers/highlight.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { isDocumentModel } from "#src/chat/service-client.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
@@ -26,12 +33,26 @@ type ListedQuote = {
   readonly totalShannons: bigint;
 };
 
-const STEPS: readonly MessageKey[] = [
-  "api.step.ask",
-  "api.step.pay",
-  "api.step.prove",
-  "api.step.read",
+const STEP_COPY: Readonly<Record<StepId, { title: MessageKey; body: MessageKey }>> = {
+  ask: { title: "api.step.ask.title", body: "api.step.ask.body" },
+  pay: { title: "api.step.pay.title", body: "api.step.pay.body" },
+  confirm: { title: "api.step.confirm.title", body: "api.step.confirm.body" },
+  read: { title: "api.step.read.title", body: "api.step.read.body" },
+};
+
+const CLI_EXITS: readonly { readonly code: string; readonly key: MessageKey }[] = [
+  { code: "0", key: "api.cli.exit0" },
+  { code: "2", key: "api.cli.exit2" },
+  { code: "3", key: "api.cli.exit3" },
 ];
+
+const SHELL: Language = "shell";
+const TYPESCRIPT: Language = "typescript";
+const SHELL_LABEL = "Shell";
+const FULL_FILE = "ask.ts";
+const FULL_PANEL = "full";
+const METHOD_COLORS: Readonly<Record<string, string>> = { GET: "cyan", POST: "gold" };
+const DEFAULT_COLOR = "default";
 
 const ENDPOINT_KEYS: Readonly<Record<string, MessageKey>> = {
   "/v1/quotes": "api.endpoint.quotes",
@@ -71,7 +92,6 @@ function useQuotes(): ListedQuote[] | "loading" | "unavailable" {
         setQuotes(listed.length === 0 ? "unavailable" : listed);
       })
       .catch(() => {
-        // Converted to a note: the rest of the page does not need the prices.
         if (!controller.signal.aborted) setQuotes("unavailable");
       });
     return () => {
@@ -79,28 +99,6 @@ function useQuotes(): ListedQuote[] | "loading" | "unavailable" {
     };
   }, []);
   return quotes;
-}
-
-function CopyButton({ text }: { readonly text: string }): JSX.Element {
-  const { t } = useI18n();
-  const [isCopied, setIsCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      className={styles.copy}
-      onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => {
-          setIsCopied(true);
-          setTimeout(() => {
-            setIsCopied(false);
-          }, 1500);
-        });
-      }}
-    >
-      <Icon name={isCopied ? "check" : "copy"} size={14} />
-      {t(isCopied ? "api.copied" : "api.copy")}
-    </button>
-  );
 }
 
 const kindKeyOf = (kind: string, model: string): MessageKey => {
@@ -113,7 +111,8 @@ export function ApiScreen(): JSX.Element {
   const base = serviceBaseUrl(window.location.origin);
   const quotes = useQuotes();
   const [sample, setSample] = useState<SampleId>("typescript");
-  const code = sampleOf(sample, base);
+  const steps = stepSamples(sample, base);
+  const full = fullExample(base);
 
   useEffect(() => {
     document.title = t("app.documentTitle", { screen: t("api.title"), brand: BRAND_NAME });
@@ -135,44 +134,76 @@ export function ApiScreen(): JSX.Element {
       </div>
 
       <div className={styles.card}>
-        <h2 className={styles.heading}>{t("api.howTitle")}</h2>
+        <div className={styles.sampleHead}>
+          <div>
+            <h2 className={styles.heading}>{t("api.quickstart")}</h2>
+            <p className={styles.note}>{t("api.quickstartLead")}</p>
+          </div>
+          <Segmented<SampleId>
+            aria-label={t("api.language")}
+            value={sample}
+            options={SAMPLE_IDS.map((id) => ({ value: id, label: SAMPLE_LABELS[id] }))}
+            onChange={setSample}
+          />
+        </div>
         <ol className={styles.steps}>
-          {STEPS.map((key) => (
-            <li key={key}>{t(key)}</li>
-          ))}
+          {STEP_IDS.map((id) => {
+            const step = steps[id];
+            return (
+              <li key={id} className={styles.step}>
+                <h3 className={styles.stepTitle}>{t(STEP_COPY[id].title)}</h3>
+                <p className={styles.stepBody}>{t(STEP_COPY[id].body)}</p>
+                <CodeBlock
+                  code={step.code}
+                  language={SAMPLE_LANGUAGES[sample]}
+                  label={sample === "typescript" ? SAMPLE_LABELS.typescript : SHELL_LABEL}
+                />
+                {step.result === undefined ? null : (
+                  <CodeBlock
+                    code={step.result.code}
+                    language={step.result.language}
+                    label={t("api.response")}
+                    isResult
+                  />
+                )}
+                {id === "confirm" ? (
+                  <Alert type="warning" showIcon title={t("api.unknownRule")} />
+                ) : null}
+              </li>
+            );
+          })}
         </ol>
-        <p className={styles.note}>{t("api.unknownRule")}</p>
+        <Collapse
+          className={classNames(styles.full)}
+          items={[
+            {
+              key: FULL_PANEL,
+              label: t("api.fullTitle"),
+              children: (
+                <div className={styles.fullBody}>
+                  <CodeBlock code={full} language={TYPESCRIPT} label={FULL_FILE} />
+                  <p className={styles.note}>{t("api.agentNote")}</p>
+                </div>
+              ),
+            },
+          ]}
+        />
       </div>
 
       <div className={styles.card}>
-        <div className={styles.sampleHead}>
-          <h2 className={styles.heading}>{t("api.samples")}</h2>
-          <div className={styles.tabs} role="tablist" aria-label={t("api.samples")}>
-            {SAMPLE_IDS.map((id) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={sample === id}
-                className={classNames(styles.tab, sample === id && styles.tabOn)}
-                onClick={() => {
-                  setSample(id);
-                }}
-              >
-                {SAMPLE_LABELS[id]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className={styles.codeWrap}>
-          <pre className={styles.code} translate="no">
-            <code>{code}</code>
-          </pre>
-          <div className={styles.codeCopy}>
-            <CopyButton text={code} />
-          </div>
-        </div>
-        <p className={styles.note}>{t("api.agentNote")}</p>
+        <h2 className={styles.heading}>{t("api.cliTitle")}</h2>
+        <p className={styles.note}>{t("api.cliLead")}</p>
+        <CodeBlock code={cliExample(base)} language={SHELL} label={SHELL_LABEL} />
+        <dl className={styles.exits}>
+          {CLI_EXITS.map((exit) => (
+            <div key={exit.code} className={styles.exit}>
+              <dt>
+                <Tag>{exit.code}</Tag>
+              </dt>
+              <dd>{t(exit.key)}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
 
       <div className={styles.card}>
@@ -180,9 +211,12 @@ export function ApiScreen(): JSX.Element {
         <ul className={styles.endpoints}>
           {ENDPOINTS.map((endpoint) => (
             <li key={endpoint.path}>
-              <code className={styles.method} data-method={endpoint.method}>
+              <Tag
+                color={METHOD_COLORS[endpoint.method] ?? DEFAULT_COLOR}
+                className={classNames(styles.method)}
+              >
                 {endpoint.method}
-              </code>
+              </Tag>
               <code translate="no">{endpoint.path}</code>
               <span className={styles.endpointNote}>
                 {t(ENDPOINT_KEYS[endpoint.path] ?? "api.endpoint.chat")}
