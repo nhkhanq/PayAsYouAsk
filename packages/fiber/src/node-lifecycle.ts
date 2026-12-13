@@ -2,11 +2,10 @@
 import { NODE_SECRET_KEY_BYTES, type NodeKeys } from "@payasyouask/core";
 import type { FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import { startInPageNode, type FiberJsInstance, type InPageNode } from "#src/in-page-node.ts";
-import { PRE_FUNDING_STATES } from "#src/poll-states.ts";
 import { pollUntil } from "#src/poll-until.ts";
 import { FiberRpcError } from "#src/rpc-error.ts";
 import type { FiberRpcLogger } from "#src/rpc-transport.ts";
-import type { Channel, ListPeersResult, PaymentResult } from "#src/rpc-types.ts";
+import type { Channel, ChannelStateName, ListPeersResult, PaymentResult } from "#src/rpc-types.ts";
 import {
   createUserChannelOps,
   type PaymentOutcome,
@@ -16,6 +15,9 @@ import {
   type UserChannelLogger,
   type UserChannelOps,
 } from "#src/user-channel.ts";
+
+// Only here is the funding tx known to be on chain.
+const READY_STATES: ReadonlySet<ChannelStateName> = new Set(["ChannelReady", "ShuttingDown"]);
 
 export type NodePhase = "starting" | "connecting" | "ready" | "paused";
 
@@ -331,14 +333,14 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     update();
   }
 
-  // An opening not yet funded may be abandoned and vanish: remembered, it would read as lost data.
+  // An opening not yet ready may vanish (abandoned, or its funding tx rejected after submission):
+  // remembered, it would read as lost data and stop the wallet.
   async function rememberListed(listed: readonly Channel[]): Promise<void> {
     if (stored === undefined) return;
     const known = new Set(stored.knownChannels.map((channel) => channel.channelId));
-    const isSkipped = (channel: Channel): boolean =>
-      channel.state.state_name === "Closed" || PRE_FUNDING_STATES.has(channel.state.state_name);
     const added = listed
-      .filter((channel) => !isSkipped(channel) && !known.has(channel.channel_id))
+      .filter((channel) => READY_STATES.has(channel.state.state_name))
+      .filter((channel) => !known.has(channel.channel_id))
       .map((channel) => ({ channelId: channel.channel_id, peerPubkey: channel.pubkey }));
     if (added.length === 0) return;
     try {

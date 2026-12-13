@@ -280,8 +280,10 @@ function createSession(input: {
         ? { kind: "not-funded" }
         : { kind: "unconfirmed", stage: "abandon", channelId };
     }
-    // Without the hash the opening may still vanish; the node remembers it once listed as funded.
-    if (submitted.submitted.fundingTxHash !== undefined) {
+    const ready = await ops.waitForFunding(channelId);
+    // Remembered only once ready: a submitted funding tx can still be rejected, and the opening
+    // then vanishes from both nodes; remembered earlier, it would stop the wallet as lost data.
+    if (ready.outcome === "reached") {
       try {
         await deps.rememberChannel({
           channelId,
@@ -289,11 +291,11 @@ function createSession(input: {
           peerAddress: reseller.address,
         });
       } catch {
-        // Recovered: the node saves a funded channel it lists at its next start.
+        // Recovered: the node saves a ready channel it lists at its next start.
         deps.logger?.(`funding ${channelId} remember failed`);
       }
     }
-    return afterReady(await ops.waitForFunding(channelId), channelId);
+    return afterReady(ready, channelId);
   }
 
   function onSigned(signed: unknown): Promise<FundOutcome> {

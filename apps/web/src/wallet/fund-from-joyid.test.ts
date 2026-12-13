@@ -272,7 +272,7 @@ describe("the signing session", () => {
     expect(calls.some((call) => call.startsWith("submit"))).toBe(false);
   });
 
-  it("submits once, remembers after the submit, then reaches funded", async () => {
+  it("submits once, then remembers the channel only once it is ready", async () => {
     const { deps, calls, sign } = setup();
     const opened = await session(deps);
     const signing = opened.sign();
@@ -284,13 +284,13 @@ describe("the signing session", () => {
       "open",
       "openSigning",
       `submit ${SIGNED.witnesses.join(",")}`,
-      `remember ${CHANNEL_ID}`,
       "waitForFunding",
+      `remember ${CHANNEL_ID}`,
     ]);
   });
 
-  it("does not remember a channel whose submit gave back no funding hash", async () => {
-    const { deps, calls, sign } = setup({ fundingTxHash: undefined });
+  it("does not remember a submitted channel whose funding never became ready", async () => {
+    const { deps, calls, sign } = setup({ ready: outcome("failed", "Closed") });
     const opened = await session(deps);
     const signing = opened.sign();
     sign({ signed: {} });

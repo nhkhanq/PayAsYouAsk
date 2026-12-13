@@ -419,13 +419,11 @@ describe("openings not yet funded", () => {
     expect(again.lifecycle.getSnapshot()).toMatchObject({ phase: "ready" });
   });
 
-  it("still saves an AwaitingChannelReady channel: it is funded", async () => {
+  it("does not save an AwaitingChannelReady channel: its funding tx can still be rejected", async () => {
     const { lifecycle, store } = setup({ stored: empty(), extra: listing("AwaitingChannelReady") });
     await lifecycle.start();
     await until(lifecycle, isPhase("ready"));
-    expect(store.saved.at(-1)?.knownChannels).toEqual([
-      { channelId: CHANNEL_ID, peerPubkey: RESELLER },
-    ]);
+    expect(store.saved).toEqual([]);
   });
 });
 
