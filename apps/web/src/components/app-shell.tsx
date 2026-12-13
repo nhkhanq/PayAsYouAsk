@@ -1,4 +1,5 @@
 import { formatCkb } from "@payasyouask/core";
+import { ChatSidebar } from "#src/components/chat-sidebar.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX, MouseEvent, ReactNode } from "react";
 import styles from "#src/components/app-shell.module.css";
@@ -33,6 +34,7 @@ const ROUTE_ORDER: Readonly<Record<RouteId, number>> = {
   redeem: 2.4,
   gift: 2.5,
   credit: 2.6,
+  api: 2.8,
   help: 3,
 };
 
@@ -46,6 +48,7 @@ const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
   redeem: "wallet",
   gift: "wallet",
   credit: undefined,
+  api: "help",
   help: "help",
 };
 
@@ -187,6 +190,11 @@ export function AppShell({ route, children }: AppShellProps): JSX.Element {
         </ul>
       </nav>
       <div className={styles.side}>
+        {"unsupported" in nodeStatus ? null : <ChatSidebar />}
+        <a className={styles.sideLink} href={routeHref("api")} data-route-api="">
+          <Icon name="code" size={18} />
+          {t("nav.apiLink")}
+        </a>
         <a className={styles.cta} href={routeHref("redeem")}>
           <Icon name="ticket" size={18} />
           {t("wallet.redeemLink")}

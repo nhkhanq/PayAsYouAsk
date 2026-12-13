@@ -7,6 +7,7 @@ import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import styles from "#src/screens/help-screen.module.css";
 import { PageHeader } from "#src/components/page-header.tsx";
+import { routeHref } from "#src/routes.ts";
 
 const TOPICS = ["pay", "hold", "fail", "unknown", "browser", "setup", "iphone", "testnet"] as const;
 type Topic = (typeof TOPICS)[number];
@@ -53,6 +54,10 @@ export function HelpScreen(): JSX.Element {
           );
         })}
       </ul>
+      <a className={styles.apiLink} href={routeHref("api")}>
+        <Icon name="code" size={18} />
+        <span>{t("help.apiLink")}</span>
+      </a>
     </section>
   );
 }

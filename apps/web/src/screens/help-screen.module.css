@@ -109,3 +109,20 @@
   color: var(--text-muted);
   animation: global(rise-in) var(--duration-base) var(--ease-out);
 }
+
+.apiLink {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) dashed var(--border-control);
+  border-radius: var(--radius-card);
+  color: var(--text-muted);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.apiLink:hover {
+  border-color: var(--focus-ring);
+  color: var(--text);
+}
