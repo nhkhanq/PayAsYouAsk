@@ -13,6 +13,7 @@ import { classNames } from "#src/class-names.ts";
 import { useBackupState, type BackupState } from "#src/components/backup-prompt.tsx";
 import { Icon, type IconName } from "#src/components/icon.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
+import { PasswordInput } from "#src/components/password-input.tsx";
 import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
@@ -866,25 +867,19 @@ function BackupSection({ services }: { readonly services: WalletServices }): JSX
         <label className={styles.label} htmlFor="backup-password">
           {t("backup.password")}
         </label>
-        <input
-          className={styles.input}
+        <PasswordInput
           id="backup-password"
           name="password"
-          type="password"
           autoComplete="new-password"
           aria-describedby="backup-password-note"
-          required
         />
         <label className={styles.label} htmlFor="backup-password-again">
           {t("backup.passwordAgain")}
         </label>
-        <input
-          className={styles.input}
+        <PasswordInput
           id="backup-password-again"
           name="passwordAgain"
-          type="password"
           autoComplete="new-password"
-          required
         />
         <p className={styles.note} id="backup-password-note">
           {t("backup.passwordNote")}
@@ -1299,14 +1294,7 @@ function RestoreSection({ services }: { readonly services: WalletServices }): JS
         <label className={styles.label} htmlFor="restore-password">
           {t("backup.password")}
         </label>
-        <input
-          className={styles.input}
-          id="restore-password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
+        <PasswordInput id="restore-password" name="password" autoComplete="current-password" />
         <button
           className={styles.button}
           type="submit"

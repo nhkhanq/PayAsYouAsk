@@ -351,6 +351,8 @@ export const en = {
     "A backup restores your keys and the money they hold on chain. It can't bring back a " +
     "channel's balance if this browser's data is lost, so withdraw first.",
   "backup.password": "Backup password",
+  "password.show": "Show password",
+  "password.hide": "Hide password",
   "backup.passwordAgain": "Repeat password",
   "backup.passwordNote": "We never see it and can't reset it. Lose it, lose the backup.",
   "backup.save": "Save backup file",
