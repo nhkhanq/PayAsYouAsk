@@ -92,6 +92,12 @@ export type ServiceServerOptions = {
   readonly gate: L402Gate;
   readonly serveUse: ServeUse;
   readonly images?: ImageJobs;
+  /**
+   * Turns a model alias such as `auto` into the model that serves the prompt; a name that is not
+   * an alias comes back unchanged. The same body always resolves the same way, so a paid retry
+   * meets the model its token was issued for.
+   */
+  readonly resolveModel?: (model: string, prompt: string) => string;
   /** Every model that can be quoted, for `GET /v1/quotes`. */
   readonly quotes?: QuoteBook;
   /** Without it, `Free-Try-Device` is ignored and every chat request is paid. */
@@ -1004,9 +1010,13 @@ export function createServiceServer(options: ServiceServerOptions): Server {
   ): Promise<Reply | Sent> => {
     const body = await readBody(request);
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
-    const chatRequest = parseChatRequest(body);
-    if (typeof chatRequest === "string") return bodyRefusal(chatRequest);
+    const parsed = parseChatRequest(body);
+    if (typeof parsed === "string") return bodyRefusal(parsed);
     const { authorization } = request.headers;
+    const chatRequest = {
+      ...parsed,
+      model: options.resolveModel?.(parsed.model, parsed.prompt) ?? parsed.model,
+    };
     const creditKey = creditKeyOf(authorization);
     if (creditKey !== undefined && options.credit !== undefined) {
       const refused = await screenPrompt(chatRequest.prompt, logger);

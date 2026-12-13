@@ -9,7 +9,7 @@ import type {
   SpendingRefusal,
 } from "#src/chat/chat-session.ts";
 import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
-import type { ContentCategory } from "#src/chat/service-client.ts";
+import { AUTO_MODEL, type ContentCategory } from "#src/chat/service-client.ts";
 import { getPageChatSession, useChatSessionState } from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
 import { Composer } from "#src/components/composer.tsx";
@@ -119,17 +119,20 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
       </p>
     );
   }
+  const isAuto = quote.model === AUTO_MODEL;
   return (
     <div className={styles.price} data-state="ready">
       <span className={styles.priceValue}>
-        {t("chat.priceShort", { cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros) })}
+        {t(isAuto ? "chat.priceAutoShort" : "chat.priceShort", {
+          cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros),
+        })}
       </span>
       <span className={styles.priceCompact} aria-hidden="true">
         {t("chat.priceCompact", { cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros) })}
       </span>
       <Popover label={t("chat.priceInfo")} icon="info" isIconOnly placement="up">
         <p>
-          {t("chat.price", {
+          {t(isAuto ? "chat.priceAuto" : "chat.price", {
             model: quote.model,
             cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros),
             ckb: formatCkb(quote.quote.priceShannons),
@@ -289,13 +292,23 @@ export function ChatScreen({
             <Select
               label={t("chat.model")}
               value={quote.model}
-              options={quote.quotes.map((listed) => ({
-                value: listed.model,
-                label: listed.model,
-                hint: t("chat.priceShort", {
-                  cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
-                }),
-              }))}
+              options={quote.quotes.map((listed) =>
+                listed.model === AUTO_MODEL
+                  ? {
+                      value: listed.model,
+                      label: t("chat.auto"),
+                      hint: t("chat.autoHint", {
+                        cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
+                      }),
+                    }
+                  : {
+                      value: listed.model,
+                      label: listed.model,
+                      hint: t("chat.priceShort", {
+                        cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
+                      }),
+                    },
+              )}
               onChange={(model) => {
                 session.selectModel(model);
               }}

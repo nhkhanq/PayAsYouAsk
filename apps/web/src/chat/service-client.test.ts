@@ -96,6 +96,14 @@ describe("readChatLines", () => {
     ]);
   });
 
+  it("reads the model that answered from the done line, as Auto needs", async () => {
+    const body = streamOf(['{"delta":"Hi"}\n{"done":true,"model":"claude-haiku-5.5"}\n']);
+    expect(await collect(readChatLines(body))).toEqual([
+      { delta: "Hi" },
+      { done: true, isSimulated: false, model: "claude-haiku-5.5" },
+    ]);
+  });
+
   it("ends with an interruption when the stream stops before done", async () => {
     expect(await collect(readChatLines(streamOf(['{"delta":"Hi"}\n'])))).toEqual([
       { delta: "Hi" },

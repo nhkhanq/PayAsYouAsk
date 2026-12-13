@@ -10,6 +10,8 @@ export type ChatQuote = {
   readonly validUntilMs: number;
 };
 
+export const AUTO_MODEL = "auto";
+
 export type QuoteBook = { readonly isSimulated: boolean; readonly quotes: readonly ChatQuote[] };
 
 export type ServiceUnavailableCode = "SERVICE_UNAVAILABLE" | "ANSWER_UNAVAILABLE";
@@ -27,7 +29,7 @@ export type ChatChallenge = {
 
 export type ChatLine =
   | { readonly delta: string }
-  | { readonly done: true; readonly isSimulated: boolean }
+  | { readonly done: true; readonly isSimulated: boolean; readonly model?: string }
   | { readonly interrupted: true };
 
 export type ChatRequest = {
@@ -187,7 +189,15 @@ function readLine(text: string): ChatLine {
   }
   if (!isRecord(value)) return INTERRUPTED;
   if (typeof value.delta === "string") return { delta: value.delta };
-  if (value.done === true) return { done: true, isSimulated: value.simulated === true };
+  if (value.done === true) {
+    // The model that answered: for Auto it is the one the service picked.
+    const model = typeof value.model === "string" && value.model !== "" ? value.model : undefined;
+    return {
+      done: true,
+      isSimulated: value.simulated === true,
+      ...(model === undefined ? {} : { model }),
+    };
+  }
   return INTERRUPTED;
 }
 
