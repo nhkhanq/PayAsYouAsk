@@ -433,6 +433,68 @@ describe("GET /dashboard and /v1/dashboard", () => {
   });
 });
 
+describe("POST /dashboard/vouchers", () => {
+  const BATCH = "0123456789abcdef0123456789abcdef";
+  const mint = (url: string, form: Record<string, string>, headers: Record<string, string> = {}) =>
+    fetch(`${url}/dashboard/vouchers`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "sec-fetch-site": "same-origin",
+        authorization: basic(OPERATOR_TOKEN),
+        ...headers,
+      },
+      body: new URLSearchParams(form).toString(),
+    });
+
+  it("puts a one-time batch id in the dashboard's form", async () => {
+    const { url } = await startKit();
+    const page = async () =>
+      (
+        await fetch(`${url}/dashboard`, { headers: { authorization: basic(OPERATOR_TOKEN) } })
+      ).text();
+    const [first, second] = [await page(), await page()];
+    const batchOf = (html: string) => /name="batch" value="([0-9a-f]{32})"/.exec(html)?.[1];
+    expect(batchOf(first)).toBeDefined();
+    expect(batchOf(first)).not.toBe(batchOf(second));
+  });
+
+  it("makes the vouchers and shows each code once, with a QR code of its redeem link", async () => {
+    const { url, store, lines } = await startKit();
+    const response = await mint(url, { batch: BATCH, count: "3", valueUsd: "2.5" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const html = await response.text();
+    const codes = html.match(/PAYA(?:-[0-9A-Z]+)+/g) ?? [];
+    expect(new Set(codes).size).toBe(3);
+    expect(html.match(/<svg/g)).toHaveLength(3);
+    expect(html).toContain("$2.50");
+    expect(store.list().map((record) => record.valueUsdCents)).toEqual([250n, 250n, 250n]);
+    for (const code of codes) expect(lines.join("\n")).not.toContain(code);
+  });
+
+  it("makes nothing when the same form is sent again", async () => {
+    const { url, store } = await startKit();
+    expect((await mint(url, { batch: BATCH, count: "2", valueUsd: "1" })).status).toBe(200);
+    const again = await mint(url, { batch: BATCH, count: "2", valueUsd: "1" });
+    expect(again.status).toBe(409);
+    expect(await again.text()).not.toMatch(/PAYA-/);
+    expect(store.list()).toHaveLength(2);
+  });
+
+  it("refuses a post from another site, a wrong password and a bad value; makes nothing", async () => {
+    const { url, store } = await startKit();
+    const form = { batch: BATCH, count: "1", valueUsd: "1" };
+    expect((await mint(url, form, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await mint(url, form, { authorization: basic("wrong") })).status).toBe(401);
+    expect((await mint(url, { ...form, valueUsd: "1.234" })).status).toBe(400);
+    expect((await mint(url, { ...form, valueUsd: "100.01" })).status).toBe(400);
+    expect((await mint(url, { ...form, count: "101" })).status).toBe(400);
+    expect(store.list()).toHaveLength(0);
+  });
+});
+
 describe("logging and CORS", () => {
   it("never logs a voucher code or the operator token through a full run", async () => {
     const { url, lines } = await startKit();

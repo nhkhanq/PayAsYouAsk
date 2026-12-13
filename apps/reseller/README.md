@@ -16,6 +16,8 @@ channel to the service when float runs low, if the operator turns that on.
 - `@ckb-ccc/core` 1.23.0, to build, sign and send the layer-1 transfer that redeems a voucher, from a private key held
   by the kit. It is the CKB SDK the project already uses, at the version its other CKB code was checked against;
   `@ckb-ccc/shell` would add packages the kit does not use.
+- `uqr` 0.1.3, to draw each voucher's QR code as inline SVG on the printable voucher sheet. MIT, no dependencies, and
+  it runs on the server, so the page still sends no script.
 
 ## Must never
 
@@ -49,6 +51,7 @@ channel to the service when float runs low, if the operator turns that on.
 | `src/channel-recycler.ts`             | Closes spent user channels cooperatively; opens channels to the service    |
 | `src/dashboard.ts`                    | The dashboard's numbers and the low-float alert                            |
 | `src/dashboard-page.ts`               | The dashboard as one HTML page, no script, every value escaped             |
+| `src/voucher-sheet-page.ts`           | The printable voucher sheet: each new code once, with its value and a QR   |
 | `src/server.ts`                       | HTTP routes                                                                |
 | `src/fixtures/fake-voucher-wallet.ts` | A wallet for tests, with scripted statuses; never touches the network      |
 | `src/fixtures/fnn-list-channels.ts`   | `list_channels` replies in the fnn 0.10.1 shape, labelled constructed      |
@@ -195,6 +198,16 @@ the same numbers as JSON, amounts as strings of shannons or US cents:
   succeed.
 - `node`: `status` `fresh`, `failed` (the node refused; `errorCode` says why) or `unknown` (no answer could be
   read, so the numbers may be old), and `readAtMs`, the time of the last good read.
+
+**Making vouchers from the dashboard.** The page has a form: how many (1 to 100) and the value of each in US dollars
+(up to $100.00). It posts to `POST /dashboard/vouchers` with the same Basic credentials and answers a printable sheet:
+one card per voucher with its value, its code and a QR code of `<APP_ORIGIN>/#/redeem/<code>`, which opens the app's
+redeem screen with the code filled in (the code stays after the `#`, so no request carries it). The sheet is the only
+place the codes appear; print it or save it as a PDF. Each form carries a one-time batch id, so a reload or a second
+click answers "already made" (`409`) instead of making a second batch; a refused form (a bad count or value) makes
+nothing and may be sent again. The route accepts a post only from the dashboard itself (`Sec-Fetch-Site:
+same-origin`) or from a client that is not a browser (no `Sec-Fetch-Site` and no `Origin`), so another site cannot
+make vouchers with the credentials a browser keeps. Without `APP_ORIGIN` the cards carry no QR code.
 
 Neither route carries a user's key, address or transaction, a payment hash, a channel outpoint or a voucher id, and
 the kit never sees what anyone asks the AI. Neither gets CORS headers. The page sends no script and loads nothing from

@@ -74,10 +74,38 @@ p { margin: 0; }
   overflow-wrap: anywhere;
 }
 .note { color: var(--ink-500); font-size: var(--text-xs); }
+.mint { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: end; }
+.field { display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--ink-600); }
+.field input {
+  width: 9em; padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-base);
+  color: var(--ink-900); background: white; border: var(--border-width) solid var(--ink-200);
+  border-radius: var(--radius-control);
+}
+button, .button {
+  padding: var(--space-2) var(--space-5); font: inherit; font-weight: var(--weight-bold); color: white;
+  background: var(--aqua-700); border: 0; border-radius: var(--radius-control); cursor: pointer;
+  text-decoration: none;
+}
+.mint-note { margin-top: var(--space-3); }
 `;
 
 // The page background, --ink-050; a meta tag cannot read a custom property.
 const THEME_COLOR = "hsl(190 33% 98%)";
+
+/** A complete page with no script and no external asset; the caller escapes `body`. */
+export function renderPage(title: string, body: string, extraStyle = ""): string {
+  return [
+    "<!doctype html>",
+    '<html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<meta name="robots" content="noindex">',
+    `<meta name="theme-color" content="${THEME_COLOR}">`,
+    `<title>${escapeHtml(title)}</title>`,
+    `<style>${STYLE}${extraStyle}</style></head><body><main>`,
+    body,
+    "</main></body></html>",
+  ].join("\n");
+}
 
 type Card = { readonly label: string; readonly value: string; readonly note: string };
 
@@ -186,24 +214,46 @@ function voucherCards(view: DashboardView): string {
   ].join("");
 }
 
-/** A complete page with no script and no external asset; every value is escaped. */
-export function renderDashboardPage(view: DashboardView): string {
-  const status = nodeStatus(view);
+export const MINT_COUNT_DEFAULT = 10;
+export const MINT_VALUE_USD_DEFAULT = "2.00";
+
+// Relative, so the form also works where a proxy serves the kit under a prefix (/reseller).
+// The batch id makes a resubmitted form (a reload, a double click) answer "already made"
+// instead of making a second batch.
+function mintForm(batchId: string): string {
   return [
-    "<!doctype html>",
-    '<html lang="en"><head><meta charset="utf-8">',
-    '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<meta name="robots" content="noindex">',
-    `<meta name="theme-color" content="${THEME_COLOR}">`,
-    "<title>Reseller dashboard</title>",
-    `<style>${STYLE}</style></head><body><main>`,
-    "<h1>Reseller dashboard</h1>",
-    `<p class="status">${escapeHtml(status.line)} Testnet.</p>`,
-    status.notice,
-    floatNotice(view),
-    `<section aria-labelledby="channels"><h2 id="channels">Channels</h2><div class="cards">${channelCards(view)}</div></section>`,
-    `<section aria-labelledby="fees"><h2 id="fees">Routing fees earned (estimated)</h2><div class="cards">${feeCards(view)}</div></section>`,
-    `<section aria-labelledby="vouchers"><h2 id="vouchers">Vouchers</h2><div class="cards">${voucherCards(view)}</div></section>`,
-    "</main></body></html>",
-  ].join("\n");
+    '<section aria-labelledby="mint"><h2 id="mint">Make vouchers</h2>',
+    '<form class="mint" method="post" action="dashboard/vouchers">',
+    `<input type="hidden" name="batch" value="${escapeHtml(batchId)}">`,
+    '<label class="field">How many<input name="count" type="number" inputmode="numeric" ' +
+      `min="1" max="100" value="${String(MINT_COUNT_DEFAULT)}" required></label>`,
+    '<label class="field">Value of each, US$<input name="valueUsd" inputmode="decimal" ' +
+      `pattern="\\d{1,3}(\\.\\d{1,2})?" value="${MINT_VALUE_USD_DEFAULT}" required></label>`,
+    '<button type="submit">Make vouchers</button>',
+    "</form>",
+    '<p class="note mint-note">The next page shows each code once, with a QR code to scan. ' +
+      "Print it or save it as a PDF there: the codes are not kept.</p>",
+    "</section>",
+  ].join("");
+}
+
+/** Every value is escaped. */
+export function renderDashboardPage(
+  view: DashboardView,
+  mint?: { readonly batchId: string },
+): string {
+  const status = nodeStatus(view);
+  return renderPage(
+    "Reseller dashboard",
+    [
+      "<h1>Reseller dashboard</h1>",
+      `<p class="status">${escapeHtml(status.line)} Testnet.</p>`,
+      status.notice,
+      floatNotice(view),
+      mint === undefined ? "" : mintForm(mint.batchId),
+      `<section aria-labelledby="channels"><h2 id="channels">Channels</h2><div class="cards">${channelCards(view)}</div></section>`,
+      `<section aria-labelledby="fees"><h2 id="fees">Routing fees earned (estimated)</h2><div class="cards">${feeCards(view)}</div></section>`,
+      `<section aria-labelledby="vouchers"><h2 id="vouchers">Vouchers</h2><div class="cards">${voucherCards(view)}</div></section>`,
+    ].join("\n"),
+  );
 }
