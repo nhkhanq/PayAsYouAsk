@@ -309,9 +309,6 @@ function MessageItem(props: {
               ) : null}
               {hasAnswer ? <CopyButton text={message.answer} /> : null}
               {message.receipt === undefined ? null : <ReceiptButton receipt={message.receipt} />}
-              {!hasAnswer || isDocument ? null : (
-                <DocumentDownloads title={title} markdown={message.answer} isQuiet />
-              )}
             </div>
           </div>
         }

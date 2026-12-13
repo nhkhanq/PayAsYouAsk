@@ -103,29 +103,3 @@ export function ChatSidebar(props: {
     </div>
   );
 }
-
-export function NewChatIconButton(props: {
-  readonly className?: string;
-  readonly session?: ChatSession;
-}): JSX.Element {
-  const { t } = useI18n();
-  const session = props.session ?? getPageChatSession();
-  const state = useChatSessionState(session);
-  return (
-    <Button
-      type="text"
-      shape="circle"
-      size="large"
-      className={classNames(props.className)}
-      aria-label={t("chat.newChat")}
-      title={state.hasPending ? t("chat.waitForMessage") : t("chat.newChat")}
-      data-action="new-chat"
-      disabled={state.hasPending}
-      icon={<Icon name="compose" size={22} />}
-      onClick={() => {
-        if (state.messages.length > 0 && !session.newChat()) return;
-        goToChat();
-      }}
-    />
-  );
-}

@@ -2,7 +2,7 @@ import { formatCkb } from "@payasyouask/core";
 import { Button, Drawer, Layout } from "antd";
 import { useEffect, useRef, useState } from "react";
 import type { JSX, MouseEvent, ReactNode } from "react";
-import { ChatSidebar, NewChatIconButton } from "#src/components/chat-sidebar.tsx";
+import { ChatSidebar } from "#src/components/chat-sidebar.tsx";
 import styles from "#src/components/app-shell.module.css";
 import { Icon, type IconName } from "#src/components/icon.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
@@ -201,7 +201,6 @@ export function AppShell({
   const lightText = t("node.light", { state: t(lightKey) });
   const mainRef = useRef<HTMLElement>(null);
   const previousRoute = useRef(route);
-  const hasChats = !("unsupported" in nodeStatus);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [menuRoute, setMenuRoute] = useState(route);
   if (menuRoute !== route) {
@@ -276,7 +275,6 @@ export function AppShell({
           </a>
           <div className={styles.account}>
             <BalancePill status={nodeStatus} />
-            {hasChats ? <NewChatIconButton className={classNames(styles.menuButton)} /> : null}
           </div>
         </header>
         <span className={styles.srOnly} role="status" data-node-light={light}>

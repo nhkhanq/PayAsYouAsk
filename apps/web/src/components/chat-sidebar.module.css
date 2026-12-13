@@ -35,6 +35,12 @@
   scrollbar-width: thin;
 }
 
+.list,
+.list :global(.ant-conversations-item) {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .list :global(.ant-conversations-item) {
   padding: 0;
 }
@@ -42,6 +48,8 @@
 .list :global(.ant-conversations-label) {
   display: block;
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .item {
