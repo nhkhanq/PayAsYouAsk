@@ -1,5 +1,14 @@
-import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
-import { useEffect, useRef, useState } from "react";
+import { Bubble, Prompts, Sender, Welcome } from "@ant-design/x";
+import {
+  formatCkb,
+  formatUsdMicrosAsCents,
+  isPromptWithinCap,
+  PROMPT_MAX_BYTES,
+  promptByteLength,
+} from "@payasyouask/core";
+import { Button, Card, Dropdown, Input, Modal, Select, Tag } from "antd";
+import type { GetProps, GetRef, MenuProps } from "antd";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import {
   documentQuoteOf,
@@ -14,7 +23,6 @@ import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-sto
 import { AUTO_MODEL, type ContentCategory } from "#src/chat/service-client.ts";
 import { getPageChatSession, useChatSessionState } from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
-import { Composer } from "#src/components/composer.tsx";
 import { Icon } from "#src/components/icon.tsx";
 import { Spinner, TypingDots } from "#src/components/loader.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
@@ -30,14 +38,14 @@ import {
   splitTitle,
 } from "#src/documents/document-prompt.ts";
 import { documentTitleOf } from "#src/documents/markdown-blocks.ts";
-import { Select } from "#src/components/select.tsx";
-import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/chat-screen.module.css";
 import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
+
+type TextAreaProps = GetProps<typeof Input.TextArea>;
 
 export type ChatServices = {
   readonly session: ChatSession;
@@ -175,15 +183,40 @@ function PriceChip({
   );
 }
 
+const PromptLabel = createContext<{ readonly label: string; readonly describedBy?: string }>({
+  label: "",
+});
+
+function PromptInput(props: TextAreaProps): JSX.Element {
+  const { label, describedBy } = useContext(PromptLabel);
+  return (
+    <Input.TextArea
+      {...props}
+      name="prompt"
+      aria-label={label}
+      aria-invalid={describedBy !== undefined}
+      {...(describedBy === undefined ? {} : { "aria-describedby": describedBy })}
+    />
+  );
+}
+
+const SENDER_COMPONENTS = { input: PromptInput };
+
+function sendsOnEnter(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches;
+}
+
 function CopyButton({ text }: { readonly text: string }): JSX.Element {
   const { t } = useI18n();
   const [isCopied, setIsCopied] = useState(false);
+  const label = t(isCopied ? "api.copied" : "chat.copy");
   return (
-    <button
-      type="button"
-      className={styles.action}
-      aria-label={t(isCopied ? "api.copied" : "chat.copy")}
-      title={t(isCopied ? "api.copied" : "chat.copy")}
+    <Button
+      type="text"
+      size="small"
+      aria-label={label}
+      title={label}
+      icon={<Icon name={isCopied ? "check" : "copy"} size={16} />}
       onClick={() => {
         void navigator.clipboard.writeText(text).then(() => {
           setIsCopied(true);
@@ -192,9 +225,26 @@ function CopyButton({ text }: { readonly text: string }): JSX.Element {
           }, 1500);
         });
       }}
-    >
-      <Icon name={isCopied ? "check" : "copy"} size={16} />
-    </button>
+    />
+  );
+}
+
+function PromptTags({ prompt }: { readonly prompt: string }): JSX.Element {
+  const { t } = useI18n();
+  return (
+    <>
+      {isDocumentPrompt(prompt) ? (
+        <Tag className={classNames(styles.bubbleTag)} icon={<Icon name="file" size={12} />}>
+          {t("chat.documentTag")}
+        </Tag>
+      ) : null}
+      {isAgentPrompt(prompt) ? (
+        <Tag className={classNames(styles.bubbleTag)} icon={<Icon name="bolt" size={12} />}>
+          {t("chat.agentTag")}
+        </Tag>
+      ) : null}
+      {shownPrompt(prompt)}
+    </>
   );
 }
 
@@ -209,83 +259,87 @@ function MessageItem(props: {
   const isAlert = view.tone === "refused" || view.tone === "unknown";
   const isWorking = IN_FLIGHT.has(message.status);
   const isDocument = isDocumentPrompt(message.prompt);
-  const isAgent = isAgentPrompt(message.prompt);
   const titled = isDocument ? splitTitle(message.answer) : undefined;
   const title = titled?.title ?? documentTitleOf(shownPrompt(message.prompt));
   const hasAnswer = !isWorking && message.answer !== "";
   return (
-    <li className={styles.message} data-state={message.status}>
-      <p className={styles.mine}>
-        {isDocument ? (
-          <span className={styles.docTag}>
-            <Icon name="file" size={12} />
-            {t("chat.documentTag")}
-          </span>
-        ) : null}
-        {isAgent ? (
-          <span className={styles.docTag}>
-            <Icon name="bolt" size={12} />
-            {t("chat.agentTag")}
-          </span>
-        ) : null}
-        {shownPrompt(message.prompt)}
-      </p>
-      <div className={styles.reply}>
-        <LogoMark size={30} mood={isWorking ? "think" : "idle"} className={styles.avatar} />
-        <div className={styles.replyBody}>
-          {message.answer === "" ? (
-            isWorking && <TypingDots />
-          ) : (
-            <MarkdownView className={styles.answer} markdown={message.answer} />
-          )}
-          {message.isCut === true && hasAnswer ? (
-            <p className={styles.cut} data-cut="">
-              <Icon name="info" size={14} />
-              <span>
-                {t("chat.cut")} <a href={routeHref("agent")}>{t("chat.cutAgent")}</a>
-              </span>
-            </p>
-          ) : null}
-          {isDocument && hasAnswer ? (
-            <div className={styles.docCard} data-document-card="">
-              <Icon name="file" size={22} />
-              <div className={styles.docCardText}>
-                <p className={styles.docCardTitle}>{title}</p>
-                <p className={styles.docCardNote}>{t("chat.documentReady")}</p>
-              </div>
-              <DocumentDownloads title={title} markdown={titled?.body ?? message.answer} />
-            </div>
-          ) : null}
-          <div className={styles.meta}>
-            <div
-              className={classNames(styles.status, TONE_CLASSES[view.tone])}
-              role={isAlert ? "alert" : "status"}
-            >
-              <p data-code={message.limit}>
-                {t(key, {
-                  code: message.refusal ?? "",
-                  model: message.model,
-                  category: t(CATEGORY_KEYS[message.contentCategory ?? "other"]),
-                })}
+    <li className={styles.turn} data-state={message.status}>
+      <Bubble
+        placement="end"
+        variant="filled"
+        shape="corner"
+        className={classNames(styles.userBubble)}
+        content={message.prompt}
+        contentRender={(prompt: string) => <PromptTags prompt={prompt} />}
+      />
+      <Bubble
+        placement="start"
+        variant="borderless"
+        className={classNames(styles.aiBubble)}
+        avatar={<LogoMark size={30} mood={isWorking ? "think" : "idle"} />}
+        loading={isWorking && message.answer === ""}
+        loadingRender={() => <TypingDots />}
+        content={message.answer}
+        contentRender={(answer: string) =>
+          answer === "" ? null : <MarkdownView className={styles.answer} markdown={answer} />
+        }
+        footer={
+          <div className={styles.replyFoot}>
+            {message.isCut === true && hasAnswer ? (
+              <p className={styles.cut} data-cut="">
+                <Icon name="info" size={14} />
+                <span>
+                  {t("chat.cut")} <a href={routeHref("agent")}>{t("chat.cutAgent")}</a>
+                </span>
               </p>
-              {CAN_CHECK_AGAIN.has(message.status) ? (
-                <button type="button" className={styles.checkAgain} onClick={props.onCheckAgain}>
-                  <Icon name="refresh" size={14} />
-                  {t("chat.checkAgain")}
-                </button>
-              ) : null}
-            </div>
-            {message.isSimulated ? (
-              <span className={styles.tag}>{t("chat.simulatedAnswer")}</span>
             ) : null}
-            {hasAnswer ? <CopyButton text={message.answer} /> : null}
-            {message.receipt === undefined ? null : <ReceiptButton receipt={message.receipt} />}
-            {!hasAnswer || isDocument ? null : (
-              <DocumentDownloads title={title} markdown={message.answer} isQuiet />
-            )}
+            {isDocument && hasAnswer ? (
+              <Card size="small" className={classNames(styles.docCard)} data-document-card="">
+                <div className={styles.docCardRow}>
+                  <Icon name="file" size={22} />
+                  <div className={styles.docCardText}>
+                    <p className={styles.docCardTitle}>{title}</p>
+                    <p className={styles.docCardNote}>{t("chat.documentReady")}</p>
+                  </div>
+                  <DocumentDownloads title={title} markdown={titled?.body ?? message.answer} />
+                </div>
+              </Card>
+            ) : null}
+            <div className={styles.meta}>
+              <div
+                className={classNames(styles.status, TONE_CLASSES[view.tone])}
+                role={isAlert ? "alert" : "status"}
+              >
+                <p data-code={message.limit}>
+                  {t(key, {
+                    code: message.refusal ?? "",
+                    model: message.model,
+                    category: t(CATEGORY_KEYS[message.contentCategory ?? "other"]),
+                  })}
+                </p>
+                {CAN_CHECK_AGAIN.has(message.status) ? (
+                  <Button
+                    size="small"
+                    shape="round"
+                    icon={<Icon name="refresh" size={14} />}
+                    onClick={props.onCheckAgain}
+                  >
+                    {t("chat.checkAgain")}
+                  </Button>
+                ) : null}
+              </div>
+              {message.isSimulated ? (
+                <span className={styles.tag}>{t("chat.simulatedAnswer")}</span>
+              ) : null}
+              {hasAnswer ? <CopyButton text={message.answer} /> : null}
+              {message.receipt === undefined ? null : <ReceiptButton receipt={message.receipt} />}
+              {!hasAnswer || isDocument ? null : (
+                <DocumentDownloads title={title} markdown={message.answer} isQuiet />
+              )}
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
     </li>
   );
 }
@@ -293,27 +347,64 @@ function MessageItem(props: {
 function Hero({ onPick }: { readonly onPick: (text: string) => void }): JSX.Element {
   const { t } = useI18n();
   return (
-    <div className={styles.hero}>
-      <LogoMark size={72} mood="blink" className={styles.heroMark} />
-      <p className={styles.heroTitle}>{t("chat.hero")}</p>
-      <p className={styles.heroLead}>{t("chat.empty")}</p>
-      <ul className={styles.suggestions} aria-label={t("chat.suggestionsLabel")}>
-        {SUGGESTIONS.map((key) => (
-          <li key={key}>
-            <button
-              type="button"
-              className={styles.suggestion}
-              onClick={() => {
-                onPick(t(key));
-              }}
-            >
-              <Icon name="sparkle" size={16} />
-              {t(key)}
-            </button>
-          </li>
-        ))}
-      </ul>
+    <div className={styles.welcome}>
+      <Welcome
+        variant="borderless"
+        className={classNames(styles.welcomeCard)}
+        icon={<LogoMark size={56} mood="blink" />}
+        title={t("chat.hero")}
+        description={t("chat.empty")}
+      />
+      <Prompts
+        wrap
+        className={classNames(styles.prompts)}
+        aria-label={t("chat.suggestionsLabel")}
+        items={SUGGESTIONS.map((key) => ({
+          key,
+          icon: <Icon name="sparkle" size={16} />,
+          label: t(key),
+        }))}
+        onItemClick={({ data }) => {
+          onPick(t(data.key as MessageKey));
+        }}
+      />
     </div>
+  );
+}
+
+function ModelSelect({
+  quote,
+  onChange,
+}: {
+  readonly quote: Extract<QuoteView, { kind: "ready" }>;
+  readonly onChange: (model: string) => void;
+}): JSX.Element {
+  const { t } = useI18n();
+  return (
+    <Select
+      variant="borderless"
+      size="small"
+      className={classNames(styles.model)}
+      aria-label={t("chat.model")}
+      value={quote.model}
+      popupMatchSelectWidth={false}
+      suffix={<Icon name="chevron" size={14} />}
+      options={quote.quotes.map((listed) => ({
+        value: listed.model,
+        label: listed.model === AUTO_MODEL ? t("chat.auto") : listed.model,
+        hint:
+          listed.model === AUTO_MODEL
+            ? t("chat.autoHint", { cents: formatUsdMicrosAsCents(listed.priceUsdMicros) })
+            : t("chat.priceShort", { cents: formatUsdMicrosAsCents(listed.priceUsdMicros) }),
+      }))}
+      optionRender={(option) => (
+        <span className={styles.modelOption}>
+          <span>{option.data.label}</span>
+          <small>{option.data.hint}</small>
+        </span>
+      )}
+      onChange={onChange}
+    />
   );
 }
 
@@ -326,10 +417,11 @@ export function ChatScreen({
   const [prompt, setPrompt] = useState("");
   const [isDocumentMode, setIsDocumentMode] = useState(false);
   const [isLimitsOpen, setIsLimitsOpen] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const senderRef = useRef<GetRef<typeof Sender>>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const { quote } = state;
-  const canSend = quote.kind === "ready" && !state.hasPending && prompt.trim() !== "";
+  const isTooLong = !isPromptWithinCap(prompt);
+  const canSend = quote.kind === "ready" && !state.hasPending && prompt.trim() !== "" && !isTooLong;
   const lastMessage = state.messages.at(-1);
 
   useEffect(() => {
@@ -352,6 +444,36 @@ export function ChatScreen({
     void session.send(documentPrompt(prompt, isLong), { isDocument: true });
   };
 
+  const tools: MenuProps["items"] = [
+    {
+      key: "document",
+      icon: <Icon name="file" size={18} />,
+      label: (
+        <span className={styles.toolLabel}>
+          <strong>{t("chat.documentMode")}</strong>
+          <small>{t("chat.documentModeHint")}</small>
+        </span>
+      ),
+      className: classNames(isDocumentMode && styles.toolOn),
+      onClick: () => {
+        setIsDocumentMode(!isDocumentMode);
+      },
+    },
+    {
+      key: "limits",
+      icon: <Icon name="sliders" size={18} />,
+      label: (
+        <span className={styles.toolLabel}>
+          <strong>{t("limits.title")}</strong>
+          <small>{t("chat.limitsHint")}</small>
+        </span>
+      ),
+      onClick: () => {
+        setIsLimitsOpen(true);
+      },
+    },
+  ];
+
   return (
     <section className={styles.screen}>
       <h1 className={styles.srTitle} tabIndex={-1}>
@@ -361,11 +483,11 @@ export function ChatScreen({
         <Hero
           onPick={(text) => {
             setPrompt(text);
-            textareaRef.current?.focus();
+            senderRef.current?.focus();
           }}
         />
       ) : (
-        <ol className={styles.thread} aria-label={t("chat.messages")}>
+        <ol className={styles.turns} aria-label={t("chat.messages")}>
           {state.messages.map((message) => (
             <MessageItem
               key={message.id}
@@ -377,96 +499,78 @@ export function ChatScreen({
       )}
       <div ref={endRef} />
       <div className={styles.dock}>
-        <Composer
-          label={t("chat.prompt")}
-          placeholder={t("chat.placeholder")}
-          value={prompt}
-          onChange={setPrompt}
-          onSubmit={send}
-          canSend={canSend}
-          sendLabel={t("chat.send")}
-          tooLongMessage={(over) => t("composer.tooLong", { over: String(over) })}
-          textareaRef={textareaRef}
+        <PromptLabel
+          value={{
+            label: t("chat.prompt"),
+            ...(isTooLong ? { describedBy: "composer-too-long" } : {}),
+          }}
         >
-          <Popover label={t("chat.tools")} icon="plus" isIconOnly placement="up" closesOnPick>
-            <div className={styles.toolMenu}>
-              <button
-                type="button"
-                className={styles.toolItem}
-                aria-pressed={isDocumentMode}
-                onClick={() => {
-                  setIsDocumentMode(!isDocumentMode);
-                }}
-              >
-                <Icon name="file" size={18} />
-                <span>
-                  <strong>{t("chat.documentMode")}</strong>
-                  <small>{t("chat.documentModeHint")}</small>
-                </span>
-              </button>
-              <button
-                type="button"
-                className={styles.toolItem}
-                aria-haspopup="dialog"
-                onClick={() => {
-                  setIsLimitsOpen(true);
-                }}
-              >
-                <Icon name="sliders" size={18} />
-                <span>
-                  <strong>{t("limits.title")}</strong>
-                  <small>{t("chat.limitsHint")}</small>
-                </span>
-              </button>
-            </div>
-          </Popover>
-          {quote.kind === "ready" && quote.quotes.length > 1 ? (
-            <Select
-              label={t("chat.model")}
-              value={quote.model}
-              options={quote.quotes.map((listed) =>
-                listed.model === AUTO_MODEL
-                  ? {
-                      value: listed.model,
-                      label: t("chat.auto"),
-                      hint: t("chat.autoHint", {
-                        cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
-                      }),
-                    }
-                  : {
-                      value: listed.model,
-                      label: listed.model,
-                      hint: t("chat.priceShort", {
-                        cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
-                      }),
-                    },
-              )}
-              onChange={(model) => {
-                session.selectModel(model);
-              }}
-              icon="sparkle"
-              placement="up"
-              isCompact
-            />
-          ) : null}
-          <PriceChip quote={quote} isDocument={isDocumentMode} />
-          {isDocumentMode ? (
-            <button
-              type="button"
-              className={styles.docToggle}
-              aria-pressed="true"
-              aria-label={t("chat.documentModeOff")}
-              title={t("chat.documentModeHint")}
-              onClick={() => {
-                setIsDocumentMode(false);
-              }}
-            >
-              <Icon name="file" size={14} />
-              {t("chat.documentMode")}
-              <Icon name="close" size={12} />
-            </button>
-          ) : null}
-        </Composer>
+          <Sender
+            ref={senderRef}
+            className={classNames(styles.sender)}
+            components={SENDER_COMPONENTS}
+            value={prompt}
+            placeholder={t("chat.placeholder")}
+            submitType={sendsOnEnter() ? "enter" : "shiftEnter"}
+            autoSize={{ minRows: 1, maxRows: 8 }}
+            onChange={setPrompt}
+            onSubmit={send}
+            suffix={false}
+            footer={(_, { components }) => (
+              <div className={styles.senderFoot}>
+                <div className={styles.senderTools}>
+                  <Dropdown menu={{ items: tools }} trigger={["click"]} placement="topLeft">
+                    <Button
+                      shape="circle"
+                      aria-label={t("chat.tools")}
+                      icon={<Icon name="plus" size={18} />}
+                    />
+                  </Dropdown>
+                  {quote.kind === "ready" && quote.quotes.length > 1 ? (
+                    <ModelSelect
+                      quote={quote}
+                      onChange={(model) => {
+                        session.selectModel(model);
+                      }}
+                    />
+                  ) : null}
+                  <PriceChip quote={quote} isDocument={isDocumentMode} />
+                  {isDocumentMode ? (
+                    <Tag
+                      closable
+                      color="cyan"
+                      icon={<Icon name="file" size={12} />}
+                      className={classNames(styles.docChip)}
+                      closeIcon={
+                        <span role="img" aria-label={t("chat.documentModeOff")}>
+                          <Icon name="close" size={12} />
+                        </span>
+                      }
+                      onClose={() => {
+                        setIsDocumentMode(false);
+                      }}
+                    >
+                      {t("chat.documentMode")}
+                    </Tag>
+                  ) : null}
+                </div>
+                <components.SendButton
+                  aria-label={t("chat.send")}
+                  data-action="send"
+                  disabled={!canSend}
+                  icon={<Icon name="send" size={18} />}
+                />
+              </div>
+            )}
+          />
+        </PromptLabel>
+        {isTooLong ? (
+          <p id="composer-too-long" className={styles.tooLong} role="status">
+            {t("composer.tooLong", {
+              over: String(promptByteLength(prompt) - PROMPT_MAX_BYTES),
+            })}
+          </p>
+        ) : null}
         {state.balanceShannons === undefined ? null : (
           <p className={styles.balance} data-balance="">
             <Icon name="wallet" size={14} />
@@ -474,12 +578,15 @@ export function ChatScreen({
           </p>
         )}
       </div>
-      <Sheet
-        isOpen={isLimitsOpen}
-        onClose={() => {
+      <Modal
+        open={isLimitsOpen}
+        forceRender
+        getContainer={false}
+        footer={null}
+        aria-labelledby="limits-title"
+        onCancel={() => {
           setIsLimitsOpen(false);
         }}
-        labelledBy="limits-title"
       >
         <SpendingLimitsSection
           store={services.spending}
@@ -487,7 +594,7 @@ export function ChatScreen({
           nowMs={services.nowMs}
           spendsKey={`${state.messages.length.toString()}:${String(state.hasPending)}`}
         />
-      </Sheet>
+      </Modal>
     </section>
   );
 }

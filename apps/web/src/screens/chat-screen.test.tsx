@@ -11,6 +11,7 @@ import type { ChatQuote } from "#src/chat/service-client.ts";
 import type { Spending, SpendingStore } from "#src/chat/spending-store.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
+import "#src/test/ant-dom.ts";
 
 const HASH = `0x${"12".repeat(32)}`;
 const QUOTE: ChatQuote = {
@@ -121,7 +122,7 @@ describe("ChatScreen", () => {
   it("refuses to send a prompt above the cap and says by how much", async () => {
     await show(READY);
     const area = container.querySelector("textarea");
-    const send = container.querySelector('button[type="submit"]');
+    const send = container.querySelector(`button[data-action="send"]`);
     const type = (text: string) => {
       act(() => {
         const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");

@@ -21,6 +21,7 @@ import { ImagesScreen } from "#src/screens/images-screen.tsx";
 import { LandingScreen } from "#src/screens/landing-screen.tsx";
 import { RedeemScreen } from "#src/screens/redeem-screen.tsx";
 import { WalletScreen } from "#src/screens/wallet-screen.tsx";
+import { AntTheme } from "#src/theme/ant-theme.tsx";
 import { useRoute } from "#src/use-route.ts";
 
 type AppRouteId = Exclude<RouteId, "home">;
@@ -79,7 +80,9 @@ export function App(): JSX.Element {
   if (route === "home") {
     return (
       <I18nProvider>
-        <LandingScreen />
+        <AntTheme>
+          <LandingScreen />
+        </AntTheme>
       </I18nProvider>
     );
   }
@@ -87,12 +90,14 @@ export function App(): JSX.Element {
 
   return (
     <I18nProvider>
-      <AppShell route={route}>
-        <PageBackupPrompt />
-        <RouteView route={route}>
-          <Screen />
-        </RouteView>
-      </AppShell>
+      <AntTheme>
+        <AppShell route={route}>
+          <PageBackupPrompt />
+          <RouteView route={route}>
+            <Screen />
+          </RouteView>
+        </AppShell>
+      </AntTheme>
     </I18nProvider>
   );
 }

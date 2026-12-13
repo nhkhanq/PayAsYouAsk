@@ -1,3 +1,4 @@
+import { Button } from "antd";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX, PointerEvent, RefObject } from "react";
 import { Icon } from "#src/components/icon.tsx";
@@ -73,6 +74,12 @@ const STATS: readonly { readonly value: MessageKey; readonly hint: MessageKey }[
 
 const GAZE_X = 3.2;
 const GAZE_Y = 2.4;
+
+const SECTION_LINKS: readonly { readonly id: string; readonly key: MessageKey }[] = [
+  { id: "how", key: "landing.nav.how" },
+  { id: "why", key: "landing.nav.why" },
+  { id: "fiber", key: "landing.nav.fiber" },
+];
 
 function prefersReducedMotion(): boolean {
   return (
@@ -280,34 +287,27 @@ export function LandingScreen(): JSX.Element {
           <Wordmark />
         </a>
         <nav className={styles.sections} aria-label={t("landing.nav.label")}>
-          <button
-            type="button"
-            onClick={() => {
-              scrollToSection("how");
-            }}
-          >
-            {t("landing.nav.how")}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              scrollToSection("why");
-            }}
-          >
-            {t("landing.nav.why", { brand: BRAND_NAME })}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              scrollToSection("fiber");
-            }}
-          >
-            {t("landing.nav.fiber")}
-          </button>
+          {SECTION_LINKS.map((link) => (
+            <Button
+              key={link.id}
+              type="text"
+              shape="round"
+              onClick={() => {
+                scrollToSection(link.id);
+              }}
+            >
+              {t(link.key, { brand: BRAND_NAME })}
+            </Button>
+          ))}
         </nav>
-        <a className={styles.headerCta} href={routeHref("chat")}>
+        <Button
+          type="primary"
+          shape="round"
+          href={routeHref("chat")}
+          className={classNames(styles.headerCta)}
+        >
           {t("landing.cta")}
-        </a>
+        </Button>
       </header>
 
       <main className={styles.main}>
@@ -330,15 +330,16 @@ export function LandingScreen(): JSX.Element {
             </p>
             <div className={styles.heroActions} data-reveal="" style={delay(5)}>
               {start}
-              <button
-                type="button"
-                className={styles.secondary}
+              <Button
+                size="large"
+                shape="round"
+                className={classNames(styles.secondary)}
                 onClick={() => {
                   scrollToSection("how");
                 }}
               >
                 {t("landing.hero.secondary")}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -506,8 +507,12 @@ export function LandingScreen(): JSX.Element {
           {t("landing.footer.notice")}
         </p>
         <nav className={styles.footerLinks} aria-label={BRAND_NAME}>
-          <a href={routeHref("help")}>{t("landing.footer.help")}</a>
-          <a href={routeHref("redeem")}>{t("landing.footer.redeem")}</a>
+          <Button type="link" href={routeHref("help")}>
+            {t("landing.footer.help")}
+          </Button>
+          <Button type="link" href={routeHref("redeem")}>
+            {t("landing.footer.redeem")}
+          </Button>
         </nav>
       </footer>
     </div>

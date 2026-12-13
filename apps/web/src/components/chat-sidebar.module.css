@@ -6,31 +6,10 @@
   min-height: 0;
 }
 
-.newChat {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--target-min);
-  padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--surface-raised);
-  color: var(--text);
+.root .newChat {
+  justify-content: flex-start;
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
-  transition:
-    border-color var(--duration-quick) var(--ease-out),
-    background var(--duration-quick) var(--ease-out);
-}
-
-.newChat:hover:not(:disabled) {
-  border-color: var(--focus-ring);
-  background: var(--surface-sunken);
-}
-
-.newChat:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .heading {
@@ -48,74 +27,69 @@
   font-size: var(--text-sm);
 }
 
-.list {
+.root .list {
   flex: 1;
   min-height: 0;
-  margin: 0 calc(-1 * var(--space-1));
-  padding: 0 var(--space-1);
+  padding: 0;
   overflow-y: auto;
-  list-style: none;
   scrollbar-width: thin;
 }
 
+.list :global(.ant-conversations-item) {
+  padding: 0;
+}
+
+.list :global(.ant-conversations-label) {
+  display: block;
+  width: 100%;
+}
+
 .item {
-  position: relative;
   display: flex;
   align-items: center;
-  border-radius: var(--radius-control);
-}
-
-.item:hover,
-.current {
-  background: var(--surface-sunken);
-}
-
-.current {
-  box-shadow: inset 2px 0 0 var(--focus-ring);
+  width: 100%;
 }
 
 .open {
   flex: 1;
   min-width: 0;
-  min-height: 36px;
+  min-height: 38px;
   padding: 0 var(--space-3);
   overflow: hidden;
   border: 0;
   background: transparent;
-  color: var(--text-muted);
+  color: inherit;
+  font: inherit;
   font-size: var(--text-sm);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.current .open,
-.open:hover:not(:disabled) {
-  color: var(--text);
+  cursor: pointer;
 }
 
 .open:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
 }
 
 .remove {
   display: grid;
+  flex: none;
   place-items: center;
   width: 30px;
   height: 30px;
-  margin-right: 2px;
+  margin-right: 4px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-subtle);
+  cursor: pointer;
   opacity: 0;
   transition: opacity var(--duration-quick) var(--ease-out);
 }
 
 .item:hover .remove,
 .item:focus-within .remove,
-.current .remove {
+.open[aria-current] + .remove {
   opacity: 1;
 }
 
@@ -123,7 +97,6 @@
   color: var(--state-failed);
 }
 
-/* A touch screen has no hover: delete stays in sight, and each chat is a full finger tall. */
 @media (hover: none) {
   .open {
     min-height: var(--target-min);
