@@ -72,6 +72,12 @@
   transition: transform var(--duration-quick) var(--ease-spring);
 }
 
+.balance:hover,
+.balance:focus-visible {
+  color: #0b2f2c;
+  filter: brightness(1.05);
+}
+
 .balance:active {
   transform: scale(0.96);
 }
