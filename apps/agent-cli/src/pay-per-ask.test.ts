@@ -93,6 +93,16 @@ describe("payPerAsk", () => {
     expect(svc.calls[1]?.body).toBe(svc.calls[0]?.body);
   });
 
+  it("reports the routing fee the node paid, even when it paid none", async () => {
+    const direct = payer({ paid: { preimageHex: PREIMAGE, feeShannons: 0n } });
+    const result = await payPerAsk(
+      { ...input, maxTotalShannons: 110n },
+      direct.port,
+      service([answered()]).fetch,
+    );
+    expect(result).toMatchObject({ ok: { receipt: { feeShannons: 0n } } });
+  });
+
   it("pays nothing above the caller's maximum, or when the invoice asks more than the quote", async () => {
     const tooDear = payer(PAID);
     expect(

@@ -96,7 +96,6 @@ export async function payPerAsk(
 
   let token = input.resumeToken;
   let priceShannons = 0n;
-  let quotedFeeShannons = 0n;
   if (token === undefined) {
     const challenge = await fetch(url, { method: "POST", headers, body });
     const json = await readJson(challenge);
@@ -130,7 +129,6 @@ export async function payPerAsk(
     }
     token = parsed.token;
     priceShannons = price;
-    quotedFeeShannons = fee;
     const paymentHash = readL402TokenPaymentHash(token);
     if (paymentHash === undefined) {
       return {
@@ -177,7 +175,8 @@ export async function payPerAsk(
               receipt: {
                 model: read.model,
                 priceShannons,
-                feeShannons: feeShannons > 0n ? feeShannons : quotedFeeShannons,
+                // What the caller's node paid in routing fees, not the service's estimate.
+                feeShannons,
                 paymentHash: hash,
               },
             },
