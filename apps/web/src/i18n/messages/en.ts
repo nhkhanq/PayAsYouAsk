@@ -173,6 +173,8 @@ export const en = {
   "images.empty": "Pay only when your image is delivered. If it fails, it's free.",
   "images.prompt": "Describe the image",
   "images.model": "Image model",
+  "select.search": "Search",
+  "select.noMatch": "No match",
   "images.placeholder": "Describe your image…",
   "images.priceShort": "{cents}¢ an image",
   "images.priceInfo": "Price details",

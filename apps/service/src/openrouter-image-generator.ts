@@ -89,13 +89,20 @@ function readImage(text: string): {
 }
 
 /** Any failure throws, so the hold is cancelled or the credit released: nothing is charged. */
+export type ImageRoute = { readonly model: ImageModel; readonly providerApiKey: string };
+
 export function createOpenRouterImageGenerator(options: {
-  readonly models: readonly { readonly model: ImageModel; readonly providerApiKey: string }[];
+  /** A map is read on every request, so models added to it later are served too. */
+  readonly models: readonly ImageRoute[] | ReadonlyMap<string, ImageRoute>;
   readonly fetch: typeof fetch;
   /** What the provider billed, to check prices against: logged, never shown to users. */
   readonly onCost?: (model: string, costUsd: number) => void;
 }): ImageGenerator {
-  const routes = new Map(options.models.map((entry) => [entry.model.name, entry]));
+  const { models } = options;
+  const routes: ReadonlyMap<string, ImageRoute> =
+    models instanceof Map
+      ? (models as ReadonlyMap<string, ImageRoute>)
+      : new Map([...(models as readonly ImageRoute[])].map((entry) => [entry.model.name, entry]));
   return async (request, signal) => {
     const route = routes.get(request.model);
     if (route === undefined) throw new ImageProviderError("IMAGE_MODEL_UNKNOWN");

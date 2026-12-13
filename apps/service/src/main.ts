@@ -9,6 +9,7 @@ import {
 import {
   CHAT_MODELS,
   chatQuoteTable,
+  OPENROUTER_BASE_URL,
   offeredChatModels,
   type OfferedChatModel,
 } from "#src/chat-models.ts";
@@ -19,11 +20,17 @@ import { createCreditSpender } from "#src/credit-spender.ts";
 import { CreditStoreError, loadCreditState, saveCreditState } from "#src/credit-store.ts";
 import { createCreditTopUps } from "#src/credit-topups.ts";
 import { createHttpRateSource, createUsdPerCkbParser } from "#src/http-rate-source.ts";
-import { createSimulatedImageGenerator, type ImageGenerator } from "#src/image-generator.ts";
+import { createSimulatedImageGenerator } from "#src/image-generator.ts";
 import { createImageJobs } from "#src/image-jobs.ts";
 import { IMAGE_MODELS, imageQuoteTable, offeredImageModels } from "#src/image-models.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
+import {
+  createChatProbe,
+  createLiveTables,
+  createModelCatalogUpdater,
+  type ModelCatalogUpdater,
+} from "#src/live-models.ts";
 import { createLogger } from "#src/logger.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
@@ -64,6 +71,7 @@ const SHUTDOWN_IMAGES_MS = 10_000;
 const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
 const MODERATION_TIMEOUT_MS = 10_000;
+const CATALOG_FETCH_TIMEOUT_MS = 20_000;
 const CHAT_TIMEOUTS = {
   firstDeltaTimeoutMs: 30_000,
   idleTimeoutMs: 30_000,
@@ -295,8 +303,92 @@ function main(): void {
       validitySec: config.quoteValiditySec,
       isSimulated: isPriceSimulated,
     });
-  const chatPrices = chatQuoteTable(offeredChat);
-  const chatGateway = createChatGateway({ routes: chatRoutes(offeredChat) });
+  const tables = createLiveTables();
+  const simulatedGenerator = createSimulatedImageGenerator();
+  let catalog: ModelCatalogUpdater | undefined;
+  const providerGenerator = createOpenRouterImageGenerator({
+    models: tables.imageRoutes,
+    fetch,
+    onCost: (model, costUsd) => {
+      logger.info("image provider cost", { model, costUsd });
+      catalog?.recordImageCost(model, costUsd);
+    },
+  });
+  const openRouterKey = config.providerApiKeys.openrouter;
+  if (isPriceSimulated || openRouterKey === undefined) {
+    for (const [name, entry] of [
+      ...chatQuoteTable(offeredChat),
+      ...imageQuoteTable(offeredImages),
+    ]) {
+      tables.allPrices.set(name, entry);
+    }
+    for (const [name, entry] of chatQuoteTable(offeredChat)) tables.chatPrices.set(name, entry);
+    for (const [name, route] of chatRoutes(offeredChat)) tables.chatRoutes.set(name, route);
+    for (const [name, entry] of imageQuoteTable(offeredImages)) tables.imagePrices.set(name, entry);
+    for (const model of offeredImages) {
+      if (model.connection !== undefined) tables.imageRoutes.set(model.name, model.connection);
+      tables.imageGenerators.set(
+        model.name,
+        model.simulated ? simulatedGenerator : providerGenerator,
+      );
+    }
+  } else {
+    catalog = createModelCatalogUpdater({
+      tables,
+      baseUrl: OPENROUTER_BASE_URL,
+      providerApiKey: openRouterKey,
+      markupPercent: config.priceMarkupPercent,
+      curatedChat: offeredChat.flatMap((model) => model.connection?.model ?? []),
+      curatedImages: offeredImages.flatMap((model) => model.connection?.model ?? []),
+      blocked: config.modelCatalog.blocked,
+      chatRouteFor: (model, onCost) => ({
+        provider: createOpenAiCompatibleChatProvider({
+          baseUrl: model.baseUrl,
+          providerApiKey: openRouterKey,
+          fetch,
+          maxTokensField: model.maxTokensField,
+          extraBody: model.extraBody,
+          timeouts: CHAT_TIMEOUTS,
+          onCost,
+        }),
+        providerModelId: model.providerModelId,
+        simulated: false,
+      }),
+      imageGenerator: providerGenerator,
+      fetch,
+      now: nowMs,
+      timeoutMs: CATALOG_FETCH_TIMEOUT_MS,
+      onChange: (kind, change) => {
+        const total = change.added.length + change.repriced.length + change.removed.length;
+        if (total > 0) logger.info("model list updated", { kind, ...change });
+      },
+      onDisabled: (model, billedUsdMicros, costUsdMicros) => {
+        logger.error("model taken off sale: a use billed more than its price is set from", {
+          model,
+          billedUsdMicros: billedUsdMicros.toString(),
+          costUsdMicros: costUsdMicros.toString(),
+        });
+      },
+      onError: (message, error) => {
+        logger.error(message, { error });
+      },
+      probeChat: createChatProbe({ providerApiKey: openRouterKey, fetch, timeoutMs: 30_000 }),
+      onProbeFailed: (model) => {
+        logger.warn("model not offered: its trial request failed", { model });
+      },
+    });
+    if (config.modelCatalog.autoUpdate) {
+      const updater = catalog;
+      const refreshModels = (): void => {
+        void updater.refresh();
+      };
+      refreshModels();
+      setInterval(refreshModels, config.modelCatalog.refreshMs).unref();
+    }
+  }
+  const chatPrices = tables.chatPrices;
+  const imagePrices = tables.imagePrices;
+  const chatGateway = createChatGateway({ routes: tables.chatRoutes });
   const gate = createL402Gate({
     l402RootKey: config.l402RootKey,
     node: invoiceNode,
@@ -306,26 +398,7 @@ function main(): void {
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
     budget: ledger,
   });
-  const imagePrices = imageQuoteTable(offeredImages);
-  const providerImages = offeredImages.flatMap((model) =>
-    model.connection === undefined ? [] : [model.connection],
-  );
-  const providerGenerator = createOpenRouterImageGenerator({
-    models: providerImages,
-    fetch,
-    onCost: (model, costUsd) => {
-      logger.info("image provider cost", { model, costUsd });
-    },
-  });
-  const simulatedGenerator = createSimulatedImageGenerator();
-  const imageGenerator = routeImageGenerators(
-    new Map<string, ImageGenerator>(
-      offeredImages.map((model) => [
-        model.name,
-        model.simulated ? simulatedGenerator : providerGenerator,
-      ]),
-    ),
-  );
+  const imageGenerator = routeImageGenerators(tables.imageGenerators);
   const images = createImageJobs({
     node: invoiceNode,
     generator: imageGenerator,
@@ -370,7 +443,7 @@ function main(): void {
     gate,
     serveUse: serveFromGateway(chatGateway),
     images,
-    quotes: bookFor(new Map([...chatPrices, ...imagePrices])),
+    quotes: bookFor(tables.allPrices),
     freeTries: {
       ledger,
       deviceKey: config.l402RootKey,

@@ -30,7 +30,7 @@ export type OfferedImageModel = QuoteEntry & {
 // (GET /api/v1/images/models/<id>/endpoints) gave them on 2026-12-13. Only models billed a fixed
 // price per image are offered: a model billed per output token has no cost known before it runs.
 // Each request is confirmed by `smoke:image`, which also compares the billed cost with this one.
-function openRouterImage(
+export function openRouterImage(
   name: string,
   providerModelId: string,
   costUsdMicros: bigint,

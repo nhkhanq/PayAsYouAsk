@@ -567,11 +567,51 @@ PROVIDER_OPENROUTER_API_KEY=... pnpm --filter @payasyouask/service smoke:chat
 ```
 
 `smoke:image` makes one real image per provider image model and prints its format, size and time, and whether what
-OpenRouter billed is within the cost its price is set from. It costs one image of each model (about 6 US cents).
+OpenRouter billed is within the cost its price is set from. It costs one image of each curated model (about 35 US
+cents).
 
 ```sh
 PROVIDER_OPENROUTER_API_KEY=... pnpm --filter @payasyouask/service smoke:image
 ```
+
+`smoke:catalog` prints what the model catalog would offer now, with prices at a 20% markup, from OpenRouter's public
+lists. It sends no key and costs nothing.
+
+```sh
+pnpm --filter @payasyouask/service smoke:catalog
+```
+
+## Model catalog
+
+With an OpenRouter key, the models offered follow OpenRouter's public lists (`GET /api/v1/models`, and
+`GET /api/v1/images/models/<id>/endpoints` for images), read at start and every `MODEL_REFRESH_MIN` minutes:
+
+- **Curated models** (the tables above) keep their names and settings, and take the listed price, so a provider's price
+  change is a price change here within the hour. A curated model OpenRouter no longer lists is taken off sale.
+- **New chat models**: the three newest plain text models of each known maker (Anthropic, OpenAI, Google, DeepSeek,
+  Meta, Mistral, Qwen, Moonshot, Zhipu, MiniMax, Cohere), released in the last year, that are billed per token only (no
+  fee per request, reasoning priced no higher than output) and cost at most 10 US cents at the caps. Dated snapshots and
+  coding variants are skipped. Each is sent `reasoning: { effort: "minimal" }` when it lists that field.
+- **One trial request first**: before a new chat model is first offered, the service sends it one request capped at 16
+  tokens, as it would be sold. It is offered only if that answer is a `200` with at most 16 output tokens and a billed
+  cost within its listed prices. This costs a fraction of a cent per new model and runs once per model per start.
+- **New image models**: the two newest of each known image maker, billed a fixed price per image at 1K (the low quality
+  where there are qualities), at most 8 US cents an image. A model billed per token or per megapixel is not offered.
+- **Price formula**: as above, cost at the caps plus `PRICE_MARKUP_PERCENT`. Every chat request carries
+  `provider.max_price` at the listed price.
+- **Loss guard**: after each use the service compares what OpenRouter billed with the cost the price is set from. A model
+  billed above it is taken off sale until the next start, and the log line `model taken off sale` names it; add it to
+  `MODEL_BLOCKLIST` to keep it off.
+- A list that cannot be read, or gives no model, changes nothing. A model taken off sale keeps its route, so a use
+  already paid for it can still be answered.
+- The quote list changes with the catalog. A price can change between a quote and its payment only when a refresh
+  falls inside the quote's 60 seconds.
+
+| Variable            | Default | Meaning                                                                                                               |
+| ------------------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
+| `MODEL_AUTO_UPDATE` | `on`    | `off` keeps the curated models at their built-in prices                                                               |
+| `MODEL_REFRESH_MIN` | `60`    | Minutes between reads, 10 to 1440                                                                                     |
+| `MODEL_BLOCKLIST`   | none    | Model names or OpenRouter ids never offered, separated by commas; `x-ai/grok-4.7` and `qwen/qwen3.8-flash` always are |
 
 ## Run
 

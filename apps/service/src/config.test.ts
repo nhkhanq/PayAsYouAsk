@@ -351,6 +351,36 @@ describe("loadServiceConfig", () => {
     });
   });
 
+  it("follows OpenRouter's model lists hourly by default, with the default models blocked", () => {
+    const { modelCatalog } = loadServiceConfig(fullEnv);
+    expect(modelCatalog.autoUpdate).toBe(true);
+    expect(modelCatalog.refreshMs).toBe(3_600_000);
+    expect(modelCatalog.blocked.has("x-ai/grok-4.7")).toBe(true);
+    const custom = loadServiceConfig({
+      ...fullEnv,
+      MODEL_AUTO_UPDATE: "off",
+      MODEL_REFRESH_MIN: "30",
+      MODEL_BLOCKLIST: "gpt-5.5, openai/gpt-5.6-sol",
+    }).modelCatalog;
+    expect(custom).toMatchObject({ autoUpdate: false, refreshMs: 1_800_000 });
+    expect([...custom.blocked]).toEqual(expect.arrayContaining(["gpt-5.5", "openai/gpt-5.6-sol"]));
+  });
+
+  it("refuses a bad MODEL_AUTO_UPDATE, MODEL_REFRESH_MIN or MODEL_BLOCKLIST", () => {
+    for (const [variable, value] of [
+      ["MODEL_AUTO_UPDATE", "yes"],
+      ["MODEL_REFRESH_MIN", "5"],
+      ["MODEL_REFRESH_MIN", "2000"],
+      ["MODEL_REFRESH_MIN", "1.5"],
+      ["MODEL_BLOCKLIST", "a b"],
+    ] as const) {
+      expect(configErrorOf({ ...fullEnv, [variable]: value })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable,
+      });
+    }
+  });
+
   it("accepts a provider model as FREE_TRY_MODEL once its provider key is set", () => {
     const config = loadServiceConfig({
       ...fullEnv,
