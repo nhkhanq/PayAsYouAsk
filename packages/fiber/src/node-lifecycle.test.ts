@@ -609,6 +609,22 @@ describe("pay", () => {
     expect(lists).toBe(2);
   });
 
+  it("lists the channels again on a timer, so a close by the peer shows", async () => {
+    let lists = 0;
+    const { lifecycle } = setup({
+      extra: {
+        ["list_channels"]: () => {
+          lists += 1;
+          return { channels: lists === 1 ? [channelJson(CHANNEL_ID, "ChannelReady")] : [] };
+        },
+      },
+      overrides: { channelRefreshMs: 5 },
+    });
+    await lifecycle.start();
+    await until(lifecycle, (snapshot) => "channels" in snapshot && snapshot.channels.length === 0);
+    await lifecycle.stop();
+  });
+
   it("tracks Failed as failed", async () => {
     const { lifecycle } = setup({ extra: payHandlers(() => GET_PAYMENT_FAILED.reply.result) });
     await lifecycle.start();

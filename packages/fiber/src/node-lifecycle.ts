@@ -18,6 +18,7 @@ import {
 
 // Only here is the funding tx known to be on chain.
 const READY_STATES: ReadonlySet<ChannelStateName> = new Set(["ChannelReady", "ShuttingDown"]);
+const DEFAULT_CHANNEL_REFRESH_MS = 30_000;
 
 export type NodePhase = "starting" | "connecting" | "ready" | "paused";
 
@@ -91,6 +92,8 @@ export type NodeLifecycleOptions = {
   readonly logger?: UserChannelLogger;
   readonly rpcLogger?: FiberRpcLogger;
   readonly nowMs?: () => number;
+  /** How often a shown page lists its channels again, so a close by the peer shows. */
+  readonly channelRefreshMs?: number;
 };
 
 export type NodeLifecycle = {
@@ -153,6 +156,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
   let unsubscribeVisibility: (() => void) | undefined;
   let startPromise: Promise<void> | undefined;
   let snapshot: NodeSnapshot = { phase: "starting", channels };
+  let refreshTimer: ReturnType<typeof setInterval> | undefined;
 
   function buildSnapshot(): NodeSnapshot {
     if (stopped !== undefined) return stopped;
@@ -185,6 +189,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
 
   function stopWith(next: Stopped): void {
     stopped = next;
+    clearInterval(refreshTimer);
     connectAbort?.abort();
     logger?.(`node stopped ${next.stopped}`);
     update();
@@ -330,6 +335,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     } else if (node !== undefined) {
       runConnect();
       resumePayment();
+      void refreshChannels();
     }
     update();
   }
@@ -440,6 +446,9 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     await rememberListed(channels);
     if (isStopping()) return;
     logger?.(`node started ${nodeId ?? "unknown"}`);
+    refreshTimer = setInterval(() => {
+      if (!visibility.isHidden()) void refreshChannels();
+    }, options.channelRefreshMs ?? DEFAULT_CHANNEL_REFRESH_MS);
     if (visibility.isHidden()) {
       underlying = peersToConnect().length === 0 ? "ready" : "connecting";
       update();
@@ -524,6 +533,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
 
     async stop() {
       isStopRequested = true;
+      clearInterval(refreshTimer);
       paymentAbort.abort(new Error("the node was stopped"));
       unsubscribeVisibility?.();
       unsubscribeVisibility = undefined;
