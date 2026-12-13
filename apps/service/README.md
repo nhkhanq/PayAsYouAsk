@@ -613,6 +613,17 @@ With an OpenRouter key, the models offered follow OpenRouter's public lists (`GE
 | `MODEL_REFRESH_MIN` | `60`    | Minutes between reads, 10 to 1440                                                                                     |
 | `MODEL_BLOCKLIST`   | none    | Model names or OpenRouter ids never offered, separated by commas; `x-ai/grok-4.7` and `qwen/qwen3.8-flash` always are |
 
+## Provider credit
+
+Every five minutes the service reads how much the OpenRouter account can still spend: the lower of the key's remaining
+limit (`GET /key`) and the account's credit less its usage (`GET /credits`), less the costs recorded since. Below
+`PROVIDER_CREDIT_FLOOR_USD` (default `0.50`; `0` turns this off) no new use starts: quotes, free tries and credit uses
+answer `503` `SERVICE_PAUSED` with `resumesAt`, the next check, and nothing is charged. A use already paid for goes on.
+New uses resume at the first check above the floor, so topping up the account (by hand or with OpenRouter's own
+automatic top-up) is all it takes. A read that fails keeps the last good one; before the first good read nothing is
+paused. `GET /operator/spending` shows `providerCredit`: the estimate in micro-dollars, when it was read, and whether
+new uses are paused.
+
 ## Run
 
 ```sh

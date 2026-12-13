@@ -611,6 +611,7 @@ export const en = {
   "credit.notCharged.CREDIT_ACCOUNT_UNKNOWN": "No credit on this key yet. Not charged.",
   "credit.notCharged.MODEL_CAP_REACHED": "This model hit its daily limit. Not charged.",
   "credit.notCharged.DAILY_CAP_REACHED": "Today's limit is reached. Not charged.",
+  "credit.notCharged.SERVICE_PAUSED": "Paused for a few minutes. Try again soon. Not charged.",
   "credit.notCharged.MODEL_UNKNOWN": "This model isn't offered. Not charged.",
   "credit.notCharged.BODY_INVALID": "The service couldn't read this request. Not charged.",
   "credit.notCharged.PROMPT_TOO_LONG": "This prompt is too long. Shorten it. Not charged.",

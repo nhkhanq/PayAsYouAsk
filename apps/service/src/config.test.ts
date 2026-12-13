@@ -381,6 +381,20 @@ describe("loadServiceConfig", () => {
     }
   });
 
+  it("pauses new uses below $0.50 of provider credit by default; reads a floor in dollars", () => {
+    expect(loadServiceConfig(fullEnv).providerCreditFloorUsdMicros).toBe(500_000n);
+    const floor = (value: string) =>
+      loadServiceConfig({ ...fullEnv, PROVIDER_CREDIT_FLOOR_USD: value })
+        .providerCreditFloorUsdMicros;
+    expect([floor("2"), floor("1.5"), floor("0")]).toEqual([2_000_000n, 1_500_000n, 0n]);
+    for (const value of ["-1", "0.505", "abc", "10000"]) {
+      expect(configErrorOf({ ...fullEnv, PROVIDER_CREDIT_FLOOR_USD: value })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "PROVIDER_CREDIT_FLOOR_USD",
+      });
+    }
+  });
+
   it("accepts a provider model as FREE_TRY_MODEL once its provider key is set", () => {
     const config = loadServiceConfig({
       ...fullEnv,

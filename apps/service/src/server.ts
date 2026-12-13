@@ -34,7 +34,12 @@ import { clientKeyFromHeader, clientKeyOf, isLocalAddress } from "#src/client-ad
 import type { ChannelRoutesResult } from "#src/channel-routes.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
-import { hashDevice, type FreeTryRefusalCode, type UsageLedger } from "#src/usage-ledger.ts";
+import {
+  hashDevice,
+  type CapRefusalCode,
+  type FreeTryRefusalCode,
+  type UsageLedger,
+} from "#src/usage-ledger.ts";
 
 export type ChatRequest = { readonly model: string; readonly prompt: string };
 export type ServeUse = (
@@ -351,19 +356,24 @@ const isoOf = (ms: number): string => new Date(ms).toISOString();
 const retryAfter = (resumesAtMs: number, nowMs: number): string =>
   String(Math.max(1, Math.ceil((resumesAtMs - nowMs) / 1000)));
 
-// A cap pauses a model or the whole service until the next UTC day; nothing was charged.
-function capReply(
-  code: "MODEL_CAP_REACHED" | "DAILY_CAP_REACHED",
-  resumesAtMs: number,
-  nowMs: number,
-): Reply {
+const isCapRefusal = (code: string): code is CapRefusalCode =>
+  code === "MODEL_CAP_REACHED" || code === "DAILY_CAP_REACHED" || code === "SERVICE_PAUSED";
+
+const CAP_SUBJECT: Readonly<Record<CapRefusalCode, string>> = {
+  MODEL_CAP_REACHED: "This model is paused for today.",
+  DAILY_CAP_REACHED: "Service is paused for today.",
+  SERVICE_PAUSED: "Service is paused for a few minutes while its AI provider is topped up.",
+};
+
+// A cap pauses a model or the whole service until the next UTC day, a pause until the next check;
+// nothing was charged.
+function capReply(code: CapRefusalCode, resumesAtMs: number, nowMs: number): Reply {
   const resumesAt = isoOf(resumesAtMs);
-  const subject = code === "MODEL_CAP_REACHED" ? "This model is paused" : "Service is paused";
   return {
     status: 503,
     body: {
       error: code,
-      message: `${subject} for today. Service resumes at ${resumesAt}. Nothing was charged.`,
+      message: `${CAP_SUBJECT[code]} Try again at ${resumesAt}. Nothing was charged.`,
       resumesAt,
     },
     headers: { "retry-after": retryAfter(resumesAtMs, nowMs) },
@@ -448,7 +458,7 @@ function challengeReply(
     if (result.refuse === "RATE_STALE" || result.refuse === "RATE_MISSING") {
       return rateReply(result.refuse);
     }
-    if (result.refuse === "MODEL_CAP_REACHED" || result.refuse === "DAILY_CAP_REACHED") {
+    if (isCapRefusal(result.refuse)) {
       return capReply(result.refuse, result.resumesAtMs ?? nowMs, nowMs);
     }
     if (result.refuse === "TOO_MANY_UNPAID") {
@@ -495,10 +505,7 @@ type CreditRefusalCode = TopUpRefusalCode | ConfirmRefusalCode | SpendRefusalCod
 
 const CREDIT_REFUSAL_STATUS: Readonly<
   Record<
-    Exclude<
-      CreditRefusalCode,
-      "RATE_STALE" | "RATE_MISSING" | "MODEL_CAP_REACHED" | "DAILY_CAP_REACHED" | "TOO_MANY_UNPAID"
-    >,
+    Exclude<CreditRefusalCode, "RATE_STALE" | "RATE_MISSING" | CapRefusalCode | "TOO_MANY_UNPAID">,
     number
   >
 > = {
@@ -539,7 +546,7 @@ function creditRefusalReply(
 ): Reply {
   const { refuse } = result;
   if (refuse === "RATE_STALE" || refuse === "RATE_MISSING") return rateReply(refuse);
-  if (refuse === "MODEL_CAP_REACHED" || refuse === "DAILY_CAP_REACHED") {
+  if (isCapRefusal(refuse)) {
     return capReply(refuse, result.resumesAtMs ?? nowMs, nowMs);
   }
   if (refuse === "TOO_MANY_UNPAID") return unpaidReply(result.resumesAtMs ?? nowMs, nowMs);
@@ -660,7 +667,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       const { refuse, resumesAtMs } = taken;
       logger.info("free try refused", { code: refuse });
       // A paid request would meet the same cap, so the cap is the answer.
-      if (refuse === "MODEL_CAP_REACHED" || refuse === "DAILY_CAP_REACHED") {
+      if (isCapRefusal(refuse)) {
         return capReply(refuse, resumesAtMs, nowMs);
       }
       return { payInstead: { code: refuse, resumesAtMs } };

@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import type { UsageWriter } from "#src/usage-writer.ts";
 
-export type CapRefusalCode = "MODEL_CAP_REACHED" | "DAILY_CAP_REACHED";
+/** SERVICE_PAUSED: new uses wait, for example while the AI provider's credit is low. */
+export type CapRefusalCode = "MODEL_CAP_REACHED" | "DAILY_CAP_REACHED" | "SERVICE_PAUSED";
 /** One client holds too many unpaid challenges; it is not a cap, so other clients are not affected. */
 export type UnpaidRefusalCode = "TOO_MANY_UNPAID";
 export type FreeTryRefusalCode =
@@ -147,6 +148,8 @@ export function createUsageLedger(options: {
   readonly state?: UsageState;
   /** Saves the counts in the background after each change; without it they live in memory only. */
   readonly persistence?: Pick<UsageWriter, "request" | "isFailing">;
+  /** When new uses may start again, or undefined while they may; a held reservation goes on. */
+  readonly pausedUntil?: (nowMs: number) => number | undefined;
 }): UsageLedger {
   const { limits, persistence } = options;
   const days = new Map<string, Map<string, Counts>>();
@@ -274,6 +277,9 @@ export function createUsageLedger(options: {
     if (clientResumesAtMs !== undefined) {
       return { refuse: "TOO_MANY_UNPAID", resumesAtMs: clientResumesAtMs };
     }
+    const pausedUntilMs = options.pausedUntil?.(nowMs);
+    if (pausedUntilMs !== undefined)
+      return { refuse: "SERVICE_PAUSED", resumesAtMs: pausedUntilMs };
     const day = dayOf(nowMs);
     const refuse = capRefusal(model, day);
     if (refuse !== undefined) return { refuse, resumesAtMs: nextUtcMidnightMs(nowMs) };
@@ -336,6 +342,10 @@ export function createUsageLedger(options: {
         (isNewDevice && devices.size >= limits.maxDevicesPerDay)
       ) {
         return { refuse: "FREE_TRY_POOL_EXHAUSTED", resumesAtMs };
+      }
+      const pausedUntilMs = options.pausedUntil?.(nowMs);
+      if (pausedUntilMs !== undefined) {
+        return { refuse: "SERVICE_PAUSED", resumesAtMs: pausedUntilMs };
       }
       const refuse = capRefusal(model, day);
       if (refuse !== undefined) return { refuse, resumesAtMs };
