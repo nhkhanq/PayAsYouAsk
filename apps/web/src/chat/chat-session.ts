@@ -18,6 +18,7 @@ import type {
   ContentCategory,
   QuotesResult,
 } from "#src/chat/service-client.ts";
+import { baseModelOf, DOCUMENT_SUFFIX, isDocumentModel } from "#src/chat/service-client.ts";
 import type { SpendingStore } from "#src/chat/spending-store.ts";
 
 // The reseller's fee is a commission above Fiber's default cap of 5 per thousand.
@@ -72,7 +73,16 @@ export type QuoteView =
       readonly quotes: readonly ChatQuote[];
       readonly model: string;
       readonly quote: ChatQuote;
+      /** Each model's long-document variant, apart from the models one can pick. */
+      readonly documentQuotes?: readonly ChatQuote[];
     };
+
+/** What a long document from the picked model costs, if the service sells one. */
+export function documentQuoteOf(quote: QuoteView): ChatQuote | undefined {
+  if (quote.kind !== "ready") return undefined;
+  const name = `${quote.model}${DOCUMENT_SUFFIX}`;
+  return quote.documentQuotes?.find((listed) => listed.model === name);
+}
 
 export type ChatState = {
   /** The conversation on screen; a new chat gets a new id. */
@@ -132,7 +142,8 @@ export type ChatSession = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly start: () => Promise<void>;
   readonly selectModel: (model: string) => void;
-  readonly send: (prompt: string) => Promise<void>;
+  /** A document is sent as the picked model's document variant, when the service sells one. */
+  readonly send: (prompt: string, options?: { readonly isDocument?: boolean }) => Promise<void>;
   readonly checkAgain: () => Promise<void>;
   /** Starts an empty chat; refused (false) while a message is not settled. */
   readonly newChat: () => boolean;
@@ -223,13 +234,15 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       return;
     }
     const { isSimulated } = result.ok;
-    const quotes = result.ok.quotes.filter((listed) => listed.kind === "chat");
+    const chat = result.ok.quotes.filter((listed) => listed.kind === "chat");
+    const quotes = chat.filter((listed) => !isDocumentModel(listed.model));
+    const documentQuotes = chat.filter((listed) => isDocumentModel(listed.model));
     const shown = state.quote.kind === "ready" ? state.quote.model : undefined;
     const quote = quotes.find((listed) => listed.model === shown) ?? quotes[0];
     if (quote === undefined) return;
     setState({
       ...state,
-      quote: { kind: "ready", isSimulated, quotes, model: quote.model, quote },
+      quote: { kind: "ready", isSimulated, quotes, model: quote.model, quote, documentQuotes },
     });
     schedule(quote.validUntilMs - ports.nowMs());
   }
@@ -361,7 +374,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     await store.save(paid);
     keepSpend({
       id,
-      model: record.model,
+      model: baseModelOf(record.model),
       totalShannons: record.priceShannons + observed.fee,
       atMs: record.askedAtMs,
       isConfirmed: true,
@@ -474,10 +487,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     return balanceShannons !== undefined && balanceShannons < totalShannons;
   }
 
-  async function sendPrompt(prompt: string): Promise<void> {
+  async function sendPrompt(prompt: string, isDocument: boolean): Promise<void> {
     const shown = state.quote;
     if (state.hasPending || shown.kind !== "ready" || prompt.trim() === "") return;
-    const { quote } = shown;
+    // Without a document variant the document is asked of the picked model at its usual cap.
+    const quote = (isDocument ? documentQuoteOf(shown) : undefined) ?? shown.quote;
     const id = ports.newMessageId();
     const message: ChatMessage = {
       id,
@@ -487,7 +501,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       answer: "",
       isSimulated: false,
     };
-    const limit = limitReached(quote.model, quote.priceShannons + quote.feeShannons);
+    const limit = limitReached(baseModelOf(quote.model), quote.priceShannons + quote.feeShannons);
     if (limit !== undefined) {
       setState({
         ...state,
@@ -539,7 +553,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     };
     const spend: Spend = {
       id,
-      model: quote.model,
+      model: baseModelOf(quote.model),
       totalShannons: challenge.priceShannons + challenge.feeShannons,
       atMs: record.askedAtMs,
       isConfirmed: false,
@@ -590,7 +604,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       const quote = state.quote.quotes.find((listed) => listed.model === model);
       if (quote !== undefined) setState({ ...state, quote: { ...state.quote, model, quote } });
     },
-    send: (prompt) => exclusive(() => sendPrompt(prompt)),
+    send: (prompt, options) => exclusive(() => sendPrompt(prompt, options?.isDocument === true)),
     checkAgain: () =>
       exclusive(async () => {
         const record = await store.load();

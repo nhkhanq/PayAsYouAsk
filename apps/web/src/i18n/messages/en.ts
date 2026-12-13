@@ -137,6 +137,10 @@ export const en = {
   "api.col.price": "Price, fee included",
   "api.kind.chat": "Chat",
   "api.kind.image": "Image",
+  "api.kind.document": "Long document",
+  "api.documentNote":
+    "A model whose name ends in :doc answers up to 4096 tokens, a long document, at its own " +
+    "price; auto:doc picks the way auto does.",
   "api.priceCell": "{cents}¢ · {ckb}",
   "api.copy": "Copy",
   "api.copied": "Copied",
@@ -146,9 +150,10 @@ export const en = {
   "chat.copy": "Copy the answer",
   "chat.tools": "More options",
   "chat.limitsHint": "Cap what chat may spend a day and per model.",
-  "chat.cut": "The answer stops here: it reached the length one message allows.",
+  "chat.cut": "The answer stops here: it reached the length this use was priced for.",
   "chat.cutAgent": "Write a longer document with the Agent",
-  "chat.documentModeHint": "The answer comes as a whole document you can save as Word or PDF.",
+  "chat.documentModeHint":
+    "A long answer, up to about 2000 words, as one document to save as Word or PDF. Priced higher.",
   "chat.documentTag": "Document",
   "chat.documentReady": "Save it as a file. Making it is free: it is built on this device.",
   "document.word": "Word",
@@ -218,6 +223,11 @@ export const en = {
   "chat.autoHint": "Picks the cheapest model that fits; at most {cents}¢",
   "chat.priceCompact": "{cents}¢",
   "chat.priceAutoShort": "Up to {cents}¢ a message",
+  "chat.priceDocumentShort": "{cents}¢ a document",
+  "chat.priceAutoDocumentShort": "Up to {cents}¢ a document",
+  "chat.priceDocument":
+    "Document mode: the answer may run to about 2000 words (4096 tokens), four times a message, " +
+    "so it is priced at that length: {cents}¢ ({ckb}), plus a reseller fee of up to {fee}.",
   "chat.priceAuto":
     "Auto sends a short question to a small fast model and code, maths or a long prompt to a " +
     "stronger one, the cheapest that fits. You are charged that model's price: at most {cents}¢ " +

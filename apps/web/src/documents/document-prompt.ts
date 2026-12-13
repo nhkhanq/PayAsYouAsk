@@ -6,9 +6,12 @@ export const DOCUMENT_MARKER = "\n\n[Document mode]";
 const DOCUMENT_INSTRUCTIONS =
   " Reply with the complete document only, in Markdown and in the user's language: a title on " +
   'the first line starting with "# ", then sections with "## " headings, paragraphs, lists and ' +
-  "tables where they help. Keep it within about 500 words, so it fits in one answer. Do not ask " +
-  "questions: assume what is missing and say so in one sentence. Never say you cannot create " +
-  "files: the app turns this text into a Word or PDF file.";
+  "tables where they help. Do not ask questions: assume what is missing and say so in one " +
+  "sentence. Never say you cannot create files: the app turns this text into a Word or PDF file.";
+
+// A document use is capped at 4096 tokens; a message at 1024. Words are kept well under each.
+const LENGTH_LONG = " Write it in full, as long as the request needs, at most about 2000 words.";
+const LENGTH_SHORT = " Keep it within about 500 words, so it fits in one answer.";
 
 // An agent step starts with this tag and a short label, so a chat shows the label in place of the
 // long prompt the agent wrote.
@@ -20,8 +23,9 @@ export const isAgentPrompt = (prompt: string): boolean => prompt.startsWith(AGEN
 export const agentLabelLine = (label: string): string =>
   `${AGENT_TAG}${label.replace(/\s+/g, " ").trim().slice(0, 200)}\n\n`;
 
-export const documentPrompt = (typed: string): string =>
-  `${typed.trim()}${DOCUMENT_MARKER}${DOCUMENT_INSTRUCTIONS}`;
+/** `isLong`: sent as a document use, with room for a long document. */
+export const documentPrompt = (typed: string, isLong = false): string =>
+  `${typed.trim()}${DOCUMENT_MARKER}${DOCUMENT_INSTRUCTIONS}${isLong ? LENGTH_LONG : LENGTH_SHORT}`;
 
 export const isDocumentPrompt = (prompt: string): boolean => prompt.includes(DOCUMENT_MARKER);
 

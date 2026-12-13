@@ -95,9 +95,9 @@ const priceOf = (tables: ReturnType<typeof createLiveTables>, name: string) =>
 describe("createModelCatalogUpdater", () => {
   it("offers the curated models at once, before any list is read", () => {
     const { tables } = setup();
-    expect([...tables.chatPrices.keys()]).toEqual(["chat-a"]);
+    expect([...tables.chatPrices.keys()]).toEqual(["chat-a", "chat-a:doc"]);
     expect([...tables.imagePrices.keys()]).toEqual(["image-a"]);
-    expect([...tables.allPrices.keys()]).toEqual(["chat-a", "image-a"]);
+    expect([...tables.allPrices.keys()]).toEqual(["chat-a", "chat-a:doc", "image-a"]);
     expect(tables.chatRoutes.has("chat-a")).toBe(true);
     expect(tables.imageRoutes.get("image-a")?.providerApiKey).toBe("key");
     expect(priceOf(tables, "image-a")).toBe(8_400n);
@@ -117,20 +117,32 @@ describe("createModelCatalogUpdater", () => {
     });
     const before = priceOf(tables, "chat-a");
     await updater.refresh();
-    expect([...tables.chatPrices.keys()]).toEqual(["chat-a", "new-chat"]);
+    expect([...tables.chatPrices.keys()]).toEqual([
+      "chat-a",
+      "chat-a:doc",
+      "new-chat",
+      "new-chat:doc",
+    ]);
     expect(priceOf(tables, "chat-a")).toBeGreaterThan(before ?? 0n);
     expect(priceOf(tables, "image-a")).toBe(12_000n);
     // A new price means a new route: the price cap travels with each request.
-    expect(routesBuilt).toEqual(["chat-a", "chat-a", "new-chat"]);
+    expect(routesBuilt).toEqual([
+      "chat-a",
+      "chat-a:doc",
+      "chat-a",
+      "chat-a:doc",
+      "new-chat",
+      "new-chat:doc",
+    ]);
     expect(onChange).toHaveBeenCalledWith("chat", {
-      added: ["new-chat"],
-      repriced: ["chat-a"],
+      added: ["new-chat", "new-chat:doc"],
+      repriced: ["chat-a", "chat-a:doc"],
       removed: [],
     });
 
     responses["/models"] = { data: [chatEntry("openai/new-chat", "0.0000001", "0.0000005")] };
     await updater.refresh();
-    expect([...tables.chatPrices.keys()]).toEqual(["new-chat"]);
+    expect([...tables.chatPrices.keys()]).toEqual(["new-chat", "new-chat:doc"]);
     expect(tables.allPrices.has("chat-a")).toBe(false);
     expect(tables.chatRoutes.has("chat-a")).toBe(true);
   });
@@ -150,7 +162,7 @@ describe("createModelCatalogUpdater", () => {
     );
     await updater.refresh();
     await updater.refresh();
-    expect([...tables.chatPrices.keys()]).toEqual(["chat-a", "works"]);
+    expect([...tables.chatPrices.keys()]).toEqual(["chat-a", "chat-a:doc", "works", "works:doc"]);
     expect(probe.mock.calls.map(([model]) => model.name)).toEqual(["works", "broken"]);
     expect(onProbeFailed).toHaveBeenCalledWith("broken");
   });
@@ -160,7 +172,7 @@ describe("createModelCatalogUpdater", () => {
     await updater.refresh();
     responses["/models"] = { data: [] };
     await updater.refresh();
-    expect([...tables.allPrices.keys()]).toEqual(["chat-a", "image-a"]);
+    expect([...tables.allPrices.keys()]).toEqual(["chat-a", "chat-a:doc", "image-a"]);
     expect(onError).toHaveBeenCalled();
   });
 
@@ -189,6 +201,19 @@ describe("createModelCatalogUpdater", () => {
     responses["/models"] = { data: [chatEntry("maker/chat-a", "0.0000001", "0.0000005")] };
     await updater.refresh();
     expect(tables.chatPrices.has("chat-a")).toBe(false);
+  });
+
+  it("checks a document use against the document cap, and takes off sale only the variant billed past it", () => {
+    const { tables, costHooks, onDisabled } = setup();
+    const shortCost = chatCostAtCapUsdMicros(CHAT);
+    const documentCost = chatCostAtCapUsdMicros({ ...CHAT, outputCapTokens: 4096 });
+    // A long answer may bill past the short cap: it was paid at the document cap.
+    costHooks.get("chat-a:doc")?.(Number(shortCost + 1n) / 1e6);
+    expect(tables.chatPrices.has("chat-a:doc")).toBe(true);
+    costHooks.get("chat-a:doc")?.(Number(documentCost + 1n) / 1e6);
+    expect(tables.chatPrices.has("chat-a:doc")).toBe(false);
+    expect(onDisabled).toHaveBeenCalledWith("chat-a:doc", documentCost + 1n, documentCost);
+    expect(tables.chatPrices.has("chat-a")).toBe(true);
   });
 
   it("takes an image model off sale when billed above the cost its price is set from", () => {

@@ -30,6 +30,26 @@ export type OfferedChatModel = QuoteEntry & {
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
+/** A model name ending in this answers at the document cap: a long document in one paid use. */
+export const DOCUMENT_SUFFIX = ":doc";
+export const DOCUMENT_OUTPUT_CAP_TOKENS = 4096;
+
+/**
+ * Each model, then the same model for a long document: the same provider and per-token prices
+ * under its own name, with a larger output cap and a price set at that cap. The cap travels in the
+ * token like any other, so a short price never buys a long answer.
+ */
+export function withDocumentVariants(models: readonly ChatModel[]): ChatModel[] {
+  return models.flatMap((model) => [
+    model,
+    {
+      ...model,
+      name: `${model.name}${DOCUMENT_SUFFIX}`,
+      outputCapTokens: DOCUMENT_OUTPUT_CAP_TOKENS,
+    },
+  ]);
+}
+
 // Provider prices as OpenRouter's model list (GET /api/v1/models) gave them on 2026-12-13. The
 // first is the default free-try model. Each id and its reasoning setting is confirmed by
 // `smoke:chat` with a real key. Reasoning tokens count against max_tokens, so reasoning is off where

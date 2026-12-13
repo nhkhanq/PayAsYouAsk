@@ -1,12 +1,13 @@
 import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
-import type {
-  ChatMessage,
-  ChatSession,
-  MessageStatus,
-  QuoteView,
-  SpendingRefusal,
+import {
+  documentQuoteOf,
+  type ChatMessage,
+  type ChatSession,
+  type MessageStatus,
+  type QuoteView,
+  type SpendingRefusal,
 } from "#src/chat/chat-session.ts";
 import { getPageChatHistory, type ChatHistory } from "#src/chat/chat-history.ts";
 import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
@@ -120,7 +121,13 @@ function pageServices(): ChatServices {
   return pageChatServices;
 }
 
-function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
+function PriceChip({
+  quote,
+  isDocument = false,
+}: {
+  readonly quote: QuoteView;
+  readonly isDocument?: boolean;
+}): JSX.Element {
   const { t } = useI18n();
   if (quote.kind !== "ready") {
     return (
@@ -134,25 +141,34 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
     );
   }
   const isAuto = quote.model === AUTO_MODEL;
+  const document = isDocument ? documentQuoteOf(quote) : undefined;
+  const shown = document ?? quote.quote;
+  const cents = formatUsdMicrosAsCents(shown.priceUsdMicros);
+  const short = (): string => {
+    if (document !== undefined) {
+      return t(isAuto ? "chat.priceAutoDocumentShort" : "chat.priceDocumentShort", { cents });
+    }
+    return t(isAuto ? "chat.priceAutoShort" : "chat.priceShort", { cents });
+  };
+  const details = {
+    model: quote.model,
+    cents,
+    ckb: formatCkb(shown.priceShannons),
+    fee: formatCkb(shown.feeShannons),
+  };
   return (
-    <div className={styles.price} data-state="ready">
-      <span className={styles.priceValue}>
-        {t(isAuto ? "chat.priceAutoShort" : "chat.priceShort", {
-          cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros),
-        })}
-      </span>
+    <div
+      className={styles.price}
+      data-state="ready"
+      data-document={document === undefined ? undefined : ""}
+    >
+      <span className={styles.priceValue}>{short()}</span>
       <span className={styles.priceCompact} aria-hidden="true">
-        {t("chat.priceCompact", { cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros) })}
+        {t("chat.priceCompact", { cents })}
       </span>
       <Popover label={t("chat.priceInfo")} icon="info" isIconOnly placement="up">
-        <p>
-          {t(isAuto ? "chat.priceAuto" : "chat.price", {
-            model: quote.model,
-            cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros),
-            ckb: formatCkb(quote.quote.priceShannons),
-            fee: formatCkb(quote.quote.feeShannons),
-          })}
-        </p>
+        <p>{t(isAuto ? "chat.priceAuto" : "chat.price", details)}</p>
+        {document === undefined ? null : <p>{t("chat.priceDocument", details)}</p>}
         {quote.isSimulated ? <span className={styles.tag}>{t("chat.priceSimulated")}</span> : null}
       </Popover>
     </div>
@@ -328,7 +344,12 @@ export function ChatScreen({
   const send = (): void => {
     if (!canSend) return;
     setPrompt("");
-    void session.send(isDocumentMode ? documentPrompt(prompt) : prompt);
+    if (!isDocumentMode) {
+      void session.send(prompt);
+      return;
+    }
+    const isLong = documentQuoteOf(quote) !== undefined;
+    void session.send(documentPrompt(prompt, isLong), { isDocument: true });
   };
 
   return (
@@ -428,7 +449,7 @@ export function ChatScreen({
               isCompact
             />
           ) : null}
-          <PriceChip quote={quote} />
+          <PriceChip quote={quote} isDocument={isDocumentMode} />
           {isDocumentMode ? (
             <button
               type="button"

@@ -1052,6 +1052,17 @@ describe("GET /v1/quotes", () => {
           validUntilMs: NOW_MS + 60_000,
         },
         {
+          model: "test-model:doc",
+          kind: "chat",
+          priceUsdMicros: "40000",
+          priceShannons: "400000000",
+          feeShannons: "40000000",
+          totalShannons: "440000000",
+          rate: "1000000",
+          quotedAtMs: NOW_MS,
+          validUntilMs: NOW_MS + 60_000,
+        },
+        {
           model: "test-image-model",
           kind: "image",
           priceUsdMicros: "40000",

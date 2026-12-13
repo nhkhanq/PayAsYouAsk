@@ -125,6 +125,23 @@ function serveCounter() {
 }
 
 describe("createL402Gate challenge", () => {
+  it("prices a document use at its own cap and binds that cap, so a short use never buys a long one", async () => {
+    const { gate, created, pay } = setup();
+    const long = okChallenge(await gate.challenge({ model: "test-model:doc", bodyHash: "doc" }));
+    expect(created[0]?.priceShannons).toBe(4n * PRICE_SHANNONS);
+    const short = okChallenge(await gate.challenge(request));
+    const { grants, serve } = serveCounter();
+    expect(
+      await gate.authorize({ authorization: pay(short), model: "test-model:doc" }, serve),
+    ).toEqual({ refuse: "TOKEN_MODEL_MISMATCH" });
+    expect(
+      await gate.authorize({ authorization: pay(long), model: "test-model:doc" }, serve),
+    ).toMatchObject({ ok: "served" });
+    expect(grants.map((grant) => [grant.model, grant.outputCapTokens])).toEqual([
+      ["test-model:doc", 4096],
+    ]);
+  });
+
   it("asks for a sha256 invoice of exactly the quote and binds the token to it", async () => {
     const { gate, created, pay } = setup();
     const challenge = okChallenge(await gate.challenge(request));

@@ -9,6 +9,8 @@ import {
 import {
   CHAT_MODELS,
   chatQuoteTable,
+  DOCUMENT_SUFFIX,
+  withDocumentVariants,
   OPENROUTER_BASE_URL,
   offeredChatModels,
   type OfferedChatModel,
@@ -31,7 +33,12 @@ import {
   createModelCatalogUpdater,
   type ModelCatalogUpdater,
 } from "#src/live-models.ts";
-import { AUTO_MODEL, createAutoModel, withAutoQuote } from "#src/auto-model.ts";
+import {
+  AUTO_DOCUMENT_MODEL,
+  AUTO_MODEL,
+  createAutoModel,
+  withAutoQuote,
+} from "#src/auto-model.ts";
 import { createProviderCreditGuard, type ProviderCreditGuard } from "#src/provider-credit.ts";
 import { createLogger } from "#src/logger.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
@@ -78,7 +85,8 @@ const PROVIDER_CREDIT_CHECK_MS = 5 * 60_000;
 const CHAT_TIMEOUTS = {
   firstDeltaTimeoutMs: 30_000,
   idleTimeoutMs: 30_000,
-  answerTimeoutMs: 120_000,
+  // A document answer of 4096 tokens from a slow model can take over two minutes.
+  answerTimeoutMs: 300_000,
 };
 
 function chatRoutes(offered: readonly OfferedChatModel[]): Map<string, ChatRoute> {
@@ -292,6 +300,12 @@ function main(): void {
     config.providerApiKeys,
     config.priceMarkupPercent,
   );
+  // What the fixed tables sell: each model and its document variant. The catalog adds its own.
+  const offeredChatWithDocuments = offeredChatModels(
+    withDocumentVariants(CHAT_MODELS),
+    config.providerApiKeys,
+    config.priceMarkupPercent,
+  );
   const offeredImages = offeredImageModels(
     IMAGE_MODELS,
     config.providerApiKeys,
@@ -324,13 +338,17 @@ function main(): void {
   const openRouterKey = config.providerApiKeys.openrouter;
   if (isPriceSimulated || openRouterKey === undefined) {
     for (const [name, entry] of [
-      ...chatQuoteTable(offeredChat),
+      ...chatQuoteTable(offeredChatWithDocuments),
       ...imageQuoteTable(offeredImages),
     ]) {
       tables.allPrices.set(name, entry);
     }
-    for (const [name, entry] of chatQuoteTable(offeredChat)) tables.chatPrices.set(name, entry);
-    for (const [name, route] of chatRoutes(offeredChat)) tables.chatRoutes.set(name, route);
+    for (const [name, entry] of chatQuoteTable(offeredChatWithDocuments)) {
+      tables.chatPrices.set(name, entry);
+    }
+    for (const [name, route] of chatRoutes(offeredChatWithDocuments)) {
+      tables.chatRoutes.set(name, route);
+    }
     for (const [name, entry] of imageQuoteTable(offeredImages)) tables.imagePrices.set(name, entry);
     for (const model of offeredImages) {
       if (model.connection !== undefined) tables.imageRoutes.set(model.name, model.connection);
@@ -429,11 +447,14 @@ function main(): void {
   }
   const chatPrices = tables.chatPrices;
   const autoModel = createAutoModel(chatPrices);
+  const autoDocumentModel = createAutoModel(chatPrices, DOCUMENT_SUFFIX);
   // The free-try model is preferred when it fits, so an Auto message can be a free try.
-  const resolveModel = (model: string, prompt: string): string =>
-    model === AUTO_MODEL
-      ? (autoModel.resolve(prompt, config.usageLimits.freeTryModel) ?? model)
-      : model;
+  const resolveModel = (model: string, prompt: string): string => {
+    if (model === AUTO_MODEL) {
+      return autoModel.resolve(prompt, config.usageLimits.freeTryModel) ?? model;
+    }
+    return model === AUTO_DOCUMENT_MODEL ? (autoDocumentModel.resolve(prompt) ?? model) : model;
+  };
   const imagePrices = tables.imagePrices;
   const chatGateway = createChatGateway({ routes: tables.chatRoutes });
   const gate = createL402Gate({
@@ -490,7 +511,13 @@ function main(): void {
     gate,
     serveUse: serveFromGateway(chatGateway),
     images,
-    quotes: bookFor(withAutoQuote(tables.allPrices, autoModel)),
+    quotes: bookFor(
+      withAutoQuote(
+        withAutoQuote(tables.allPrices, autoModel),
+        autoDocumentModel,
+        AUTO_DOCUMENT_MODEL,
+      ),
+    ),
     resolveModel,
     freeTries: {
       ledger,

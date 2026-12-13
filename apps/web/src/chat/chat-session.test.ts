@@ -15,6 +15,7 @@ import type { Channel } from "@payasyouask/fiber";
 import {
   channelBalanceShannons,
   createChatSession,
+  documentQuoteOf,
   type ChatSession,
   type ChatSessionPorts,
   type ChatState,
@@ -119,6 +120,7 @@ function harness(options: Options = {}) {
   };
   const spending = { limits: options.limits ?? NO_SPENDING_LIMITS, spends: options.spends ?? [] };
   let balanceShannons = options.balanceShannons ?? BALANCE_SHANNONS;
+  const paidShannons = (options.challenge ?? CHALLENGE).priceShannons + PAID_FEE_SHANNONS;
   const waits = [...(options.waits ?? [])];
   const paidReplies = [...(options.paidReplies ?? [answered()])];
   const ports: ChatSessionPorts = {
@@ -144,7 +146,7 @@ function harness(options: Options = {}) {
       const run = options.pay ?? (() => Promise.resolve(REACHED));
       return run(input, onHash).then((result) => {
         if ("outcome" in result && result.outcome === "reached") {
-          balanceShannons -= QUOTE.priceShannons + PAID_FEE_SHANNONS;
+          balanceShannons -= paidShannons;
         }
         return result;
       });
@@ -152,7 +154,7 @@ function harness(options: Options = {}) {
     waitForPayment: (paymentHash) => {
       calls.wait.push(paymentHash);
       const outcome = waits.shift() ?? STALLED;
-      if (outcome.outcome === "reached") balanceShannons -= QUOTE.priceShannons + PAID_FEE_SHANNONS;
+      if (outcome.outcome === "reached") balanceShannons -= paidShannons;
       return Promise.resolve(outcome);
     },
     readBalanceShannons: () => Promise.resolve(balanceShannons),
@@ -207,6 +209,59 @@ async function started(ports: ChatSessionPorts): Promise<ChatSession> {
 }
 
 const lastMessage = (state: ChatState) => state.messages.at(-1);
+
+describe("chat session: document mode", () => {
+  const DOCUMENT: ChatQuote = {
+    ...QUOTE,
+    model: "fast-chat:doc",
+    priceUsdMicros: 40_000n,
+    priceShannons: 6_000_000_000n,
+  };
+
+  function documentHarness(quotes: readonly ChatQuote[]) {
+    const { ports, spending } = harness({
+      challenge: { ...CHALLENGE, priceShannons: DOCUMENT.priceShannons },
+    });
+    const models: string[] = [];
+    const documentPorts: ChatSessionPorts = {
+      ...ports,
+      fetchQuotes: () => Promise.resolve({ ok: { isSimulated: true, quotes } }),
+      requestChat: (request) => {
+        if (request.authorization === undefined) models.push(request.model);
+        return ports.requestChat(request);
+      },
+    };
+    return { ports: documentPorts, spending, models };
+  }
+
+  it("sends a document as the picked model's document variant, counted against that model", async () => {
+    const { ports, spending, models } = documentHarness([QUOTE, DOCUMENT]);
+    const session = await started(ports);
+    const { quote } = session.getState();
+    // The variant is never offered as a model of its own.
+    expect(quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : []).toEqual([
+      "fast-chat",
+    ]);
+    expect(documentQuoteOf(quote)).toEqual(DOCUMENT);
+    await session.send("A report", { isDocument: true });
+    expect(models).toEqual(["fast-chat:doc"]);
+    expect(spending.spends.map((spend) => [spend.model, spend.totalShannons])).toEqual([
+      ["fast-chat", DOCUMENT.priceShannons + PAID_FEE_SHANNONS],
+    ]);
+    expect(lastMessage(session.getState())?.status).toBe("done");
+  });
+
+  it("sends a plain message at the message price, and a document at it when no variant is sold", async () => {
+    const withVariant = documentHarness([QUOTE, DOCUMENT]);
+    await (await started(withVariant.ports)).send("Hi");
+    expect(withVariant.models).toEqual(["fast-chat"]);
+    const withoutVariant = documentHarness([QUOTE]);
+    const session = await started(withoutVariant.ports);
+    expect(documentQuoteOf(session.getState().quote)).toBeUndefined();
+    await session.send("A report", { isDocument: true });
+    expect(withoutVariant.models).toEqual(["fast-chat"]);
+  });
+});
 
 describe("chat session: price and receipt", () => {
   it("shows the quote before any message is sent", async () => {

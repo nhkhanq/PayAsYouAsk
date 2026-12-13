@@ -14,6 +14,7 @@ import {
   type SampleId,
 } from "#src/developers/api-samples.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
+import { isDocumentModel } from "#src/chat/service-client.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import styles from "#src/screens/api-screen.module.css";
@@ -102,6 +103,11 @@ function CopyButton({ text }: { readonly text: string }): JSX.Element {
   );
 }
 
+const kindKeyOf = (kind: string, model: string): MessageKey => {
+  if (kind === "image") return "api.kind.image";
+  return isDocumentModel(model) ? "api.kind.document" : "api.kind.chat";
+};
+
 export function ApiScreen(): JSX.Element {
   const { t } = useI18n();
   const base = serviceBaseUrl(window.location.origin);
@@ -188,6 +194,7 @@ export function ApiScreen(): JSX.Element {
 
       <div className={styles.card}>
         <h2 className={styles.heading}>{t("api.models")}</h2>
+        <p className={styles.note}>{t("api.documentNote")}</p>
         {quotes === "loading" ? (
           <p className={styles.note}>{t("api.modelsLoading")}</p>
         ) : quotes === "unavailable" ? (
@@ -205,7 +212,7 @@ export function ApiScreen(): JSX.Element {
               {quotes.map((quote) => (
                 <tr key={quote.model}>
                   <td translate="no">{quote.model}</td>
-                  <td>{t(quote.kind === "image" ? "api.kind.image" : "api.kind.chat")}</td>
+                  <td>{t(kindKeyOf(quote.kind, quote.model))}</td>
                   <td>
                     {t("api.priceCell", {
                       cents: formatUsdMicrosAsCents(quote.priceUsdMicros),
