@@ -187,7 +187,9 @@ function StepScreen({ step }: { readonly step: Step["id"] }): JSX.Element {
             {t("landing.mock.redeemed")}
           </li>
           <li data-state="busy">
-            <span className={styles.tick} />
+            <span className={styles.tick}>
+              <Icon name="check" size={12} />
+            </span>
             <span className={styles.checkText}>
               {t("landing.mock.opening")}
               <span className={styles.bar}>
@@ -313,10 +315,8 @@ function Route(): JSX.Element {
             </span>
             {link === undefined ? null : (
               <span className={styles.link}>
-                <span className={styles.wire}>
-                  <span className={styles.packet} />
-                </span>
                 <span className={styles.linkName}>{t(link.name)}</span>
+                <span className={styles.arrow} />
                 <span className={styles.linkHint}>{t(link.hint)}</span>
               </span>
             )}

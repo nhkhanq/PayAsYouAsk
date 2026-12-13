@@ -1045,6 +1045,7 @@
 }
 
 .balanceCard strong {
+  animation: funded 4s var(--ease-out) infinite;
   color: var(--l-text);
   font-size: var(--text-2xl);
   font-weight: var(--weight-display);
@@ -1083,21 +1084,6 @@
   color: hsl(0 0% 100%);
 }
 
-.checklist [data-state="busy"] .tick {
-  border-color: hsl(196 90% 55%);
-  border-right-color: transparent;
-  animation: spin 900ms linear infinite;
-}
-
-.checklist [data-state="next"] {
-  color: var(--l-subtle);
-}
-
-.checklist [data-state="next"] .tick {
-  color: transparent;
-  animation: ready 3.2s var(--ease-out) infinite;
-}
-
 .checkText {
   display: flex;
   flex: 1;
@@ -1117,37 +1103,12 @@
   height: 100%;
   border-radius: inherit;
   background: hsl(196 90% 55%);
-  animation: fill 3.2s var(--ease-out) infinite;
+  animation: fill 4s var(--ease-out) infinite;
 }
 
 @keyframes spin {
   to {
     transform: rotate(1turn);
-  }
-}
-
-@keyframes fill {
-  from {
-    width: 8%;
-  }
-  70%,
-  to {
-    width: 100%;
-  }
-}
-
-@keyframes ready {
-  0%,
-  70% {
-    border-color: var(--l-line-strong);
-    background: transparent;
-    color: transparent;
-  }
-  80%,
-  to {
-    border-color: transparent;
-    background: hsl(150 60% 45%);
-    color: hsl(0 0% 100%);
   }
 }
 
@@ -1194,6 +1155,7 @@
 .node {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 4px;
   padding: var(--space-5);
   border: 1px solid var(--l-line-strong);
@@ -1214,35 +1176,6 @@
   line-height: 1.45;
 }
 
-.link {
-  display: grid;
-  grid-template-columns: 2px auto;
-  grid-template-rows: auto auto;
-  column-gap: var(--space-4);
-  align-items: center;
-  padding: var(--space-2) 0 var(--space-2) var(--space-6);
-}
-
-.wire {
-  position: relative;
-  grid-row: span 2;
-  align-self: stretch;
-  min-height: 64px;
-  background: linear-gradient(hsl(196 90% 55% / 0.8), hsl(170 85% 55% / 0.8));
-}
-
-.packet {
-  position: absolute;
-  left: 50%;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: hsl(170 90% 70%);
-  box-shadow: 0 0 12px hsl(170 90% 60%);
-  transform: translate(-50%, -50%);
-  animation: packet-down 2.4s var(--ease-out) infinite;
-}
-
 .linkName {
   color: var(--l-text);
   font-size: var(--text-sm);
@@ -1253,21 +1186,6 @@
   color: var(--l-subtle);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-}
-
-@keyframes packet-down {
-  from {
-    top: 0;
-    opacity: 0;
-  }
-  15%,
-  85% {
-    opacity: 1;
-  }
-  to {
-    top: 100%;
-    opacity: 0;
-  }
 }
 
 @media (min-width: 48em) {
@@ -1304,48 +1222,6 @@
   .node {
     flex: 1 1 0;
     min-width: 0;
-  }
-
-  .link {
-    flex: none;
-    grid-template-columns: auto;
-    grid-template-rows: 2px auto auto;
-    justify-items: center;
-    align-self: center;
-    width: var(--link);
-    padding: 0 var(--space-3);
-    white-space: nowrap;
-    text-align: center;
-  }
-
-  .wire {
-    grid-row: auto;
-    align-self: auto;
-    justify-self: stretch;
-    min-height: 0;
-    height: 2px;
-    margin-bottom: var(--space-3);
-    background: linear-gradient(90deg, hsl(196 90% 55% / 0.8), hsl(170 85% 55% / 0.8));
-  }
-
-  .packet {
-    top: 50%;
-    animation-name: packet-across;
-  }
-
-  @keyframes packet-across {
-    from {
-      left: 0;
-      opacity: 0;
-    }
-    15%,
-    85% {
-      opacity: 1;
-    }
-    to {
-      left: 100%;
-      opacity: 0;
-    }
   }
 }
 
@@ -1416,5 +1292,157 @@
   .backdrop,
   .heroArt {
     transform: none;
+  }
+}
+
+.checklist [data-state="busy"] .tick {
+  position: relative;
+  border-color: transparent;
+  color: transparent;
+  animation: opened 4s var(--ease-out) infinite;
+}
+
+.checklist [data-state="busy"] .tick::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border: 1.5px solid hsl(196 90% 55%);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation:
+    spin 900ms linear infinite,
+    spinner-out 4s step-end infinite;
+}
+
+.checklist [data-state="next"] {
+  animation: ready-text 4s var(--ease-out) infinite;
+}
+
+.checklist [data-state="next"] .tick {
+  color: transparent;
+  animation: ready 4s var(--ease-out) infinite;
+}
+
+@keyframes fill {
+  from {
+    width: 8%;
+  }
+  60%,
+  to {
+    width: 100%;
+  }
+}
+
+@keyframes spinner-out {
+  0% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 0;
+  }
+}
+
+@keyframes opened {
+  0%,
+  58% {
+    background: transparent;
+    color: transparent;
+  }
+  62%,
+  to {
+    background: hsl(150 60% 45%);
+    color: hsl(0 0% 100%);
+  }
+}
+
+@keyframes ready {
+  0%,
+  74% {
+    border-color: var(--l-line-strong);
+    background: transparent;
+    color: transparent;
+  }
+  78%,
+  to {
+    border-color: transparent;
+    background: hsl(150 60% 45%);
+    color: hsl(0 0% 100%);
+  }
+}
+
+@keyframes ready-text {
+  0%,
+  74% {
+    color: var(--l-subtle);
+  }
+  78%,
+  to {
+    color: var(--l-text);
+  }
+}
+
+@keyframes funded {
+  0%,
+  58% {
+    opacity: 0.35;
+  }
+  62%,
+  to {
+    opacity: 1;
+  }
+}
+
+.link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--space-3) 0 var(--space-3) var(--space-6);
+}
+
+.arrow {
+  position: relative;
+  width: 2px;
+  height: 36px;
+  margin-left: 4px;
+  background: linear-gradient(hsl(196 90% 55% / 0.3), hsl(170 85% 60%));
+}
+
+.arrow::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid hsl(170 85% 60%);
+  border-bottom: 2px solid hsl(170 85% 60%);
+  transform: translate(-50%, 0) rotate(45deg);
+}
+
+@media (min-width: 48em) {
+  .link {
+    flex: none;
+    align-self: center;
+    align-items: center;
+    width: var(--link);
+    padding: 0 var(--space-3);
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .arrow {
+    width: 100%;
+    height: 2px;
+    margin: 0;
+    background: linear-gradient(90deg, hsl(196 90% 55% / 0.3), hsl(170 85% 60%));
+  }
+
+  .arrow::after {
+    top: 50%;
+    right: 1px;
+    bottom: auto;
+    left: auto;
+    transform: translate(0, -50%) rotate(-45deg);
   }
 }
