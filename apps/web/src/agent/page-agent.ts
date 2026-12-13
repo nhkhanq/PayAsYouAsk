@@ -3,7 +3,8 @@
 // record and recovery as a message typed by hand, paid by the user's own node.
 import { useSyncExternalStore } from "react";
 import {
-  runAgent,
+  planAgent,
+  writeAgent,
   type AgentAnswer,
   type AgentInput,
   type AgentPorts,
@@ -16,7 +17,9 @@ import { getPageChatSession } from "#src/chat/use-chat-session.ts";
 export type PageAgent = {
   readonly getState: () => AgentState | undefined;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly start: (input: AgentInput) => void;
+  readonly plan: (input: AgentInput) => void;
+  readonly write: (picked: readonly string[]) => void;
+  readonly reset: () => void;
   /** The step being paid finishes; no later step starts. */
   readonly stop: () => void;
   readonly isStopping: () => boolean;
@@ -75,6 +78,19 @@ export function createPageAgent(session: ChatSession): PageAgent {
   const notify = (): void => {
     for (const listener of listeners) listener();
   };
+  const set = (next: AgentState): void => {
+    state = next;
+    notify();
+  };
+  const isStopped = (): boolean => isStopRequested;
+  // The chat screen keeps the model the user had picked.
+  const keepingModel = (run: () => Promise<AgentState>): Promise<AgentState> => {
+    const { quote } = session.getState();
+    const shownModel = quote.kind === "ready" ? quote.model : undefined;
+    return run().finally(() => {
+      if (shownModel !== undefined) session.selectModel(shownModel);
+    });
+  };
   return {
     getState: () => state,
     subscribe(listener) {
@@ -83,27 +99,23 @@ export function createPageAgent(session: ChatSession): PageAgent {
         listeners.delete(listener);
       };
     },
-    start(input) {
+    plan(input) {
       if (state?.phase === "running") return;
       // A run gets a chat of its own: the one on screen stays saved, apart from the agent's steps.
       if (session.getState().messages.length > 0 && !session.newChat()) return;
       isStopRequested = false;
-      const shownModel = (() => {
-        const { quote } = session.getState();
-        return quote.kind === "ready" ? quote.model : undefined;
-      })();
-      void runAgent(
-        input,
-        chatAgentPorts(session),
-        (next) => {
-          state = next;
-          notify();
-        },
-        () => isStopRequested,
-      ).finally(() => {
-        // The chat screen keeps the model the user had picked.
-        if (shownModel !== undefined) session.selectModel(shownModel);
-      });
+      void keepingModel(() => planAgent(input, chatAgentPorts(session), set, isStopped));
+    },
+    write(picked) {
+      if (state?.phase !== "choosing") return;
+      const planned = state;
+      isStopRequested = false;
+      void keepingModel(() => writeAgent(planned, picked, chatAgentPorts(session), set, isStopped));
+    },
+    reset() {
+      if (state?.phase === "running") return;
+      state = undefined;
+      notify();
     },
     stop() {
       isStopRequested = true;

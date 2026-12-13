@@ -179,10 +179,22 @@ export const en = {
   "chat.priceShort": "{cents}¢ a message",
   "agent.title": "Agent",
   "agent.lead":
-    "Give it a goal. It plans the steps and pays for each one from your wallet, never above your budget.",
+    "Say what you need. It suggests what to cover, you pick, and it writes the document, paying " +
+    "each part from your wallet, never above your budget.",
   "agent.goal": "Goal",
-  "agent.goalPlaceholder":
-    "For example: compare three ways to learn Spanish and pick one for a busy parent",
+  "agent.goalPlaceholder": "What should the document be about?",
+  "agent.planNote": "Planning is one paid message. Then you pick what to cover.",
+  "agent.budgetTitle": "Budget",
+  "agent.planning": "Working out what to cover…",
+  "agent.pickTitle": "Pick what to cover",
+  "agent.pickHint":
+    "Up to {max}. Each one is a paid message, then one more for the title and introduction.",
+  "agent.addPlaceholder": "Add your own",
+  "agent.add": "Add",
+  "agent.write": "Write it",
+  "agent.startOver": "Start over",
+  "agent.newDocument": "New document",
+  "agent.estimate": "Up to {count} paid messages, each at most {cap}, within {budget}.",
   "agent.budget": "Budget, CKB",
   "agent.stepCap": "Most per step, CKB",
   "agent.rules":
@@ -192,7 +204,7 @@ export const en = {
   "agent.needsWallet":
     "The agent pays each step from your own wallet, which this browser can't run. Use a desktop " +
     "or Android browser.",
-  "agent.start": "Start the agent",
+  "agent.start": "Suggest what to cover",
   "agent.output": "What you get",
   "agent.output.document": "A document",
   "agent.output.documentHint": "Each step writes one section; you get a Word or PDF file.",

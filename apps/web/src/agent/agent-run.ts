@@ -5,6 +5,7 @@ import { PROMPT_MAX_BYTES } from "@payasyouask/core";
 import { agentLabelLine } from "#src/documents/document-prompt.ts";
 
 export const AGENT_MAX_STEPS = 4;
+export const AGENT_PLAN_OPTIONS = 6;
 export const AGENT_GOAL_MAX_LENGTH = 500;
 
 export type AgentAnswer =
@@ -45,7 +46,7 @@ export type AgentStopReason =
 export type AgentOutput = "answer" | "document";
 
 export type AgentState = {
-  readonly phase: "idle" | "running" | "finished";
+  readonly phase: "idle" | "running" | "choosing" | "finished";
   readonly goal: string;
   readonly output: AgentOutput;
   readonly budgetShannons: bigint;
@@ -53,6 +54,8 @@ export type AgentState = {
   /** The plan, then each step, then the final answer, in the order they are paid. */
   readonly steps: readonly AgentStep[];
   readonly spentShannons: bigint;
+  /** What the plan offers to cover, while the user picks. */
+  readonly options?: readonly string[];
   readonly stopReason?: AgentStopReason;
 };
 
@@ -80,28 +83,33 @@ const STEP_RULES =
   "Do not ask the user questions: assume what is missing and say so in one sentence. " +
   "Never say you cannot create files: the app turns your text into a Word or PDF file.";
 
-export function planPrompt(goal: string, output: AgentOutput = "answer"): string {
+export function planPrompt(
+  goal: string,
+  output: AgentOutput = "answer",
+  count: number = AGENT_MAX_STEPS,
+): string {
   if (output === "document") {
     return (
       `${agentLabelLine(goal)}You plan a written document. The user asked: ${goal}\n\n` +
-      `List at most ${String(AGENT_MAX_STEPS)} sections of the document, in reading order. ` +
-      "Reply with the section titles only, in the user's language, one per line, numbered 1., 2., 3."
+      `List at most ${String(count)} sections or questions the document could cover, in ` +
+      "reading order. Reply with the titles only, in the user's language, one per line, " +
+      "numbered 1., 2., 3."
     );
   }
   return (
     `${agentLabelLine(goal)}You plan work for an AI assistant. Goal: ${goal}\n\n` +
-    `Split the goal into at most ${String(AGENT_MAX_STEPS)} short steps, each done by writing ` +
+    `Split the goal into at most ${String(count)} short steps, each done by writing ` +
     "text. Reply with the steps only, one per line, numbered 1., 2., 3."
   );
 }
 
-export function parsePlan(text: string): string[] {
+export function parsePlan(text: string, limit: number = AGENT_MAX_STEPS): string[] {
   const steps: string[] = [];
   for (const line of text.split("\n")) {
     const match = /^\s*(?:step\s*)?\d{1,2}[.):]\s*(.+?)\s*$/i.exec(line);
     const title = match?.[1]?.replace(/^\*\*|\*\*$/g, "").trim();
     if (title !== undefined && title !== "") steps.push(title.slice(0, 200));
-    if (steps.length === AGENT_MAX_STEPS) break;
+    if (steps.length === limit) break;
   }
   return steps;
 }
@@ -183,21 +191,15 @@ export function agentDocument(
   return { title, markdown: [introduction, ...sections].join("\n\n") };
 }
 
-export function runAgent(
-  input: AgentInput,
+type Listener = (state: AgentState) => void;
+
+function createRunner(
+  initial: AgentState,
   ports: AgentPorts,
-  onChange: (state: AgentState) => void,
+  onChange: Listener,
   shouldStop: () => boolean,
-): Promise<AgentState> {
-  let state: AgentState = {
-    phase: "running",
-    goal: input.goal,
-    output: input.output ?? "answer",
-    budgetShannons: input.budgetShannons,
-    stepCapShannons: input.stepCapShannons,
-    steps: [],
-    spentShannons: 0n,
-  };
+) {
+  let state = initial;
   const set = (next: AgentState): void => {
     state = next;
     onChange(state);
@@ -218,8 +220,8 @@ export function runAgent(
     if (shouldStop()) return "user";
     const ceiling = ports.ceilingShannons();
     if (ceiling === undefined) return "no-price";
-    if (ceiling > input.stepCapShannons) return "step-cap";
-    if (state.spentShannons + ceiling > input.budgetShannons) return "budget";
+    if (ceiling > state.stepCapShannons) return "step-cap";
+    if (state.spentShannons + ceiling > state.budgetShannons) return "budget";
     return undefined;
   };
 
@@ -255,23 +257,99 @@ export function runAgent(
     return step?.status === "done" ? step : "step-failed";
   };
 
+  return { get: () => state, set, finish, runStep };
+}
+
+function initialState(input: AgentInput): AgentState {
+  return {
+    phase: "running",
+    goal: input.goal,
+    output: input.output ?? "answer",
+    budgetShannons: input.budgetShannons,
+    stepCapShannons: input.stepCapShannons,
+    steps: [],
+    spentShannons: 0n,
+  };
+}
+
+/** Pays for the plan only, then waits with its options for the user to pick what to cover. */
+export async function planAgent(
+  input: AgentInput,
+  ports: AgentPorts,
+  onChange: Listener,
+  shouldStop: () => boolean,
+): Promise<AgentState> {
+  const runner = createRunner(initialState(input), ports, onChange, shouldStop);
+  onChange(runner.get());
+  const output = input.output ?? "answer";
+  const planned = await runner.runStep("Plan", planPrompt(input.goal, output, AGENT_PLAN_OPTIONS));
+  if (typeof planned === "string") return runner.finish(planned);
+  const options = parsePlan(planned.answer, AGENT_PLAN_OPTIONS);
+  if (options.length === 0) return runner.finish("plan-unreadable");
+  runner.set({ ...runner.get(), phase: "choosing", options });
+  return runner.get();
+}
+
+/** Writes each picked item, at most AGENT_MAX_STEPS, then the closing part. */
+export async function writeAgent(
+  planned: AgentState,
+  picked: readonly string[],
+  ports: AgentPorts,
+  onChange: Listener,
+  shouldStop: () => boolean,
+): Promise<AgentState> {
+  const started: AgentState = {
+    phase: "running",
+    goal: planned.goal,
+    output: planned.output,
+    budgetShannons: planned.budgetShannons,
+    stepCapShannons: planned.stepCapShannons,
+    steps: planned.steps,
+    spentShannons: planned.spentShannons,
+  };
+  const runner = createRunner(started, ports, onChange, shouldStop);
+  onChange(runner.get());
+  const titles = picked
+    .map((title) => title.trim().slice(0, 200))
+    .filter((title) => title !== "")
+    .slice(0, AGENT_MAX_STEPS);
+  if (titles.length === 0) return runner.finish("plan-unreadable");
+  for (const title of titles) {
+    const done = runner.get().steps.slice(1);
+    const step = await runner.runStep(title, stepPrompt(planned.goal, done, title, planned.output));
+    if (typeof step === "string") return runner.finish(step);
+  }
+  const report = await runner.runStep(
+    "Final answer",
+    reportPrompt(planned.goal, runner.get().steps.slice(1), planned.output),
+  );
+  return runner.finish(typeof report === "string" ? report : "done");
+}
+
+export function runAgent(
+  input: AgentInput,
+  ports: AgentPorts,
+  onChange: Listener,
+  shouldStop: () => boolean,
+): Promise<AgentState> {
+  const runner = createRunner(initialState(input), ports, onChange, shouldStop);
   const run = async (): Promise<AgentState> => {
-    onChange(state);
+    onChange(runner.get());
     const output = input.output ?? "answer";
-    const planned = await runStep("Plan", planPrompt(input.goal, output));
-    if (typeof planned === "string") return finish(planned);
+    const planned = await runner.runStep("Plan", planPrompt(input.goal, output));
+    if (typeof planned === "string") return runner.finish(planned);
     const titles = parsePlan(planned.answer);
-    if (titles.length === 0) return finish("plan-unreadable");
+    if (titles.length === 0) return runner.finish("plan-unreadable");
     for (const title of titles) {
-      const done = state.steps.slice(1);
-      const step = await runStep(title, stepPrompt(input.goal, done, title, output));
-      if (typeof step === "string") return finish(step);
+      const done = runner.get().steps.slice(1);
+      const step = await runner.runStep(title, stepPrompt(input.goal, done, title, output));
+      if (typeof step === "string") return runner.finish(step);
     }
-    const report = await runStep(
+    const report = await runner.runStep(
       "Final answer",
-      reportPrompt(input.goal, state.steps.slice(1), output),
+      reportPrompt(input.goal, runner.get().steps.slice(1), output),
     );
-    return finish(typeof report === "string" ? report : "done");
+    return runner.finish(typeof report === "string" ? report : "done");
   };
   return run();
 }

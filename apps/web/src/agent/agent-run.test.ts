@@ -4,10 +4,12 @@ import {
   agentDocument,
   fitPrompt,
   parsePlan,
+  planAgent,
   planPrompt,
   reportPrompt,
   runAgent,
   stepPrompt,
+  writeAgent,
   type AgentAnswer,
   type AgentState,
 } from "#src/agent/agent-run.ts";
@@ -271,5 +273,76 @@ describe("document mode", () => {
     );
     expect(state.stopReason).toBe("budget");
     expect(agentDocument(state)).toBeUndefined();
+  });
+});
+
+describe("planAgent and writeAgent", () => {
+  const OPTIONS = "1. Costs\n2. Schedules\n3. Teachers\n4. Apps\n5. Exams\n6. Travel\n7. Extra";
+
+  it("pays for the plan only, then waits with at most six options", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, () => paid(OPTIONS));
+    const planned = await planAgent(
+      { ...input(100n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(planned.phase).toBe("choosing");
+    expect(planned.options).toEqual(["Costs", "Schedules", "Teachers", "Apps", "Exams", "Travel"]);
+    expect(prompts).toHaveLength(1);
+    expect(planned.spentShannons).toBe(2n * CKB);
+  });
+
+  it("writes only the picked items, at most four, then the closing part", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
+      paid(prompt.includes("You plan") ? OPTIONS : "text"),
+    );
+    const planned = await planAgent(
+      { ...input(100n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    const done = await writeAgent(
+      planned,
+      ["Exams", "  ", "Costs", "Apps", "Travel", "Teachers"],
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(done.stopReason).toBe("done");
+    expect(done.options).toBeUndefined();
+    expect(done.steps.map((step) => step.title)).toEqual([
+      "Plan",
+      "Exams",
+      "Costs",
+      "Apps",
+      "Travel",
+      "Final answer",
+    ]);
+    expect(prompts).toHaveLength(6);
+    expect(done.spentShannons).toBe(12n * CKB);
+  });
+
+  it("keeps the plan's cost against the budget, and stops before a step that could go over", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
+      paid(prompt.includes("You plan") ? OPTIONS : "text", 5n * CKB),
+    );
+    const planned = await planAgent(
+      { ...input(12n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    const done = await writeAgent(
+      planned,
+      ["Costs", "Apps"],
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(done.stopReason).toBe("budget");
+    expect(prompts).toHaveLength(2);
+    expect(done.spentShannons).toBe(10n * CKB);
   });
 });
