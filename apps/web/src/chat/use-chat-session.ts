@@ -9,6 +9,7 @@ import {
   type ChatSessionPorts,
   type ChatState,
 } from "#src/chat/chat-session.ts";
+import { getPageChatHistory, keepChatsIn } from "#src/chat/chat-history.ts";
 import { fetchQuotes, requestChat } from "#src/chat/service-client.ts";
 import { configuredServicePubkey, SERVICE_PROXY_PATH } from "#src/chat/service-config.ts";
 import { getPageSpendingStore } from "#src/chat/spending-store.ts";
@@ -112,6 +113,7 @@ export function startWhenNodeReady(session: { readonly start: () => Promise<void
 export function getPageChatSession(): ChatSession {
   if (pageSession === undefined) {
     pageSession = createChatSession(createPagePorts());
+    keepChatsIn(getPageChatHistory(), pageSession);
     startWhenNodeReady(pageSession);
   }
   return pageSession;

@@ -1,5 +1,5 @@
 import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import type {
   ChatMessage,
@@ -8,6 +8,7 @@ import type {
   QuoteView,
   SpendingRefusal,
 } from "#src/chat/chat-session.ts";
+import { getPageChatHistory, type ChatHistory } from "#src/chat/chat-history.ts";
 import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
 import { AUTO_MODEL, type ContentCategory } from "#src/chat/service-client.ts";
 import { getPageChatSession, useChatSessionState } from "#src/chat/use-chat-session.ts";
@@ -28,6 +29,7 @@ import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
 
 export type ChatServices = {
   readonly session: ChatSession;
+  readonly history: ChatHistory;
   readonly spending: SpendingStore;
   readonly nowMs: () => number;
 };
@@ -100,6 +102,7 @@ let pageChatServices: ChatServices | undefined;
 function pageServices(): ChatServices {
   pageChatServices ??= {
     session: getPageChatSession(),
+    history: getPageChatHistory(),
     spending: getPageSpendingStore(),
     nowMs: Date.now,
   };
@@ -223,6 +226,70 @@ function Hero({ onPick }: { readonly onPick: (text: string) => void }): JSX.Elem
   );
 }
 
+function ChatHistoryList(props: {
+  readonly history: ChatHistory;
+  readonly currentId: string;
+  readonly canSwitch: boolean;
+  readonly onOpen: (chatId: string) => void;
+}): JSX.Element {
+  const { t } = useI18n();
+  const { history } = props;
+  const chats = useSyncExternalStore(history.subscribe, history.list, history.list);
+  return (
+    <div className={styles.history}>
+      <h2 className={styles.historyTitle} id="chat-history-title">
+        {t("chat.historyTitle")}
+      </h2>
+      <p className={styles.historyNote}>{t("chat.historyNote")}</p>
+      {chats.length === 0 ? (
+        <p className={styles.historyNote} data-state="history-empty">
+          {t("chat.historyEmpty")}
+        </p>
+      ) : (
+        <ul className={styles.historyList}>
+          {chats.map((chat) => (
+            <li
+              key={chat.id}
+              className={classNames(
+                styles.historyItem,
+                chat.id === props.currentId && styles.historyCurrent,
+              )}
+            >
+              <button
+                type="button"
+                className={styles.historyOpen}
+                disabled={!props.canSwitch}
+                aria-current={chat.id === props.currentId ? "true" : undefined}
+                onClick={() => {
+                  props.onOpen(chat.id);
+                }}
+              >
+                <span className={styles.historyName}>{chat.title}</span>
+                <span className={styles.historyMeta}>
+                  {t("chat.historyMeta", {
+                    count: String(chat.messageCount),
+                    date: new Date(chat.updatedAtMs).toLocaleString(),
+                  })}
+                </span>
+              </button>
+              <button
+                type="button"
+                className={styles.tool}
+                aria-label={t("chat.historyDelete", { title: chat.title })}
+                onClick={() => {
+                  history.remove(chat.id);
+                }}
+              >
+                <Icon name="trash" size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function ChatScreen({
   services = pageServices(),
 }: { readonly services?: ChatServices } = {}): JSX.Element {
@@ -231,6 +298,7 @@ export function ChatScreen({
   const state = useChatSessionState(session);
   const [prompt, setPrompt] = useState("");
   const [isLimitsOpen, setIsLimitsOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const { quote } = state;
@@ -257,6 +325,36 @@ export function ChatScreen({
       <h1 className={styles.srTitle} tabIndex={-1}>
         {t("chat.title")}
       </h1>
+      <div className={styles.toolbar}>
+        <button
+          type="button"
+          className={styles.toolbarButton}
+          aria-haspopup="dialog"
+          data-action="chat-history"
+          onClick={() => {
+            setIsHistoryOpen(true);
+          }}
+        >
+          <Icon name="chat" size={16} />
+          {t("chat.history")}
+        </button>
+        <button
+          type="button"
+          className={styles.toolbarButton}
+          data-action="new-chat"
+          disabled={state.hasPending || state.messages.length === 0}
+          title={state.hasPending ? t("chat.waitForMessage") : undefined}
+          onClick={() => {
+            if (session.newChat()) {
+              setPrompt("");
+              textareaRef.current?.focus();
+            }
+          }}
+        >
+          <Icon name="plus" size={16} />
+          {t("chat.newChat")}
+        </button>
+      </div>
       {state.messages.length === 0 ? (
         <Hero
           onPick={(text) => {
@@ -337,6 +435,25 @@ export function ChatScreen({
           </p>
         )}
       </div>
+      <Sheet
+        isOpen={isHistoryOpen}
+        onClose={() => {
+          setIsHistoryOpen(false);
+        }}
+        labelledBy="chat-history-title"
+      >
+        <ChatHistoryList
+          history={services.history}
+          currentId={state.chatId}
+          canSwitch={!state.hasPending}
+          onOpen={(chatId) => {
+            const messages = services.history.load(chatId);
+            if (messages !== undefined && session.openChat(chatId, messages)) {
+              setIsHistoryOpen(false);
+            }
+          }}
+        />
+      </Sheet>
       <Sheet
         isOpen={isLimitsOpen}
         onClose={() => {

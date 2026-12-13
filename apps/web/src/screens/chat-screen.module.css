@@ -450,6 +450,108 @@
   font-weight: var(--weight-bold);
 }
 
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.toolbarButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  transition:
+    color var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out);
+}
+
+.toolbarButton:hover:not(:disabled) {
+  border-color: var(--border-control);
+  color: var(--text);
+}
+
+.toolbarButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.historyTitle {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.historyNote {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 60vh;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.historyItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.historyCurrent {
+  border-color: var(--border-strong);
+  background: var(--surface-sunken);
+}
+
+.historyOpen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-2);
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.historyOpen:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.historyName {
+  overflow: hidden;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.historyMeta {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
 @media (min-width: 64em) {
   .screen {
     min-height: 100%;

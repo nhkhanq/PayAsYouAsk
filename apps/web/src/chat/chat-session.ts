@@ -73,6 +73,8 @@ export type QuoteView =
     };
 
 export type ChatState = {
+  /** The conversation on screen; a new chat gets a new id. */
+  readonly chatId: string;
   readonly quote: QuoteView;
   readonly messages: readonly ChatMessage[];
   readonly balanceShannons?: bigint;
@@ -111,6 +113,7 @@ export type ChatSessionPorts = {
   readonly spending: SpendingStore;
   readonly nowMs: () => number;
   readonly newMessageId: () => string;
+  readonly newChatId?: () => string;
   readonly sleep: (ms: number) => Promise<void>;
   readonly scheduleQuoteRefresh: (run: () => void, delayMs: number) => () => void;
   readonly intervals: ChatIntervals;
@@ -124,6 +127,10 @@ export type ChatSession = {
   readonly selectModel: (model: string) => void;
   readonly send: (prompt: string) => Promise<void>;
   readonly checkAgain: () => Promise<void>;
+  /** Starts an empty chat; refused (false) while a message is not settled. */
+  readonly newChat: () => boolean;
+  /** Shows a saved chat; refused (false) while a message is not settled. */
+  readonly openChat: (chatId: string, messages: readonly ChatMessage[]) => boolean;
   readonly stop: () => void;
 };
 
@@ -156,8 +163,10 @@ function receiptOf(record: PendingChat): Receipt | undefined {
 
 export function createChatSession(ports: ChatSessionPorts): ChatSession {
   const { store, spending, intervals, logger } = ports;
+  const newChatId = ports.newChatId ?? (() => crypto.randomUUID());
   const listeners = new Set<() => void>();
   let state: ChatState = {
+    chatId: newChatId(),
     quote: ports.servicePubkey === undefined ? { kind: "not-configured" } : { kind: "loading" },
     messages: [],
     hasPending: false,
@@ -575,6 +584,16 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
         const record = await store.load();
         if (record !== undefined) await resolvePending(record, true);
       }),
+    newChat() {
+      if (state.hasPending) return false;
+      setState({ ...state, chatId: newChatId(), messages: [] });
+      return true;
+    },
+    openChat(chatId, messages) {
+      if (state.hasPending) return false;
+      setState({ ...state, chatId, messages });
+      return true;
+    },
     stop() {
       isStopped = true;
       cancelRefresh();

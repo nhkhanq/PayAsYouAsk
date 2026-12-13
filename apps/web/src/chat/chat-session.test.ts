@@ -356,6 +356,24 @@ describe("chat session: never pays twice", () => {
     expect(lastMessage(session.getState())?.status).toBe("done");
   });
 
+  it("keeps an unconfirmed payment on screen: no new chat until it settles", async () => {
+    const { ports } = harness({
+      pay: () => Promise.resolve(STALLED),
+      waits: [REACHED],
+    });
+    const session = await started(ports);
+    const firstChat = session.getState().chatId;
+    await session.send("Hello");
+    expect(session.getState().hasPending).toBe(true);
+    expect(session.newChat()).toBe(false);
+    expect(session.openChat("old", [])).toBe(false);
+    expect(session.getState().chatId).toBe(firstChat);
+    await session.checkAgain();
+    expect(session.newChat()).toBe(true);
+    expect(session.getState().chatId).not.toBe(firstChat);
+    expect(session.getState().messages).toEqual([]);
+  });
+
   it("pays nothing and asks for no invoice when the channel holds less than the price", async () => {
     const { ports, calls, store } = harness({ balanceShannons: 0n });
     const session = await started(ports);
