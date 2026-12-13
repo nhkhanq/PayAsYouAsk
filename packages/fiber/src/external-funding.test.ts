@@ -120,6 +120,20 @@ describe("openForExternalFunding", () => {
     expect(callsTo("open_channel_with_external_funding")).toHaveLength(3);
   });
 
+  it("waits longer while the peer has not finished its Init, then opens", async () => {
+    let opens = 0;
+    const { ops, callsTo } = setup(
+      openHandlers({
+        ["open_channel_with_external_funding"]: () =>
+          ++opens <= 5
+            ? rpcError("Peer's feature not found, waiting for peer to send Init message")
+            : OPENED,
+      }),
+    );
+    expect(await ops.openForExternalFunding(INPUT)).toHaveProperty("opened");
+    expect(callsTo("open_channel_with_external_funding")).toHaveLength(6);
+  });
+
   it("opens on the second attempt after one refusal", async () => {
     let opens = 0;
     const { ops } = setup(

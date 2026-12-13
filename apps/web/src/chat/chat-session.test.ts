@@ -485,6 +485,30 @@ describe("chat session: never pays twice", () => {
     expect(lastMessage(resumed.getState())?.status).toBe("done");
   });
 
+  it("ends a reloaded payment the node never saw as not paid when the channel cannot cover it", async () => {
+    const first = harness({
+      pay: (_, onHash) => {
+        onHash(HASH);
+        return new Promise<LifecyclePayResult>(() => undefined);
+      },
+    });
+    const session = await started(first.ports);
+    void session.send("Hello");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const reloaded = harness({
+      record: first.store.record,
+      waits: [NEVER_SEEN],
+      balanceShannons: 0n,
+    });
+    const resumed = await started(reloaded.ports);
+    expect(reloaded.calls.pay).toHaveLength(0);
+    expect(reloaded.calls.wait).toEqual([HASH]);
+    expect(lastMessage(resumed.getState())?.status).toBe("no-funds");
+    expect(reloaded.store.record).toBeUndefined();
+    expect(resumed.getState().hasPending).toBe(false);
+  });
+
   it("asks for the answer again with the same payment after ANSWER_UNAVAILABLE", async () => {
     const { ports, calls } = harness({
       paidReplies: [{ unavailable: "ANSWER_UNAVAILABLE" }, answered()],

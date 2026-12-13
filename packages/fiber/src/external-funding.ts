@@ -9,6 +9,10 @@ import type { CellDep, Channel, CkbJsonRpcTransaction, Script } from "#src/rpc-t
 import type { UserChannelIntervals, UserChannelLogger } from "#src/user-channel.ts";
 
 const OPEN_ATTEMPTS = 3;
+// A browser node's peer link over wss can take seconds to finish its Init after connect_peer.
+const PEER_NOT_READY_ATTEMPTS = 15;
+const PEER_NOT_READY =
+  /feature not found|waiting for peer to send Init|peer not found|not connected/i;
 const EMPTY_WITNESS = "0x";
 
 export type ExternalFundingInput = {
@@ -59,17 +63,25 @@ export type ExternalFundingOptions = {
 const isRpcRefusal = (error: unknown): boolean =>
   error instanceof FiberRpcError && error.code === "RPC_ERROR";
 
+const isPeerNotReady = (error: unknown): boolean =>
+  error instanceof FiberRpcError && PEER_NOT_READY.test(error.message);
+
 // An RPC_ERROR reply is a refusal: nothing was opened. Just after connect_peer the peer may lag.
 export async function retryOnRefusal<T>(
   run: () => Promise<T>,
-  options: { readonly intervalMs: number; readonly onRetry?: (attempt: number) => void },
+  options: {
+    readonly intervalMs: number;
+    readonly onRetry?: (attempt: number, reason: string) => void;
+  },
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await run();
     } catch (error) {
-      if (attempt >= OPEN_ATTEMPTS || !isRpcRefusal(error)) throw error;
-      options.onRetry?.(attempt);
+      if (!isRpcRefusal(error)) throw error;
+      const limit = isPeerNotReady(error) ? PEER_NOT_READY_ATTEMPTS : OPEN_ATTEMPTS;
+      if (attempt >= limit) throw error;
+      options.onRetry?.(attempt, error instanceof Error ? error.message : "refused");
       await new Promise((resolve) => setTimeout(resolve, options.intervalMs));
     }
   }
@@ -123,8 +135,10 @@ export function createExternalFundingOps(options: ExternalFundingOptions): Exter
           }),
         {
           intervalMs: intervals.pollIntervalMs,
-          onRetry: (attempt) =>
-            logger?.(`open_channel_with_external_funding refused, retry ${String(attempt)}`),
+          onRetry: (attempt, reason) =>
+            logger?.(
+              `open_channel_with_external_funding refused (${reason}), retry ${String(attempt)}`,
+            ),
         },
       );
       logger?.(`open_channel_with_external_funding ${opened.channel_id}`);

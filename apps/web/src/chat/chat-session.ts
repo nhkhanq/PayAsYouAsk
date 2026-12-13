@@ -95,6 +95,8 @@ export type ChatIntervals = {
   readonly answerAttempts: number;
   /** Floor for every quote refresh, and the wait before asking again after a failed read. */
   readonly quoteRefreshMinMs: number;
+  /** How long a payment saved before a reload is polled when the page starts. */
+  readonly resumeWaitMs?: number;
 };
 
 export type WaitResult = PaymentOutcome | { readonly wait: "NODE_NOT_READY" };
@@ -107,7 +109,10 @@ export type ChatSessionPorts = {
     input: PayInput,
     onPaymentHash: (paymentHash: string) => void,
   ) => Promise<LifecyclePayResult>;
-  readonly waitForPayment: (paymentHash: string) => Promise<WaitResult>;
+  readonly waitForPayment: (
+    paymentHash: string,
+    options?: { readonly timeoutMs?: number },
+  ) => Promise<WaitResult>;
   readonly readBalanceShannons: () => Promise<bigint | undefined>;
   readonly store: PendingChatStore;
   readonly spending: SpendingStore;
@@ -411,19 +416,23 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       return;
     }
     updateMessage(record.messageId, { status: "paying" });
-    const polled = await ports.waitForPayment(hash);
+    const resumeWaitMs = canResend ? undefined : intervals.resumeWaitMs;
+    const polled = await ports.waitForPayment(
+      hash,
+      resumeWaitMs === undefined ? undefined : { timeoutMs: resumeWaitMs },
+    );
     const isNeverSeen =
       "outcome" in polled &&
       polled.outcome === "timeout" &&
       polled.lastObserved === undefined &&
       record.isPaymentObserved !== true;
-    if (canResend && isNeverSeen) {
+    if (isNeverSeen) {
       // Never reported by the node and more than the channel holds: it cannot have gone out.
       if (await cannotCover(record.priceShannons + record.quotedFeeShannons)) {
         dropSpend(record.messageId);
         return finish(record.messageId, { status: "no-funds" });
       }
-      return pay(record);
+      if (canResend) return pay(record);
     }
     return settle(record, polled, undefined);
   }
