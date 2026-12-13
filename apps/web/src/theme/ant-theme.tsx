@@ -15,7 +15,7 @@ const SHARED: ThemeConfig["token"] = {
   motionDurationMid: "0.2s",
 };
 
-export const DARK_THEME: ThemeConfig = {
+export const LANDING_THEME: ThemeConfig = {
   algorithm: theme.darkAlgorithm,
   token: {
     ...SHARED,
@@ -48,30 +48,32 @@ export const DARK_THEME: ThemeConfig = {
   },
 };
 
-export const LIGHT_THEME: ThemeConfig = {
-  algorithm: theme.defaultAlgorithm,
+export const APP_THEME: ThemeConfig = {
+  algorithm: theme.darkAlgorithm,
   token: {
     ...SHARED,
-    colorPrimary: "#121212",
-    colorInfo: "#0b7c75",
-    colorSuccess: "#1e9e5a",
-    colorWarning: "#d99a00",
-    colorError: "#d92c4c",
-    colorLink: "#0b7c75",
-    colorLinkHover: "#0b5f59",
-    colorBgBase: "#ffffff",
-    colorBgLayout: "#fafaf7",
-    colorBgContainer: "#ffffff",
-    colorBorder: "#d9d6cc",
-    colorBorderSecondary: "#eceae4",
-    colorFillSecondary: "#f1f0ea",
-    colorFillTertiary: "#f4f3ee",
-    colorTextBase: "#121212",
-    colorTextSecondary: "#4a4a4a",
-    colorTextTertiary: "#6b6b6b",
-    colorTextQuaternary: "#a3a19a",
-    boxShadow: "0 14px 26px rgb(18 18 18 / 0.1)",
-    boxShadowSecondary: "0 14px 26px rgb(18 18 18 / 0.1)",
+    colorPrimary: "#f4f3ee",
+    colorInfo: "#5fe0d3",
+    colorSuccess: "#6fe3a8",
+    colorWarning: "#ffd36b",
+    colorError: "#ff8a9c",
+    colorLink: "#5fe0d3",
+    colorLinkHover: "#9af0e6",
+    colorBgBase: "#111110",
+    colorBgLayout: "#111110",
+    colorBgContainer: "#1a1a18",
+    colorBgElevated: "#1f1f1d",
+    colorBorder: "#34332f",
+    colorBorderSecondary: "#262522",
+    colorFillSecondary: "#262522",
+    colorFillTertiary: "#1f1f1d",
+    colorTextBase: "#f4f3ee",
+    colorTextSecondary: "#c4c1b8",
+    colorTextTertiary: "#9a978e",
+    colorTextQuaternary: "#77746b",
+    colorTextLightSolid: "#121212",
+    boxShadow: "0 14px 26px rgb(0 0 0 / 0.45)",
+    boxShadowSecondary: "0 14px 26px rgb(0 0 0 / 0.45)",
   },
   components: {
     Button: {
@@ -79,55 +81,68 @@ export const LIGHT_THEME: ThemeConfig = {
       borderRadiusLG: 999,
       borderRadiusSM: 999,
       fontWeight: 700,
+      colorPrimary: "#f4f3ee",
+      primaryColor: "#121212",
       primaryShadow: "none",
       defaultShadow: "none",
       dangerShadow: "none",
-      defaultBorderColor: "#eceae4",
-      defaultHoverBorderColor: "#d9d6cc",
-      defaultHoverColor: "#121212",
-      defaultHoverBg: "#ffffff",
-      defaultActiveBorderColor: "#121212",
-      defaultActiveColor: "#121212",
-      colorPrimaryHover: "#3a3a3a",
-      colorPrimaryActive: "#000000",
-      textHoverBg: "#f1f0ea",
+      defaultBg: "transparent",
+      defaultBorderColor: "#34332f",
+      defaultColor: "#f4f3ee",
+      defaultHoverBg: "#1f1f1d",
+      defaultHoverBorderColor: "#77746b",
+      defaultHoverColor: "#ffffff",
+      defaultActiveBg: "#262522",
+      defaultActiveBorderColor: "#f4f3ee",
+      defaultActiveColor: "#ffffff",
+      colorPrimaryHover: "#ffffff",
+      colorPrimaryActive: "#d9d6cc",
+      textHoverBg: "#1f1f1d",
+      dangerColor: "#121212",
     },
     Input: {
-      activeBorderColor: "#121212",
-      hoverBorderColor: "#a3a19a",
-      activeShadow: "0 0 0 1px #121212",
+      activeBorderColor: "#f4f3ee",
+      hoverBorderColor: "#77746b",
+      activeShadow: "0 0 0 1px #f4f3ee",
     },
     InputNumber: {
-      activeBorderColor: "#121212",
-      hoverBorderColor: "#a3a19a",
-      activeShadow: "0 0 0 1px #121212",
+      activeBorderColor: "#f4f3ee",
+      hoverBorderColor: "#77746b",
+      activeShadow: "0 0 0 1px #f4f3ee",
     },
-    Select: { optionSelectedBg: "#f1f0ea", activeBorderColor: "#121212" },
+    Select: {
+      optionSelectedBg: "#262522",
+      optionSelectedColor: "#f4f3ee",
+      optionActiveBg: "#1f1f1d",
+      activeBorderColor: "#f4f3ee",
+      selectorBg: "transparent",
+    },
+    Dropdown: { controlItemBgHover: "#262522" },
     Card: { borderRadiusLG: 20 },
-    Modal: { borderRadiusLG: 24 },
-    Layout: { siderBg: "#ffffff", headerBg: "#fafaf7", bodyBg: "#fafaf7" },
+    Modal: { borderRadiusLG: 24, contentBg: "#1a1a18", headerBg: "#1a1a18" },
+    Layout: { siderBg: "#0d0d0c", headerBg: "#111110", bodyBg: "#111110" },
     Menu: {
       itemBg: "transparent",
-      itemSelectedBg: "#f1f0ea",
-      itemSelectedColor: "#121212",
-      itemHoverBg: "#f4f3ee",
+      itemSelectedBg: "#10302d",
+      itemSelectedColor: "#7debe0",
+      itemHoverBg: "#1f1f1d",
     },
-    Drawer: { colorBgElevated: "#ffffff" },
-    Progress: { defaultColor: "#14c4b8" },
-    Checkbox: { colorPrimary: "#121212" },
-    Tag: { defaultBg: "#f1f0ea" },
+    Drawer: { colorBgElevated: "#0d0d0c" },
+    Progress: { defaultColor: "#5fe0d3" },
+    Checkbox: { colorPrimary: "#5fe0d3", colorPrimaryHover: "#9af0e6", colorWhite: "#121212" },
+    Tag: { defaultBg: "#262522" },
   },
 };
 
 export function AntTheme({
   children,
-  isDark = false,
+  isLanding = false,
 }: {
   readonly children: ReactNode;
-  readonly isDark?: boolean;
+  readonly isLanding?: boolean;
 }): JSX.Element {
   return (
-    <XProvider theme={isDark ? DARK_THEME : LIGHT_THEME}>
+    <XProvider theme={isLanding ? LANDING_THEME : APP_THEME}>
       <AntApp component={false}>{children}</AntApp>
     </XProvider>
   );

@@ -81,7 +81,7 @@ export function App(): JSX.Element {
 
   return (
     <I18nProvider>
-      <AntTheme isDark={Screen === undefined}>
+      <AntTheme isLanding={Screen === undefined}>
         {Screen === undefined ? (
           <LandingScreen />
         ) : (

@@ -20,7 +20,7 @@ import type { NavRouteId, RouteId } from "#src/routes.ts";
 const NAV: Readonly<Record<NavRouteId, { readonly key: MessageKey; readonly icon: IconName }>> = {
   chat: { key: "nav.chat", icon: "chat" },
   images: { key: "nav.images", icon: "images" },
-  agent: { key: "nav.agent", icon: "bolt" },
+  agent: { key: "nav.agent", icon: "agent" },
   wallet: { key: "nav.wallet", icon: "wallet" },
   help: { key: "nav.help", icon: "help" },
 };

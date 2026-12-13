@@ -43,12 +43,12 @@ function declarations(block: string): Map<string, string> {
 }
 
 function themeVariables(theme: Theme): Map<string, string> {
-  const light = declarations(tokensCss.slice(0, tokensCss.indexOf("@media (prefers-color-scheme")));
-  if (theme === "light") {
-    return light;
+  const split = tokensCss.indexOf("@media (prefers-color-scheme");
+  const base = declarations(split < 0 ? tokensCss : tokensCss.slice(0, split));
+  if (theme === "light" || split < 0) {
+    return base;
   }
-  const darkBlock = tokensCss.slice(tokensCss.indexOf("@media (prefers-color-scheme: dark)"));
-  return new Map([...light, ...declarations(darkBlock)]);
+  return new Map([...base, ...declarations(tokensCss.slice(split))]);
 }
 
 function resolve(variables: ReadonlyMap<string, string>, name: string): Rgb {
