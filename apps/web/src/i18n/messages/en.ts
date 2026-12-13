@@ -354,7 +354,21 @@ export const en = {
   "fund.FUND_OPEN_REFUSED":
     "The reseller didn't accept the channel now. Nothing left your wallet. Retry in a few minutes.",
   "fund.FUND_WALLET_CELLS_HELD":
-    "Your JoyID's CKB is still held by an earlier top-up that never went through. Nothing left your wallet. In JoyID, send your CKB to your own address once, then retry.",
+    "Your JoyID's CKB is still held by an earlier top-up that never went through. Nothing left your wallet. Free it below, then top up again.",
+  "free.start": "Free my CKB",
+  "free.sign": "Sign in JoyID",
+  "free.note":
+    "Moves all your JoyID's CKB to your own JoyID address in one transaction. Only the network fee (0.001 CKB) leaves it.",
+  "free.sending": "Moving your CKB to your own address. About a minute.",
+  "free.done": "Done. Your CKB is free again: top up now.",
+  "free.sent": "Sent. We can't confirm it yet: wait a minute, then top up.",
+  "free.notSent": "Not sent. Nothing moved; your CKB stays in JoyID.",
+  "free.JOYID_POPUP_UNSUPPORTED": "JoyID can't open from the installed app. Use your browser.",
+  "free.JOYID_POPUP_BLOCKED": "Your browser blocked the JoyID window. Allow pop-ups and retry.",
+  "free.JOYID_SUB_KEY_UNSUPPORTED": "Sign with your JoyID main key, not a sub key.",
+  "free.FREE_NOTHING_TO_MOVE": "Your JoyID holds too little CKB to move.",
+  "free.FREE_TX_CHANGED": "JoyID returned a different transaction, so nothing was sent.",
+  "free.FREE_UNAVAILABLE": "Freeing CKB isn't available here yet.",
   "fund.FUND_SPEND_ABOVE_AMOUNT":
     "This would take more than you asked, so it wasn't signed. Nothing left your wallet.",
   "fund.FUND_NO_WALLET_INPUT":

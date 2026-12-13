@@ -19,6 +19,10 @@ import {
   type FundingCell,
   type SpendRefusalCode,
 } from "#src/wallet/funding-checks.ts";
+import {
+  SELF_TRANSFER_FEE_SHANNONS,
+  type SelfTransferChain,
+} from "#src/wallet/free-joyid-coins.ts";
 import type { ConnectResult, SigningSession, SignRequest } from "#src/wallet/joyid-popup.ts";
 import { toCccScript, toFiberScript } from "#src/wallet/withdraw-address.ts";
 
@@ -94,7 +98,7 @@ export type FundingOps = Pick<
 
 export type FundFromJoyIdDeps = {
   readonly joyId: JoyIdPort;
-  readonly chain: FundingChain;
+  readonly chain: FundingChain & Partial<SelfTransferChain>;
   readonly ops: () => FundingOps | undefined;
   readonly rememberChannel: (channel: KnownChannel) => Promise<void>;
   readonly reseller: ResellerNode | undefined;
@@ -395,8 +399,33 @@ async function requireCell(client: ccc.Client, input: ccc.CellInput): Promise<cc
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
 
-export function createCccFundingChain(client: ccc.Client): FundingChain {
+export function createCccFundingChain(client: ccc.Client): FundingChain & SelfTransferChain {
   return {
+    async buildSelfTransfer(lock) {
+      const walletLock = toCccScript(lock);
+      const tx = ccc.Transaction.from({ outputs: [{ lock: walletLock }], outputsData: ["0x"] });
+      const added = await tx.completeInputsAll(new ccc.SignerCkbScriptReadonly(client, walletLock));
+      if (added === 0) return undefined;
+      // Resolved by type id, like the funding: JoyID's code cell moves on upgrade.
+      await tx.addCellDepsOfKnownScripts(client, ccc.KnownScript.JoyId);
+      const inShannons = await tx.getInputsCapacity(client);
+      const output = tx.outputs[0];
+      if (output === undefined || inShannons <= SELF_TRANSFER_FEE_SHANNONS) return undefined;
+      output.capacity = inShannons - SELF_TRANSFER_FEE_SHANNONS;
+      return fromCccTransaction(tx);
+    },
+    async inputCapacity(tx) {
+      const cells = await Promise.all(
+        toCccTransaction(tx).inputs.map((input) => requireCell(client, input)),
+      );
+      return cells.reduce((sum, cell) => sum + cell.cellOutput.capacity, 0n);
+    },
+    // CCC 1.23's TransactionLike rejects its own Transaction under exactOptionalPropertyTypes.
+    sendTransaction: (tx) =>
+      client.sendTransaction(toCccTransaction(tx) as unknown as ccc.TransactionLike),
+    async transactionStatus(txHash) {
+      return (await client.getTransaction(txHash))?.status;
+    },
     async lockOf(address) {
       const script = toFiberScript((await ccc.Address.fromString(address, client)).script);
       if (script === undefined) throw new Error("the JoyID address has an unknown script");
