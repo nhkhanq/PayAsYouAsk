@@ -9,6 +9,7 @@ import { LanguageSwitch } from "#src/components/language-switch.tsx";
 import { LogoMark, Wordmark, type MarkLight } from "#src/components/logo.tsx";
 import { NodeStatus } from "#src/components/node-status.tsx";
 import { classNames } from "#src/class-names.ts";
+import { formatCkbShort } from "#src/format-ckb-short.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { channelFunds } from "#src/images/image-session.ts";
@@ -89,18 +90,26 @@ function balanceOf(status: Status): bigint | undefined {
 function BalancePill({
   status,
   onPick,
+  isCompact = false,
 }: {
   readonly status: Status;
   readonly onPick?: () => void;
+  readonly isCompact?: boolean;
 }): JSX.Element | null {
   const { t } = useI18n();
   const shannons = balanceOf(status);
   if (shannons === undefined) return null;
   return (
-    <a className={styles.balance} href={routeHref("wallet")} data-shell-balance="" onClick={onPick}>
+    <a
+      className={styles.balance}
+      href={routeHref("wallet")}
+      title={formatCkb(shannons)}
+      data-shell-balance=""
+      onClick={onPick}
+    >
       <Icon name="wallet" size={16} />
       <span key={shannons.toString()} className={styles.amount}>
-        {formatCkb(shannons)}
+        {isCompact ? formatCkbShort(shannons) : formatCkb(shannons)}
       </span>
       <span className={styles.balanceLabel}>{t("shell.inChannel")}</span>
     </a>
@@ -274,7 +283,7 @@ export function AppShell({
             </span>
           </a>
           <div className={styles.account}>
-            <BalancePill status={nodeStatus} />
+            <BalancePill status={nodeStatus} isCompact />
           </div>
         </header>
         <span className={styles.srOnly} role="status" data-node-light={light}>
