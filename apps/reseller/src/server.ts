@@ -13,6 +13,7 @@ import type { Logger } from "#src/logger.ts";
 import type { GiftRefusalCode, MakeGiftResult } from "#src/make-gift.ts";
 import type { RedeemCredit, RedeemCreditRefusalCode } from "#src/redeem-credit.ts";
 import type { RedeemedTransfer, RedeemVoucher } from "#src/redeem-voucher.ts";
+import { renderMintNotice, renderVoucherSheet } from "#src/voucher-sheet-page.ts";
 
 export type ResellerServerOptions = {
   readonly logger: Logger;
@@ -47,13 +48,18 @@ const CODE_MAX_LENGTH = 100;
 const ADDRESS_MAX_LENGTH = 1000;
 const VALUE_PATTERN = /^\d{1,7}$/;
 const ACCOUNT_MAX_LENGTH = 64;
+const BATCH_PATTERN = /^[0-9a-f]{32}$/;
+const COUNT_PATTERN = /^\d{1,3}$/;
+const VALUE_USD_PATTERN = /^(\d{1,3})(?:\.(\d{1,2}))?$/;
+const MINT_BATCHES_KEPT = 1000;
 const PUBLIC_PATHS = new Set(["/health", "/v1/redeem", "/v1/redeem-credit", "/v1/gifts"]);
 const BASIC_REALM = 'Basic realm="reseller"';
-// The page has no script and loads nothing; its one style element is inline.
+// The page has no script and loads nothing; its one style element is inline. Its one form posts
+// to the kit itself.
 const PAGE_HEADERS: Readonly<Record<string, string>> = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; " +
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; " +
     "frame-ancestors 'none'",
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
@@ -127,7 +133,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const error = (status: number, code: string): Reply => ({ status, body: { error: code } });
 
-async function readJson(request: IncomingMessage): Promise<Reply | { readonly json: unknown }> {
+async function readText(request: IncomingMessage): Promise<Reply | { readonly text: string }> {
   const chunks: Buffer[] = [];
   let sizeBytes = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
@@ -135,8 +141,14 @@ async function readJson(request: IncomingMessage): Promise<Reply | { readonly js
     if (sizeBytes > BODY_MAX_BYTES) return error(400, "BODY_TOO_LARGE");
     chunks.push(chunk);
   }
+  return { text: Buffer.concat(chunks).toString("utf8") };
+}
+
+async function readJson(request: IncomingMessage): Promise<Reply | { readonly json: unknown }> {
+  const body = await readText(request);
+  if (!("text" in body)) return body;
   try {
-    return { json: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown };
+    return { json: JSON.parse(body.text) as unknown };
   } catch {
     // Converted to an outcome: a body that is not JSON is the client's error.
     return error(400, "BODY_INVALID");
@@ -174,8 +186,83 @@ function isOperator(
   return constantTimeEqual(encoder.encode(presented), encoder.encode(operatorToken));
 }
 
+// A browser marks where a form post came from; a cross-site post would carry the cached Basic
+// credentials, so only the dashboard's own form, or a client that is not a browser, may mint.
+function isOwnForm(request: IncomingMessage): boolean {
+  const site = request.headers["sec-fetch-site"];
+  if (site !== undefined) return site === "same-origin";
+  return request.headers.origin === undefined;
+}
+
+function valueUsdCents(text: string): bigint | undefined {
+  const match = VALUE_USD_PATTERN.exec(text);
+  if (match === null) return undefined;
+  const [, whole = "0", fraction = ""] = match;
+  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
+}
+
+const mintPage = (status: number, title: string, text: string): Reply => ({
+  status,
+  body: undefined,
+  html: renderMintNotice(title, text),
+  headers: PAGE_HEADERS,
+});
+
 export function createResellerServer(options: ResellerServerOptions): Server {
   const { logger, isRateSimulated } = options;
+  const madeBatches = new Set<string>();
+
+  const mintReply = async (request: IncomingMessage): Promise<Reply> => {
+    if (!isOwnForm(request)) return error(403, "CROSS_SITE_FORM");
+    const body = await readText(request);
+    if (!("text" in body)) return body;
+    const form = new URLSearchParams(body.text);
+    const batch = form.get("batch") ?? "";
+    const count = form.get("count") ?? "";
+    const value = valueUsdCents(form.get("valueUsd") ?? "");
+    if (!BATCH_PATTERN.test(batch) || !COUNT_PATTERN.test(count) || value === undefined) {
+      return mintPage(
+        400,
+        "Nothing made",
+        "The form was not filled in right. No voucher was made.",
+      );
+    }
+    if (madeBatches.has(batch)) {
+      return mintPage(
+        409,
+        "Already made",
+        "This form was already sent, so no new vouchers were made. Its codes were shown once and " +
+          "are not kept; make a new batch from the dashboard if they were lost.",
+      );
+    }
+    madeBatches.add(batch);
+    if (madeBatches.size > MINT_BATCHES_KEPT) {
+      const [oldest] = madeBatches;
+      if (oldest !== undefined) madeBatches.delete(oldest);
+    }
+    const result = await options.issue({ count: Number(count), valueUsdCents: value });
+    if ("refuse" in result) {
+      // Nothing was made, so the corrected form may be sent again.
+      madeBatches.delete(batch);
+      const text =
+        result.refuse === "VOUCHER_COUNT_INVALID"
+          ? "Make 1 to 100 vouchers at a time. No voucher was made."
+          : "Each voucher is worth $0.01 to $100.00. No voucher was made.";
+      return mintPage(400, "Nothing made", text);
+    }
+    logger.info("vouchers issued", {
+      count: result.ok.length,
+      valueUsdCents: value,
+      voucherIds: result.ok.map((voucher) => voucher.voucherId),
+      from: "dashboard",
+    });
+    return {
+      status: 200,
+      body: undefined,
+      html: renderVoucherSheet({ vouchers: result.ok, appOrigin: options.appOrigin }),
+      headers: PAGE_HEADERS,
+    };
+  };
 
   const redeemReply = async (json: unknown): Promise<Reply> => {
     if (!isRecord(json)) return error(400, "BODY_INVALID");
@@ -335,9 +422,18 @@ export function createResellerServer(options: ResellerServerOptions): Server {
       return {
         status: 200,
         body: undefined,
-        html: renderDashboardPage(options.dashboard()),
+        html: renderDashboardPage(options.dashboard(), {
+          batchId: randomUUID().replaceAll("-", ""),
+        }),
         headers: PAGE_HEADERS,
       };
+    }
+    if (path === "/dashboard/vouchers") {
+      if (method !== "POST") return error(405, "METHOD_NOT_ALLOWED");
+      if (!isOperator(request, options.operatorToken, "Basic")) {
+        return { ...error(401, "UNAUTHORIZED"), headers: { "www-authenticate": BASIC_REALM } };
+      }
+      return mintReply(request);
     }
     if (path === "/v1/dashboard") {
       if (method !== "GET") return error(405, "METHOD_NOT_ALLOWED");

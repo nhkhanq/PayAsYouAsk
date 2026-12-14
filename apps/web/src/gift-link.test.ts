@@ -1,6 +1,11 @@
 import { formatVoucherCode, VOUCHER_BYTES } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
-import { formatGiftLink, GIFT_ROUTE_HASH, parseGiftFragment } from "#src/gift-link.ts";
+import {
+  formatGiftLink,
+  GIFT_ROUTE_HASH,
+  listenForRedeemLinks,
+  parseGiftFragment,
+} from "#src/gift-link.ts";
 
 const ORIGIN = "https://app.example";
 const CODE = formatVoucherCode(Uint8Array.from({ length: VOUCHER_BYTES }, (_, index) => index * 7));
@@ -54,4 +59,48 @@ describe("gift links", () => {
       expect(parseGiftFragment(hash)).toEqual({ refuse: "GIFT_CODE_MISSING" });
     },
   );
+});
+
+describe("redeem links from printed vouchers", () => {
+  function fakeWindow(hash: string) {
+    const listeners: (() => void)[] = [];
+    const target = {
+      location: { hash, pathname: "/", search: "" },
+      history: {
+        state: null,
+        replaceState: (_state: unknown, _unused: string, url: string) => {
+          target.location.hash = url.slice(url.indexOf("#"));
+        },
+      },
+      addEventListener: (_type: string, listener: () => void) => {
+        listeners.push(listener);
+      },
+    };
+    const go = (next: string) => {
+      target.location.hash = next;
+      for (const listener of listeners) listener();
+    };
+    return { target: target as unknown as Window, location: target.location, go };
+  }
+
+  it("hands the code to the redeem screen and clears it from the address bar", () => {
+    const codes: string[] = [];
+    const page = fakeWindow(`#/redeem/${CODE.toLowerCase()}`);
+    listenForRedeemLinks(page.target, { set: (code) => codes.push(code) });
+    expect(codes).toEqual([CODE]);
+    expect(page.location.hash).toBe("#/redeem");
+    page.go(`#/redeem/${CODE}`);
+    expect(codes).toEqual([CODE, CODE]);
+  });
+
+  it("clears a mistyped code without handing it on, and ignores other routes", () => {
+    const codes: string[] = [];
+    const page = fakeWindow(`#/redeem/${mistype(CODE)}`);
+    listenForRedeemLinks(page.target, { set: (code) => codes.push(code) });
+    expect(page.location.hash).toBe("#/redeem");
+    page.go(`#/gift/${CODE}`);
+    page.go("#/redeem");
+    expect(codes).toEqual([]);
+    expect(page.location.hash).toBe("#/redeem");
+  });
 });

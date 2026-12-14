@@ -18,6 +18,7 @@
   "dependencies": {
     "@ckb-ccc/core": "1.23.0",
     "@payasyouask/core": "workspace:*",
-    "@payasyouask/fiber": "workspace:*"
+    "@payasyouask/fiber": "workspace:*",
+    "uqr": "0.1.3"
   }
 }
