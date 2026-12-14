@@ -60,13 +60,16 @@ const memorySpending: SpendingStore = {
   forgetSpend: () => true,
 };
 
-function fixedSession(state: ChatState): ChatSession {
+function fixedSession(state: ChatState, sent?: string[]): ChatSession {
   return {
     getState: () => state,
     subscribe: () => () => undefined,
     start: () => Promise.resolve(),
     selectModel: () => undefined,
-    send: () => Promise.resolve(),
+    send: (prompt) => {
+      sent?.push(prompt);
+      return Promise.resolve();
+    },
     checkAgain: () => Promise.resolve(),
     newChat: () => true,
     openChat: () => true,
@@ -74,13 +77,13 @@ function fixedSession(state: ChatState): ChatSession {
   };
 }
 
-async function show(state: ChatState): Promise<void> {
+async function show(state: ChatState, sent?: string[]): Promise<void> {
   await act(async () => {
     root.render(
       <I18nProvider>
         <ChatScreen
           services={{
-            session: fixedSession(state),
+            session: fixedSession(state, sent),
             history: createChatHistory(
               () => window.localStorage,
               () => 1_800_000_000_000,
@@ -119,6 +122,36 @@ afterEach(() => {
 });
 
 describe("ChatScreen", () => {
+  it("shows an attached file as a chip, and sends its text with the message", async () => {
+    const sent: string[] = [];
+    await show(READY, sent);
+    const input = container.querySelector<HTMLInputElement>('input[data-action="attach-file"]');
+    if (input === null) throw new Error("no file input");
+    Object.defineProperty(input, "files", {
+      value: [new File(["const a = 1;"], "a.js", { type: "text/javascript" })],
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(container.querySelector("[data-file-chip]")?.textContent).toContain("a.js");
+    const area = container.querySelector("textarea");
+    expect(area?.value).toBe("");
+    act(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+      setValue?.set?.call(area, "Explain it");
+      area?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[data-action="send"]')?.click();
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Explain it");
+    expect(sent[0]).toContain("[Attached file: a.js]");
+    expect(sent[0]).toContain("const a = 1;");
+    expect(container.querySelector("[data-file-chip]")).toBeNull();
+  });
+
   it("refuses to send a prompt above the cap and says by how much", async () => {
     await show(READY);
     const area = container.querySelector("textarea");
@@ -189,34 +222,5 @@ describe("ChatScreen", () => {
       "Not sent: over your daily limit for fast-chat. Nothing was paid.",
     );
     expect(await seriousViolations()).toEqual([]);
-  });
-
-  it("saves the daily and per-model limits typed in CKB, and refuses other text", async () => {
-    await show(READY);
-    const field = (name: string): HTMLInputElement => {
-      const input = container.querySelector<HTMLInputElement>(`input[name="${name}"]`);
-      if (input === null) throw new Error(`no ${name} field`);
-      return input;
-    };
-    field("daily").value = "2.5";
-    field("model:fast-chat").value = "1";
-    await act(async () => {
-      field("daily").form?.requestSubmit();
-      await Promise.resolve();
-    });
-    expect(spending.limits).toEqual({
-      dailyShannons: 250_000_000n,
-      perModelShannons: new Map([["fast-chat", 100_000_000n]]),
-    });
-    expect(container.querySelector('[data-state="limits-saved"]')).not.toBeNull();
-    field("daily").value = "lots";
-    await act(async () => {
-      field("daily").form?.requestSubmit();
-      await Promise.resolve();
-    });
-    expect(container.querySelector('[data-state="limits-invalid"]')?.getAttribute("role")).toBe(
-      "alert",
-    );
-    expect(spending.limits.dailyShannons).toBe(250_000_000n);
   });
 });

@@ -919,9 +919,12 @@ export const en = {
   "pending.openChat": "Open it in Chat",
   "confirmDelete.title": 'Delete "{title}"?',
   "chat.attach": "Attach a text file",
+  "chat.attachedFiles": "Attached files",
+  "chat.removeFile": "Remove {name}",
   "nav.collapse": "Close sidebar",
   "nav.expand": "Open sidebar",
-  "chat.attachHint": "Text or code, added to your message. A message holds up to {size} KB.",
+  "chat.attachHint":
+    "Text or code the AI reads with your message. A message holds up to {size} KB.",
   "chat.ATTACH_NOT_TEXT": "Only text and code files can be attached: no images or PDFs yet.",
   "chat.ATTACH_TOO_LARGE": "That file is larger than {size} KB: attach a smaller part of it.",
   "chat.ATTACH_UNREADABLE": "That file could not be read. Nothing was added.",

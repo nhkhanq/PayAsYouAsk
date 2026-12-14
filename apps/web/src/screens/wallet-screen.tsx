@@ -27,7 +27,10 @@ import {
   type NodeRuntime,
   type NodeStatus,
 } from "#src/node/node-runtime.ts";
+import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
+import { getPageChatSession } from "#src/chat/use-chat-session.ts";
 import { channelFunds } from "#src/images/image-session.ts";
+import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
 import { pageResellerNode } from "#src/reseller-node.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/wallet-screen.module.css";
@@ -106,6 +109,8 @@ export type WalletServices = {
   readonly saveFile: (bytes: Uint8Array, name: string) => void;
   readonly reload: () => void;
   readonly nowMs: () => number;
+  /** What paid uses may spend a day and per model; checked before every paid message. */
+  readonly limits?: { readonly store: SpendingStore; readonly models: () => readonly string[] };
   readonly intervals: WalletIntervals;
   /** Absent when the reseller's node is not configured: funding from JoyID is unavailable. */
   readonly funding?: FundFromJoyIdDeps;
@@ -187,8 +192,16 @@ function createPageServices(): WalletServices {
     return pageCkbClient;
   };
   const funding = pageFunding(runtime, ckbClient);
+  const session = getPageChatSession();
   return {
     ...(funding === undefined ? {} : { funding }),
+    limits: {
+      store: getPageSpendingStore(),
+      models: () => {
+        const { quote } = session.getState();
+        return quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : [];
+      },
+    },
     runtime,
     channelOps: () => runtime.lifecycle()?.channelOps(),
     store: getPageNodeStore(),
@@ -247,7 +260,7 @@ function Result(props: {
   );
 }
 
-type SheetId = "fund" | "withdraw" | "backup" | "restore" | "clear";
+type SheetId = "fund" | "withdraw" | "backup" | "restore" | "clear" | "limits";
 
 const SHEET_TITLES: Readonly<Record<SheetId, string>> = {
   fund: "fund-title",
@@ -255,6 +268,7 @@ const SHEET_TITLES: Readonly<Record<SheetId, string>> = {
   backup: "backup-title",
   restore: "restore-title",
   clear: "clear-title",
+  limits: "limits-title",
 };
 
 const NODE_ID_SHOWN_CHARS = 10;
@@ -418,6 +432,14 @@ export function WalletScreen({
               }}
             />
           )}
+          {services.limits === undefined ? null : (
+            <SafetyRow
+              label={t("limits.title")}
+              onOpen={() => {
+                setSheet("limits");
+              }}
+            />
+          )}
           <SafetyRow
             label={t("wallet.safety.restore")}
             onOpen={() => {
@@ -449,6 +471,16 @@ export function WalletScreen({
       <Sheet {...sheetProps("restore")}>
         <RestoreSection services={services} />
       </Sheet>
+      {services.limits === undefined ? null : (
+        <Sheet {...sheetProps("limits")}>
+          <SpendingLimitsSection
+            store={services.limits.store}
+            models={services.limits.models()}
+            nowMs={services.nowMs}
+            spendsKey={sheet ?? ""}
+          />
+        </Sheet>
+      )}
       <Sheet {...sheetProps("clear")}>
         <ClearSection services={services} status={status} backup={backup} />
       </Sheet>

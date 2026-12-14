@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatState, MessageStatus, Receipt } from "#src/chat/chat-session.ts";
+import { splitAttachments } from "#src/chat/attach-file.ts";
 import { shownPrompt } from "#src/documents/document-prompt.ts";
 import { isAppModel } from "#src/chat/service-client.ts";
 
@@ -153,7 +154,8 @@ function toJson(chats: readonly SavedChat[]): string {
 }
 
 export const chatTitle = (messages: readonly ChatMessage[]): string => {
-  const first = shownPrompt(messages[0]?.prompt ?? "")
+  const sent = splitAttachments(shownPrompt(messages[0]?.prompt ?? ""));
+  const first = (sent.text === "" ? (sent.files[0]?.name ?? "") : sent.text)
     .replaceAll(/\s+/g, " ")
     .trim();
   return first.length > TITLE_MAX_LENGTH ? `${first.slice(0, TITLE_MAX_LENGTH - 1)}…` : first;

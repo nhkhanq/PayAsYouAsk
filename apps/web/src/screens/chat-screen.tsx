@@ -6,7 +6,7 @@ import {
   PROMPT_MAX_BYTES,
   promptByteLength,
 } from "@payasyouask/core";
-import { Button, Card, Dropdown, Modal, Select, Tag } from "antd";
+import { Button, Card, Dropdown, Select, Tag } from "antd";
 import type { GetRef, MenuProps } from "antd";
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
@@ -22,7 +22,9 @@ import {
   ATTACH_ACCEPT,
   ATTACH_MAX_BYTES,
   attachRefusalOf,
+  splitAttachments,
   withAttachedFile,
+  type AttachedFile,
   type AttachRefusal,
 } from "#src/chat/attach-file.ts";
 import { getPageChatHistory, type ChatHistory } from "#src/chat/chat-history.ts";
@@ -51,7 +53,6 @@ import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/chat-screen.module.css";
-import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
 
 export type ChatServices = {
   readonly session: ChatSession;
@@ -214,6 +215,7 @@ function CopyButton({ text }: { readonly text: string }): JSX.Element {
 
 function PromptTags({ prompt }: { readonly prompt: string }): JSX.Element {
   const { t } = useI18n();
+  const attached = splitAttachments(shownPrompt(prompt));
   return (
     <>
       {isDocumentPrompt(prompt) ? (
@@ -226,8 +228,43 @@ function PromptTags({ prompt }: { readonly prompt: string }): JSX.Element {
           {t("chat.agentTag")}
         </Tag>
       ) : null}
-      {shownPrompt(prompt)}
+      {attached.text}
+      {attached.files.length === 0 ? null : (
+        <span className={styles.bubbleFiles}>
+          {attached.files.map((file) => (
+            <FileChip key={file.name} file={file} />
+          ))}
+        </span>
+      )}
     </>
+  );
+}
+
+/** An attached file as a chip: its name and size; removable while still in the composer. */
+function FileChip(props: {
+  readonly file: AttachedFile;
+  readonly onRemove?: () => void;
+}): JSX.Element {
+  const { t } = useI18n();
+  const { file, onRemove } = props;
+  const size =
+    file.bytes < 1024 ? `${String(file.bytes)} B` : `${(file.bytes / 1024).toFixed(1)} KB`;
+  return (
+    <span className={styles.fileChip} data-file-chip="">
+      <Icon name="file" size={16} />
+      <span className={styles.fileName}>{file.name}</span>
+      <span className={styles.fileSize}>{size}</span>
+      {onRemove === undefined ? null : (
+        <button
+          type="button"
+          className={styles.fileRemove}
+          aria-label={t("chat.removeFile", { name: file.name })}
+          onClick={onRemove}
+        >
+          <Icon name="close" size={12} />
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -243,7 +280,8 @@ function MessageItem(props: {
   const isWorking = IN_FLIGHT.has(message.status);
   const isDocument = isDocumentPrompt(message.prompt);
   const titled = isDocument ? splitTitle(message.answer) : undefined;
-  const title = titled?.title ?? documentTitleOf(shownPrompt(message.prompt));
+  const title =
+    titled?.title ?? documentTitleOf(splitAttachments(shownPrompt(message.prompt)).text);
   const hasAnswer = !isWorking && message.answer !== "";
   return (
     <li className={styles.turn} data-state={message.status}>
@@ -395,9 +433,11 @@ export function ChatScreen({
   const state = useChatSessionState(session);
   const [prompt, setPrompt] = useState("");
   const [isDocumentMode, setIsDocumentMode] = useState(false);
-  const [isLimitsOpen, setIsLimitsOpen] = useState(false);
   const senderRef = useRef<GetRef<typeof Sender>>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<
+    readonly { readonly name: string; readonly content: string }[]
+  >([]);
   const [attachRefusal, setAttachRefusal] = useState<AttachRefusal | "ATTACH_UNREADABLE">();
   const attach = (file: File | undefined): void => {
     if (file === undefined) return;
@@ -406,7 +446,10 @@ export function ChatScreen({
     if (refusal !== undefined) return;
     file.text().then(
       (content) => {
-        setPrompt((current) => withAttachedFile(current, file.name, content));
+        setFiles((current) => [
+          ...current.filter((listed) => listed.name !== file.name),
+          { name: file.name, content },
+        ]);
         senderRef.current?.focus();
       },
       () => {
@@ -416,8 +459,14 @@ export function ChatScreen({
   };
   const endRef = useRef<HTMLDivElement>(null);
   const { quote } = state;
-  const isTooLong = !isPromptWithinCap(prompt);
-  const canSend = quote.kind === "ready" && !state.hasPending && prompt.trim() !== "" && !isTooLong;
+  // The files go into the message only when it is sent; the composer shows them as chips.
+  const outgoing = files.reduce(
+    (text, file) => withAttachedFile(text, file.name, file.content),
+    prompt,
+  );
+  const isTooLong = !isPromptWithinCap(outgoing);
+  const canSend =
+    quote.kind === "ready" && !state.hasPending && outgoing.trim() !== "" && !isTooLong;
   const lastMessage = state.messages.at(-1);
 
   useEffect(() => {
@@ -432,12 +481,14 @@ export function ChatScreen({
   const send = (): void => {
     if (!canSend) return;
     setPrompt("");
+    setFiles([]);
+    setAttachRefusal(undefined);
     if (!isDocumentMode) {
-      void session.send(prompt);
+      void session.send(outgoing);
       return;
     }
     const isLong = documentQuoteOf(quote) !== undefined;
-    void session.send(documentPrompt(prompt, isLong), { isDocument: true });
+    void session.send(documentPrompt(outgoing, isLong), { isDocument: true });
   };
 
   const tools: MenuProps["items"] = [
@@ -468,19 +519,6 @@ export function ChatScreen({
         setIsDocumentMode(!isDocumentMode);
       },
     },
-    {
-      key: "limits",
-      icon: <Icon name="sliders" size={18} />,
-      label: (
-        <span className={styles.toolLabel}>
-          <strong>{t("limits.title")}</strong>
-          <small>{t("chat.limitsHint")}</small>
-        </span>
-      ),
-      onClick: () => {
-        setIsLimitsOpen(true);
-      },
-    },
   ];
 
   return (
@@ -508,6 +546,20 @@ export function ChatScreen({
       )}
       <div ref={endRef} />
       <div className={styles.dock}>
+        {files.length === 0 ? null : (
+          <ul className={styles.attachments} aria-label={t("chat.attachedFiles")}>
+            {files.map((file) => (
+              <li key={file.name}>
+                <FileChip
+                  file={{ name: file.name, bytes: promptByteLength(file.content) }}
+                  onRemove={() => {
+                    setFiles((current) => current.filter((listed) => listed.name !== file.name));
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
         <PromptLabel
           value={{
             label: t("chat.prompt"),
@@ -593,7 +645,7 @@ export function ChatScreen({
         {isTooLong ? (
           <p id="composer-too-long" className={styles.tooLong} role="status">
             {t("composer.tooLong", {
-              over: String(promptByteLength(prompt) - PROMPT_MAX_BYTES),
+              over: String(promptByteLength(outgoing) - PROMPT_MAX_BYTES),
             })}
           </p>
         ) : null}
@@ -604,23 +656,6 @@ export function ChatScreen({
           </p>
         )}
       </div>
-      <Modal
-        open={isLimitsOpen}
-        forceRender
-        getContainer={false}
-        footer={null}
-        aria-labelledby="limits-title"
-        onCancel={() => {
-          setIsLimitsOpen(false);
-        }}
-      >
-        <SpendingLimitsSection
-          store={services.spending}
-          models={quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : []}
-          nowMs={services.nowMs}
-          spendsKey={`${state.messages.length.toString()}:${String(state.hasPending)}`}
-        />
-      </Modal>
     </section>
   );
 }
