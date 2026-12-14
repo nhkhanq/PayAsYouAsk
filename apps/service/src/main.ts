@@ -36,6 +36,7 @@ import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
 import { createPageFetcher } from "#src/safe-fetch.ts";
 import { createTools, toolQuoteTable, type Summarizer } from "#src/tools.ts";
+import { createOpenRouterWebSearcher, type WebSearcher } from "#src/web-search.ts";
 import {
   createChatProbe,
   createLiveTables,
@@ -186,6 +187,9 @@ function summarizerFrom(
   };
 }
 
+// The cheapest curated model with tool use; Exa does the searching, it only writes the answer.
+const WEB_SEARCH_MODEL_ID = "anthropic/claude-haiku-5.5";
+
 // Tools have a gate and caps of their own, so an agent's many small calls never use up the caps
 // that bound chat and image spending. Their counts are kept in memory only.
 function toolsFor(options: {
@@ -195,15 +199,17 @@ function toolsFor(options: {
   readonly rate: () => RateReading | undefined;
   readonly isRateSimulated: boolean;
   readonly summarizer: Summarizer | undefined;
+  readonly webSearcher: WebSearcher | undefined;
   readonly pausedUntil: (nowMs: number) => number | undefined;
 }): ToolsOptions | undefined {
-  const { config, summarizer } = options;
+  const { config, summarizer, webSearcher } = options;
   if (config.toolDailyCap === 0) return undefined;
   const list = createTools({
     pages: createPageFetcher(),
     rate: options.rate,
     isRateSimulated: options.isRateSimulated,
     ...(summarizer === undefined ? {} : { summarizer }),
+    ...(webSearcher === undefined ? {} : { webSearcher }),
   });
   const book = options.bookFor(toolQuoteTable(list));
   const budget = createUsageLedger({
@@ -695,6 +701,16 @@ function main(): void {
     rate: rates.current,
     isRateSimulated,
     summarizer: summarizerFrom(chatGateway, chatPrices, config.usageLimits.freeTryModel),
+    // Only with a real provider key: a simulated price table sells no search it cannot run.
+    webSearcher:
+      isPriceSimulated || openRouterKey === undefined
+        ? undefined
+        : createOpenRouterWebSearcher({
+            baseUrl: OPENROUTER_BASE_URL,
+            providerApiKey: openRouterKey,
+            providerModelId: WEB_SEARCH_MODEL_ID,
+            fetch,
+          }),
     pausedUntil: (nowMs) => creditGuard?.pausedUntil(nowMs),
   });
   if (tools !== undefined) {
