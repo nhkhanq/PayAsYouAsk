@@ -12,7 +12,7 @@ import {
   Steps,
   Typography,
 } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import {
   AGENT_GOAL_MAX_LENGTH,
@@ -23,12 +23,20 @@ import {
   type AgentStepStatus,
   type AgentStopReason,
 } from "#src/agent/agent-run.ts";
+import {
+  getPageDocumentStore,
+  type DocumentStore,
+  type SavedDocument,
+} from "#src/agent/agent-documents.ts";
 import { getPageAgent, usePageAgentState, type PageAgent } from "#src/agent/page-agent.ts";
 import type { ChatSession } from "#src/chat/chat-session.ts";
 import { getPageChatSession, useHasPending } from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
 import { DocumentDownloads } from "#src/components/document-downloads.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
+import { ConfirmDelete } from "#src/components/confirm-delete.tsx";
+import { Icon } from "#src/components/icon.tsx";
+import { MarkdownView } from "#src/components/markdown-view.tsx";
 import { PageHeader } from "#src/components/page-header.tsx";
 import { PendingNotice } from "#src/components/pending-notice.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -66,7 +74,12 @@ const STOP_KEYS: Readonly<Record<AgentStopReason, MessageKey>> = {
 export function AgentScreen({
   agent,
   session,
-}: { readonly agent?: PageAgent; readonly session?: ChatSession } = {}): JSX.Element {
+  documents,
+}: {
+  readonly agent?: PageAgent;
+  readonly session?: ChatSession;
+  readonly documents?: DocumentStore;
+} = {}): JSX.Element {
   const { t } = useI18n();
   const status = useNodeStatus();
 
@@ -85,27 +98,156 @@ export function AgentScreen({
   const isReady = "phase" in status && status.phase === "ready";
   // A run is paid through the page's session; a test gives an agent and, if it likes, a session.
   const paidThrough = session ?? (agent === undefined ? getPageChatSession() : undefined);
-  return <AgentRunner agent={agent ?? getPageAgent()} isReady={isReady} session={paidThrough} />;
+  const kept = documents ?? (agent === undefined ? getPageDocumentStore() : undefined);
+  return (
+    <AgentRunner
+      agent={agent ?? getPageAgent()}
+      isReady={isReady}
+      session={paidThrough}
+      documents={kept}
+    />
+  );
 }
 
 function AgentRunner(props: {
   readonly agent: PageAgent;
   readonly isReady: boolean;
   readonly session: ChatSession | undefined;
+  readonly documents: DocumentStore | undefined;
 }): JSX.Element {
   const { t } = useI18n();
-  const { agent, isReady, session } = props;
+  const { agent, isReady, session, documents } = props;
   const state = usePageAgentState(agent);
+  const opened = useOpenedDocument(documents);
 
+  if (opened !== undefined && documents !== undefined) {
+    return (
+      <section className={styles.screen}>
+        <DocumentView document={opened} documents={documents} />
+      </section>
+    );
+  }
   return (
     <section className={styles.screen}>
       <PageHeader title={t("agent.title")} lead={t("agent.lead")} />
       {state === undefined ? (
-        <GoalForm agent={agent} isReady={isReady} session={session} />
+        <>
+          <GoalForm agent={agent} isReady={isReady} session={session} />
+          {documents === undefined ? null : <DocumentList documents={documents} />}
+        </>
       ) : (
         <AgentThread agent={agent} state={state} />
       )}
     </section>
+  );
+}
+
+const NO_DOCUMENTS: readonly SavedDocument[] = [];
+const noSubscribe = (): (() => void) => () => undefined;
+
+function useDocuments(documents: DocumentStore | undefined): readonly SavedDocument[] {
+  const read = (): readonly SavedDocument[] => documents?.list() ?? NO_DOCUMENTS;
+  return useSyncExternalStore(documents?.subscribe ?? noSubscribe, read, read);
+}
+
+function useOpenedDocument(documents: DocumentStore | undefined): SavedDocument | undefined {
+  const read = (): SavedDocument | undefined => documents?.opened();
+  return useSyncExternalStore(documents?.subscribe ?? noSubscribe, read, read);
+}
+
+/** The documents finished on this device: open one again, or delete it after asking. */
+function DocumentList({ documents }: { readonly documents: DocumentStore }): JSX.Element | null {
+  const { t, locale } = useI18n();
+  const saved = useDocuments(documents);
+  const [toRemove, setToRemove] = useState<SavedDocument>();
+  if (saved.length === 0) return null;
+  return (
+    <div className={styles.documents}>
+      <Typography.Title level={2} className={classNames(styles.documentsTitle)}>
+        {t("agent.documents")}
+      </Typography.Title>
+      <ul className={styles.documentList}>
+        {saved.map((document) => (
+          <li key={document.id} className={styles.documentItem}>
+            <button
+              type="button"
+              className={styles.documentOpen}
+              aria-label={t("agent.openDocument", { title: document.title })}
+              onClick={() => {
+                documents.open(document.id);
+              }}
+            >
+              <Icon name="file" size={18} />
+              <span className={styles.documentText}>
+                <span className={styles.documentName}>{document.title}</span>
+                <span className={styles.documentMeta}>
+                  {t("agent.documentMeta", {
+                    date: new Date(document.createdAtMs).toLocaleDateString(locale),
+                    paid: formatCkb(document.spentShannons),
+                  })}
+                </span>
+              </span>
+            </button>
+            <Button
+              type="text"
+              aria-label={t("agent.deleteDocument", { title: document.title })}
+              icon={<Icon name="trash" size={16} />}
+              onClick={() => {
+                setToRemove(document);
+              }}
+            />
+          </li>
+        ))}
+      </ul>
+      <ConfirmDelete
+        title={toRemove?.title}
+        body={t("confirmDelete.documentBody")}
+        onConfirm={() => {
+          if (toRemove !== undefined) documents.remove(toRemove.id);
+          setToRemove(undefined);
+        }}
+        onCancel={() => {
+          setToRemove(undefined);
+        }}
+      />
+    </div>
+  );
+}
+
+/** A finished document opened again: read it, download it as Word or PDF. */
+function DocumentView(props: {
+  readonly document: SavedDocument;
+  readonly documents: DocumentStore;
+}): JSX.Element {
+  const { t, locale } = useI18n();
+  const { document, documents } = props;
+  return (
+    <Flex vertical gap={16}>
+      <div>
+        <Button
+          type="text"
+          icon={<Icon name="back" size={16} />}
+          onClick={() => {
+            documents.close();
+          }}
+        >
+          {t("agent.backToAgent")}
+        </Button>
+      </div>
+      <PageHeader title={document.title} />
+      <Flex align="center" justify="space-between" gap={12} wrap>
+        <Typography.Text type="secondary">
+          {t("agent.documentMeta", {
+            date: new Date(document.createdAtMs).toLocaleDateString(locale),
+            paid: formatCkb(document.spentShannons),
+          })}
+        </Typography.Text>
+        <DocumentDownloads title={document.title} markdown={document.markdown} />
+      </Flex>
+      <Card className={classNames(styles.card)} data-agent-document="">
+        <MarkdownView markdown={document.markdown} />
+      </Card>
+    </Flex>
   );
 }
 

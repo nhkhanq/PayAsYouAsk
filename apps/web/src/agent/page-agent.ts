@@ -2,8 +2,10 @@
 // Each step is sent through the page's chat session: the same quote check, spending limits, saved
 // record and recovery as a message typed by hand, paid by the user's own node.
 import { useSyncExternalStore } from "react";
+import { getPageDocumentStore, type DocumentStore } from "#src/agent/agent-documents.ts";
 import {
   AGENT_MAX_STEPS,
+  agentDocument,
   estimateAgent,
   planAgent,
   writeAgent,
@@ -108,15 +110,34 @@ export function chatAgentPorts(session: ChatSession, whenReady?: WhenWalletReady
   };
 }
 
-export function createPageAgent(session: ChatSession, whenReady?: WhenWalletReady): PageAgent {
+export function createPageAgent(
+  session: ChatSession,
+  whenReady?: WhenWalletReady,
+  documents?: Pick<DocumentStore, "save">,
+  newId: () => string = () => crypto.randomUUID(),
+): PageAgent {
   let state: AgentState | undefined;
   let isStopRequested = false;
+  // Each run's document is saved once, as soon as it is finished, so New document never loses it.
+  let runId = newId();
+  let savedRunId: string | undefined;
   const listeners = new Set<() => void>();
   const notify = (): void => {
     for (const listener of listeners) listener();
   };
   const set = (next: AgentState): void => {
     state = next;
+    const file = next.output === "document" ? agentDocument(next) : undefined;
+    if (file !== undefined && savedRunId !== runId) {
+      savedRunId = runId;
+      documents?.save({
+        id: runId,
+        title: file.title,
+        goal: next.goal,
+        markdown: file.markdown,
+        spentShannons: next.spentShannons,
+      });
+    }
     notify();
   };
   const isStopped = (): boolean => isStopRequested;
@@ -144,6 +165,7 @@ export function createPageAgent(session: ChatSession, whenReady?: WhenWalletRead
       // A run gets a chat of its own: the one on screen stays saved, apart from the agent's steps.
       if (session.getState().messages.length > 0 && !session.newChat()) return;
       isStopRequested = false;
+      runId = newId();
       const input: AgentInput = {
         goal,
         ...(output === undefined ? {} : { output }),
@@ -181,7 +203,11 @@ export function createPageAgent(session: ChatSession, whenReady?: WhenWalletRead
 let pageAgent: PageAgent | undefined;
 
 export function getPageAgent(): PageAgent {
-  pageAgent ??= createPageAgent(getPageChatSession(), () => whenNodeReady(getNodeRuntime()));
+  pageAgent ??= createPageAgent(
+    getPageChatSession(),
+    () => whenNodeReady(getNodeRuntime()),
+    getPageDocumentStore(),
+  );
   return pageAgent;
 }
 

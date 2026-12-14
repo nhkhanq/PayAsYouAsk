@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askSession, NOT_SENT_RETRIES } from "#src/agent/page-agent.ts";
+import { askSession, createPageAgent, NOT_SENT_RETRIES } from "#src/agent/page-agent.ts";
 import type { ChatMessage, ChatSession, ChatState } from "#src/chat/chat-session.ts";
 
 const RECEIPT = {
@@ -114,5 +114,74 @@ describe("askSession", () => {
     );
     expect(waits).toBe(0);
     expect(checks()).toBe(0);
+  });
+});
+
+describe("createPageAgent", () => {
+  it("keeps a finished document, so starting a new one never loses it", async () => {
+    const auto = {
+      model: "auto",
+      kind: "chat" as const,
+      priceUsdMicros: 1n,
+      priceShannons: 5n,
+      feeShannons: 1n,
+      validUntilMs: Number.MAX_SAFE_INTEGER,
+    };
+    let state: ChatState = {
+      chatId: "c1",
+      quote: { kind: "ready", isSimulated: true, quotes: [auto], model: "auto", quote: auto },
+      messages: [],
+      hasPending: false,
+    };
+    const session: ChatSession = {
+      getState: () => state,
+      subscribe: () => () => undefined,
+      start: () => Promise.resolve(),
+      selectModel: () => undefined,
+      send(prompt) {
+        const answer = prompt.includes("You plan")
+          ? "1. Costs\n2. Travel"
+          : prompt.includes("title on the first line")
+            ? "# Spanish guide\nIntro"
+            : "Section text";
+        state = {
+          ...state,
+          messages: [
+            ...state.messages,
+            {
+              id: `m${String(state.messages.length)}`,
+              model: "auto",
+              prompt,
+              status: "done",
+              answer,
+              isSimulated: true,
+              receipt: { ...RECEIPT, priceShannons: 5n, feeShannons: 1n },
+            },
+          ],
+        };
+        return Promise.resolve();
+      },
+      checkAgain: () => Promise.resolve(),
+      newChat: () => true,
+      openChat: () => true,
+      stop: () => undefined,
+    };
+    const saved: { title: string; markdown: string; id: string }[] = [];
+    const agent = createPageAgent(session, undefined, { save: (document) => saved.push(document) });
+    const settle = async (): Promise<void> => {
+      for (let tries = 0; tries < 50; tries += 1)
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    agent.plan({ goal: "A Spanish guide", output: "document" });
+    await settle();
+    expect(agent.getState()?.phase).toBe("choosing");
+    agent.write(["Costs", "Travel"]);
+    await settle();
+    expect(agent.getState()?.stopReason).toBe("done");
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.title).toBe("Spanish guide");
+    expect(saved[0]?.markdown).toContain("Section text");
+    agent.reset();
+    expect(saved).toHaveLength(1);
   });
 });

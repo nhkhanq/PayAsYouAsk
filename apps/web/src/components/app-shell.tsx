@@ -2,7 +2,7 @@ import { formatCkb } from "@payasyouask/core";
 import { Button, Drawer, Layout } from "antd";
 import { useEffect, useRef, useState } from "react";
 import type { JSX, MouseEvent, ReactNode } from "react";
-import { ChatSidebar } from "#src/components/chat-sidebar.tsx";
+import { RecentsSidebar } from "#src/components/recents-sidebar.tsx";
 import styles from "#src/components/app-shell.module.css";
 import { Icon, type IconName } from "#src/components/icon.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
@@ -197,7 +197,9 @@ function Sidebar({
           ))}
         </ul>
       </nav>
-      {hasChats ? <ChatSidebar {...(onPick === undefined ? {} : { onPick })} /> : null}
+      {hasChats ? (
+        <RecentsSidebar route={route} {...(onPick === undefined ? {} : { onPick })} />
+      ) : null}
       <div className={styles.foot}>
         <Button
           type="text"

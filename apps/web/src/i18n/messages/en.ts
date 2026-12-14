@@ -929,6 +929,16 @@ export const en = {
   "chat.ATTACH_TOO_LARGE": "That file is larger than {size} KB: attach a smaller part of it.",
   "chat.ATTACH_UNREADABLE": "That file could not be read. Nothing was added.",
   "confirmDelete.confirm": "Delete",
+  "confirmDelete.documentBody":
+    "The document is removed from this device for good. Files you already downloaded stay yours.",
+  "agent.documents": "Your documents",
+  "agent.documentsEmpty": "Documents the agent finishes are kept here.",
+  "build.newApp": "New app",
+  "build.recentEmpty": "Apps you build are kept here.",
+  "agent.openDocument": "Open {title}",
+  "agent.deleteDocument": "Delete {title}",
+  "agent.documentMeta": "{date} · paid {paid}",
+  "agent.backToAgent": "All documents",
   "confirmDelete.cancel": "Keep it",
   "confirmDelete.chatBody":
     "The chat and its answers are removed from this device for good. Payments already made stay paid.",

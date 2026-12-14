@@ -3,6 +3,7 @@ import axe from "axe-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createDocumentStore, type DocumentStore } from "#src/agent/agent-documents.ts";
 import type { AgentState } from "#src/agent/agent-run.ts";
 import type { PageAgent } from "#src/agent/page-agent.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
@@ -49,11 +50,11 @@ function fakeAgent(state: AgentState | undefined) {
   return { agent, written };
 }
 
-async function show(agent: PageAgent): Promise<void> {
+async function show(agent: PageAgent, documents?: DocumentStore): Promise<void> {
   await act(async () => {
     root.render(
       <I18nProvider>
-        <AgentScreen agent={agent} />
+        <AgentScreen agent={agent} {...(documents === undefined ? {} : { documents })} />
       </I18nProvider>,
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -104,5 +105,59 @@ describe("AgentScreen", () => {
         .filter((violation) => ["serious", "critical"].includes(violation.impact ?? ""))
         .map((violation) => violation.id),
     ).toEqual([]);
+  });
+});
+
+function memoryStorage(): Storage {
+  const items = new Map<string, string>();
+  return {
+    get length() {
+      return items.size;
+    },
+    clear: () => {
+      items.clear();
+    },
+    getItem: (key) => items.get(key) ?? null,
+    key: (index) => [...items.keys()][index] ?? null,
+    removeItem: (key) => {
+      items.delete(key);
+    },
+    setItem: (key, value) => {
+      items.set(key, value);
+    },
+  };
+}
+
+describe("AgentScreen: documents kept on this device", () => {
+  it("lists finished documents, opens one to read and download, and goes back", async () => {
+    const storage = memoryStorage();
+    const documents = createDocumentStore(
+      () => storage,
+      () => 1_800_000_000_000,
+    );
+    documents.save({
+      id: "d1",
+      title: "Learning Spanish",
+      goal: "A guide",
+      markdown: "Intro text\n\n## Costs\nSome costs",
+      spentShannons: 12n * CKB,
+    });
+    await show(fakeAgent(undefined).agent, documents);
+    const open = container.querySelector<HTMLButtonElement>('[aria-label="Open Learning Spanish"]');
+    expect(open).not.toBeNull();
+    await act(async () => {
+      open?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector("h1")?.textContent).toBe("Learning Spanish");
+    expect(container.querySelector("[data-agent-document]")?.textContent).toContain("Some costs");
+    await act(async () => {
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "All documents")
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector("[data-agent-document]")).toBeNull();
+    expect(container.querySelector("textarea")).not.toBeNull();
   });
 });

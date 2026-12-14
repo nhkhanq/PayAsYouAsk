@@ -98,6 +98,19 @@ describe("chat history", () => {
     expect(history.load("c2")).toBeUndefined();
   });
 
+  it("leaves agent steps out, and hides chats saved earlier that held nothing else", () => {
+    const storage = memoryStorage();
+    const history = createChatHistory(
+      () => storage,
+      () => 10,
+    );
+    const step: ChatMessage = { ...PAID, id: "m2", prompt: "[Agent] Plan: a guide\n\nWrite it" };
+    history.save("c1", [PAID, step]);
+    expect(history.load("c1")?.map((message) => message.id)).toEqual(["m1"]);
+    history.save("c2", [step]);
+    expect(history.list().map((chat) => chat.id)).toEqual(["c1"]);
+  });
+
   it("keeps the newest chats only and reads damaged storage as empty", () => {
     const storage = memoryStorage();
     let now = 0;

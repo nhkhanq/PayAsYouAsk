@@ -1,6 +1,6 @@
 import type { ChatMessage, ChatState, MessageStatus, Receipt } from "#src/chat/chat-session.ts";
 import { splitAttachments } from "#src/chat/attach-file.ts";
-import { shownPrompt } from "#src/documents/document-prompt.ts";
+import { isAgentPrompt, shownPrompt } from "#src/documents/document-prompt.ts";
 import { isAppModel } from "#src/chat/service-client.ts";
 
 export const CHAT_HISTORY_KEY = "payasyouask.chat-history.v1";
@@ -153,6 +153,10 @@ function toJson(chats: readonly SavedChat[]): string {
   });
 }
 
+/** A message typed in Chat: not a step an agent or the app builder paid for. */
+const isChatMessage = (message: ChatMessage): boolean =>
+  !isAppModel(message.model) && !isAgentPrompt(message.prompt);
+
 export const chatTitle = (messages: readonly ChatMessage[]): string => {
   const sent = splitAttachments(shownPrompt(messages[0]?.prompt ?? ""));
   const first = (sent.text === "" ? (sent.files[0]?.name ?? "") : sent.text)
@@ -167,7 +171,10 @@ export function createChatHistory(storage: () => Storage, nowMs: () => number): 
 
   function read(): SavedChat[] {
     try {
-      return readChats(storage().getItem(CHAT_HISTORY_KEY));
+      // Chats saved before agent steps were left out keep only what was typed in Chat.
+      return readChats(storage().getItem(CHAT_HISTORY_KEY))
+        .map((chat) => ({ ...chat, messages: chat.messages.filter(isChatMessage) }))
+        .filter((chat) => chat.messages.length > 0);
     } catch {
       // Converted to an empty history: storage can be blocked, and chatting still works.
       return [];
@@ -202,9 +209,10 @@ export function createChatHistory(storage: () => Storage, nowMs: () => number): 
     },
     load: (chatId) => read().find((chat) => chat.id === chatId)?.messages,
     save(chatId, messages) {
-      // An app step carries a whole project and would crowd out every other chat.
+      // Agent and app steps belong to their own screens, which keep the document or the app;
+      // an app step would also crowd out every other chat with a whole project.
       const settled = messages
-        .filter((message) => !IN_FLIGHT.has(message.status) && !isAppModel(message.model))
+        .filter((message) => !IN_FLIGHT.has(message.status) && isChatMessage(message))
         .slice(-MAX_SAVED_MESSAGES);
       if (settled.length === 0) return;
       const others = read().filter((chat) => chat.id !== chatId);
