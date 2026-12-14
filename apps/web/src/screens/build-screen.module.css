@@ -165,6 +165,62 @@
   min-width: 0;
 }
 
+.runPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.runScroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+}
+
+/* On a phone the box to ask for a change sits at the bottom of the screen while the steps scroll. */
+.runDock {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  background: var(--surface);
+}
+
+/* On a wide screen both columns stay in view: the steps scroll inside theirs, the preview stays put. */
+@media (min-width: 900px) {
+  .side,
+  .main {
+    position: sticky;
+    top: 0;
+  }
+
+  .side {
+    height: calc(100dvh - 2 * var(--space-6));
+  }
+
+  .runPanel {
+    height: 100%;
+  }
+
+  .runScroll {
+    flex: 1;
+    padding-right: var(--space-1);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .runDock {
+    position: static;
+    padding-bottom: 0;
+    border-top: var(--border-width) solid var(--border);
+    background: none;
+  }
+}
+
 .screen .card {
   border-radius: var(--radius-card);
 }
@@ -281,7 +337,7 @@
 
 .code {
   display: grid;
-  grid-template-columns: minmax(140px, 200px) minmax(0, 1fr);
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
   gap: var(--space-3);
   min-height: 360px;
 }
@@ -292,8 +348,21 @@
   gap: var(--space-1);
 }
 
+.tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .fileButton {
-  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 32px;
   padding: var(--space-1) var(--space-3);
   overflow: hidden;
   border: 0;
@@ -349,4 +418,38 @@
 
 .screen .waiting {
   border-color: var(--aqua-600);
+}
+
+.folderButton {
+  color: var(--text);
+  font-weight: var(--weight-bold);
+}
+
+.treeName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chevron {
+  display: inline-flex;
+  transform: rotate(-90deg);
+  transition: transform var(--duration-quick) var(--ease-out);
+}
+
+.chevron[data-open] {
+  transform: none;
+}
+
+.sourcePane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.breadcrumb {
+  margin: 0;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }

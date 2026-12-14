@@ -1,5 +1,5 @@
-// The sidebar's recent list follows the screen: chats in Chat, finished documents in Agent, apps in
-// Build. Each list starts something new of its own kind and opens what it lists.
+// The sidebar's recent list follows the screen: chats in Chat, pictures in Images, finished
+// documents in Agent, apps in Build. Each list starts something new of its own kind and opens what it lists.
 import { Button } from "antd";
 import { useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
@@ -7,6 +7,8 @@ import { getPageDocumentStore, type SavedDocument } from "#src/agent/agent-docum
 import { getPageAgent } from "#src/agent/page-agent.ts";
 import type { ProjectSummary } from "#src/builder/builder-store.ts";
 import { getPageBuilder, usePageBuilderView } from "#src/builder/page-builder.ts";
+import { getPageImageGallery, type SavedImage } from "#src/images/image-gallery.ts";
+import { imageAnchor } from "#src/screens/images-screen.tsx";
 import { classNames } from "#src/class-names.ts";
 import styles from "#src/components/chat-sidebar.module.css";
 import { ChatSidebar } from "#src/components/chat-sidebar.tsx";
@@ -163,12 +165,54 @@ function AppRecents({ onPick }: { readonly onPick?: (() => void) | undefined }):
   );
 }
 
+function ImageRecents({ onPick }: { readonly onPick?: (() => void) | undefined }): JSX.Element {
+  const { t } = useI18n();
+  const gallery = getPageImageGallery();
+  const kept = useSyncExternalStore(gallery.subscribe, gallery.list, gallery.list);
+  const [shownId, setShownId] = useState<string>();
+  return (
+    <RecentList
+      itemKey="image"
+      newLabel={t("images.newImage")}
+      onNew={() => {
+        goTo("images");
+        onPick?.();
+        // The prompt box is where a new picture starts.
+        setTimeout(() => {
+          document.querySelector<HTMLTextAreaElement>("#main textarea")?.focus();
+        }, 0);
+      }}
+      heading={t("images.kept")}
+      empty={t("images.keptEmpty")}
+      items={kept.map((image: SavedImage) => ({ id: image.id, title: image.prompt }))}
+      activeId={shownId}
+      onOpen={(id) => {
+        setShownId(id);
+        goTo("images");
+        onPick?.();
+        // Once the Images screen is shown, its card for this picture is brought into view.
+        setTimeout(() => {
+          document
+            .getElementById(imageAnchor(id))
+            ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 50);
+      }}
+      onRemove={(id) => {
+        void gallery.remove(id);
+      }}
+      removeLabel={(title) => t("images.deleteKept", { title })}
+      removeBody={t("confirmDelete.imageBody")}
+    />
+  );
+}
+
 export function RecentsSidebar(props: {
   readonly route: RouteId;
   readonly onPick?: (() => void) | undefined;
 }): JSX.Element {
   const pick = props.onPick === undefined ? {} : { onPick: props.onPick };
   if (props.route === "agent") return <DocumentRecents {...pick} />;
+  if (props.route === "images") return <ImageRecents {...pick} />;
   if (props.route === "build") return <AppRecents {...pick} />;
   return <ChatSidebar {...pick} />;
 }

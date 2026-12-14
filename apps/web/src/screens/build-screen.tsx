@@ -41,6 +41,7 @@ import {
   PREVIEW_SANDBOX,
   type PreviewMessage,
 } from "#src/builder/preview-host.ts";
+import { fileTree, type TreeNode } from "#src/builder/file-tree.ts";
 import { orderedPaths, type ProjectFiles } from "#src/builder/project.ts";
 import type { ShareResult } from "#src/builder/share-client.ts";
 import type { ChatSession, QuoteView } from "#src/chat/chat-session.ts";
@@ -562,125 +563,130 @@ function RunPanel(props: {
     if (isStarted) setInstruction("");
   };
 
+  // The steps scroll on their own; the box to ask for a change stays at the bottom, in view.
   return (
-    <Flex vertical gap={16}>
-      <div>
-        <Typography.Text type="secondary" className={classNames(styles.label)}>
-          {t("build.request")}
-        </Typography.Text>
-        <Bubble placement="end" variant="filled" shape="corner" content={state.request} />
-      </div>
-      <Card size="small" className={classNames(styles.card)}>
-        <div role="status" data-phase={state.phase}>
-          <Flex justify="space-between" gap={8}>
-            <Typography.Text strong>
-              {t("agent.spent", { spent: formatCkb(state.spentShannons) })}
-            </Typography.Text>
-            <Typography.Text type="secondary">
-              {t("agent.ofBudget", { budget: formatCkb(state.budgetShannons) })}
-            </Typography.Text>
-          </Flex>
-          <Progress
-            percent={percent}
-            showInfo={false}
-            size="small"
-            aria-label={t("build.budgetTitle")}
-          />
-          <Typography.Text type="secondary" data-total-paid="">
-            {t("build.totalPaid", { total: formatCkb(totalPaid) })}
+    <div className={styles.runPanel}>
+      <div className={styles.runScroll}>
+        <div>
+          <Typography.Text type="secondary" className={classNames(styles.label)}>
+            {t("build.request")}
           </Typography.Text>
+          <Bubble placement="end" variant="filled" shape="corner" content={state.request} />
         </div>
-      </Card>
-      <Steps
-        orientation="vertical"
-        size="small"
-        items={state.steps.map((step, index) => ({
-          key: `${String(index)}-${step.kind}`,
-          title: stepTitle(t, step),
-          status: STEP_STATUS[step.status],
-          content: <StepDetail step={step} />,
-        }))}
-      />
-      <WaitingCard builder={builder} view={view} state={state} />
-      {isRunning ? null : (
-        <ResumeBuildCard builder={builder} state={state} codeCeiling={codeCeiling} />
-      )}
-      {state.isChecking === true ? (
-        <Bubble
-          placement="start"
-          variant="borderless"
-          avatar={<LogoMark size={28} mood="think" />}
-          content={t("build.checking")}
-          loading
-        />
-      ) : null}
-      {stopReason === undefined ? null : (
-        <Alert
-          type={stopReason === "done" ? "success" : "warning"}
-          showIcon
-          data-stop={stopReason}
-          title={
-            stopReason === "still-broken"
-              ? t("build.stop.stillBroken", { count: String(MAX_FIX_STEPS) })
-              : t(STOP_KEYS[stopReason])
-          }
-        />
-      )}
-      {state.problems.length === 0 || isRunning ? null : (
-        <Collapse
-          size="small"
-          items={[
-            {
-              key: PROBLEMS_PANEL,
-              label: t("build.problems"),
-              children: (
-                <ul className={styles.problems}>
-                  {state.problems.map((problem, index) => (
-                    <li key={`${String(index)}-${problem}`}>{problem}</li>
-                  ))}
-                </ul>
-              ),
-            },
-          ]}
-        />
-      )}
-      {isRunning ? (
-        <Button
-          danger
-          disabled={view.isStopping}
-          onClick={() => {
-            builder.stop();
-          }}
-        >
-          {t(view.isStopping ? "agent.stopping" : "agent.stopButton")}
-        </Button>
-      ) : (
-        <Sender
-          className={classNames(styles.sender)}
-          value={instruction}
-          placeholder={t("build.changePlaceholder")}
-          autoSize={{ minRows: 1, maxRows: 5 }}
-          onChange={(value) => {
-            setInstruction(value.slice(0, BUILD_REQUEST_MAX_LENGTH));
-          }}
-          onSubmit={change}
-          suffix={(_, { components }) => (
-            <components.SendButton
-              aria-label={t("build.change")}
-              disabled={instruction.trim() === ""}
+        <Card size="small" className={classNames(styles.card)}>
+          <div role="status" data-phase={state.phase}>
+            <Flex justify="space-between" gap={8}>
+              <Typography.Text strong>
+                {t("agent.spent", { spent: formatCkb(state.spentShannons) })}
+              </Typography.Text>
+              <Typography.Text type="secondary">
+                {t("agent.ofBudget", { budget: formatCkb(state.budgetShannons) })}
+              </Typography.Text>
+            </Flex>
+            <Progress
+              percent={percent}
+              showInfo={false}
+              size="small"
+              aria-label={t("build.budgetTitle")}
             />
-          )}
+            <Typography.Text type="secondary" data-total-paid="">
+              {t("build.totalPaid", { total: formatCkb(totalPaid) })}
+            </Typography.Text>
+          </div>
+        </Card>
+        <Steps
+          orientation="vertical"
+          size="small"
+          items={state.steps.map((step, index) => ({
+            key: `${String(index)}-${step.kind}`,
+            title: stepTitle(t, step),
+            status: STEP_STATUS[step.status],
+            content: <StepDetail step={step} />,
+          }))}
         />
-      )}
-      {isRunning || changeEstimate === undefined ? null : (
-        <Typography.Text type="secondary" data-change-note="">
-          {t("build.changeNote", {
-            typical: formatCkb(changeEstimate.typicalShannons),
-            max: formatCkb(changeEstimate.maxShannons),
-          })}
-        </Typography.Text>
-      )}
-    </Flex>
+        <WaitingCard builder={builder} view={view} state={state} />
+        {isRunning ? null : (
+          <ResumeBuildCard builder={builder} state={state} codeCeiling={codeCeiling} />
+        )}
+        {state.isChecking === true ? (
+          <Bubble
+            placement="start"
+            variant="borderless"
+            avatar={<LogoMark size={28} mood="think" />}
+            content={t("build.checking")}
+            loading
+          />
+        ) : null}
+        {stopReason === undefined ? null : (
+          <Alert
+            type={stopReason === "done" ? "success" : "warning"}
+            showIcon
+            data-stop={stopReason}
+            title={
+              stopReason === "still-broken"
+                ? t("build.stop.stillBroken", { count: String(MAX_FIX_STEPS) })
+                : t(STOP_KEYS[stopReason])
+            }
+          />
+        )}
+        {state.problems.length === 0 || isRunning ? null : (
+          <Collapse
+            size="small"
+            items={[
+              {
+                key: PROBLEMS_PANEL,
+                label: t("build.problems"),
+                children: (
+                  <ul className={styles.problems}>
+                    {state.problems.map((problem, index) => (
+                      <li key={`${String(index)}-${problem}`}>{problem}</li>
+                    ))}
+                  </ul>
+                ),
+              },
+            ]}
+          />
+        )}
+      </div>
+      <div className={styles.runDock}>
+        {isRunning ? (
+          <Button
+            danger
+            disabled={view.isStopping}
+            onClick={() => {
+              builder.stop();
+            }}
+          >
+            {t(view.isStopping ? "agent.stopping" : "agent.stopButton")}
+          </Button>
+        ) : (
+          <Sender
+            className={classNames(styles.sender)}
+            value={instruction}
+            placeholder={t("build.changePlaceholder")}
+            autoSize={{ minRows: 1, maxRows: 5 }}
+            onChange={(value) => {
+              setInstruction(value.slice(0, BUILD_REQUEST_MAX_LENGTH));
+            }}
+            onSubmit={change}
+            suffix={(_, { components }) => (
+              <components.SendButton
+                aria-label={t("build.change")}
+                disabled={instruction.trim() === ""}
+              />
+            )}
+          />
+        )}
+        {isRunning || changeEstimate === undefined ? null : (
+          <Typography.Text type="secondary" data-change-note="">
+            {t("build.changeNote", {
+              typical: formatCkb(changeEstimate.typicalShannons),
+              max: formatCkb(changeEstimate.maxShannons),
+            })}
+          </Typography.Text>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -932,30 +938,82 @@ function CodePanel({ files }: { readonly files: ProjectFiles }): JSX.Element {
   const { t } = useI18n();
   const paths = orderedPaths(files);
   const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const tree = fileTree(paths);
   const shown = picked !== undefined && paths.includes(picked) ? picked : paths[0];
   if (shown === undefined) {
     return <Typography.Text type="secondary">{t("build.noFiles")}</Typography.Text>;
   }
+  const toggle = (path: string): void => {
+    setClosed((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+  const renderNodes = (nodes: readonly TreeNode[], depth: number): JSX.Element => (
+    <ul className={styles.tree} role={depth === 0 ? "tree" : "group"}>
+      {nodes.map((node) => {
+        const indent = {
+          paddingInlineStart: `calc(${String(depth)} * var(--space-4) + var(--space-2))`,
+        };
+        if (node.kind === "file") {
+          return (
+            <li key={node.path} role="treeitem" aria-selected={node.path === shown}>
+              <button
+                type="button"
+                className={styles.fileButton}
+                style={indent}
+                aria-current={node.path === shown ? "true" : undefined}
+                title={node.path}
+                onClick={() => {
+                  setPicked(node.path);
+                }}
+              >
+                <Icon name="file" size={14} />
+                <span className={styles.treeName}>{node.name}</span>
+              </button>
+            </li>
+          );
+        }
+        const isOpen = !closed.has(node.path);
+        return (
+          <li key={node.path} role="treeitem" aria-expanded={isOpen} aria-selected={false}>
+            <button
+              type="button"
+              className={classNames(styles.fileButton, styles.folderButton)}
+              style={indent}
+              title={node.path}
+              onClick={() => {
+                toggle(node.path);
+              }}
+            >
+              <span className={styles.chevron} data-open={isOpen ? "" : undefined}>
+                <Icon name="chevron" size={12} />
+              </span>
+              <Icon name="folder" size={14} />
+              <span className={styles.treeName}>{node.name}</span>
+            </button>
+            {isOpen ? renderNodes(node.children, depth + 1) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
     <div className={styles.code}>
       <nav aria-label={t("build.files")} className={styles.fileList}>
-        {paths.map((path) => (
-          <button
-            key={path}
-            type="button"
-            className={styles.fileButton}
-            aria-current={path === shown ? "true" : undefined}
-            onClick={() => {
-              setPicked(path);
-            }}
-          >
-            {path}
-          </button>
-        ))}
+        {renderNodes(tree, 0)}
       </nav>
-      <pre className={styles.source} tabIndex={0} aria-label={shown}>
-        <code>{files[shown]}</code>
-      </pre>
+      <div className={styles.sourcePane}>
+        <p className={styles.breadcrumb} translate="no">
+          {shown.split("/").join(" / ")}
+        </p>
+        <pre className={styles.source} tabIndex={0} aria-label={shown}>
+          <code>{files[shown]}</code>
+        </pre>
+      </div>
     </div>
   );
 }

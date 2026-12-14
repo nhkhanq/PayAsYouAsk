@@ -83,6 +83,8 @@ export type ImageSessionPorts = {
   readonly readStatus: (paymentHash: string) => Promise<ImageJobStatus>;
   readonly fetchImage: (paymentHash: string, authorization: string) => Promise<ImageContent>;
   readonly showImage: (image: Blob) => string;
+  /** Keeps a delivered picture on this device, so a reload never loses one that was paid for. */
+  readonly keepImage?: (item: ImageItem, image: Blob) => void;
   readonly holdRoute: () => Promise<PinnedRoute | undefined>;
   readonly pay: (input: PayInput) => Promise<LifecyclePayResult>;
   readonly waitForPayment: (paymentHash: string) => Promise<WaitResult>;
@@ -220,6 +222,13 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
     }
     if ("ok" in content) {
       const imageUrl = ports.showImage(content.ok);
+      const shown = state.items.find((item) => item.id === record.id);
+      if (shown !== undefined) {
+        ports.keepImage?.(
+          { ...shown, status: "delivered", receipt, imageType: content.ok.type },
+          content.ok,
+        );
+      }
       end(record.id, {
         status: "delivered",
         receipt,

@@ -240,3 +240,32 @@ describe("bundleProject: React with TypeScript", () => {
     expect(moduleCode(html, "src/App.tsx")).toContain("throw new SyntaxError");
   });
 });
+
+describe("the preview's error bridge", () => {
+  it("passes the app's errors to the builder, and leaves out a browser extension's", () => {
+    const { html } = bundleProject({ "index.html": "<p>x</p>" }, { isPreview: true });
+    const bridge =
+      [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+        .map((match) => match[1] ?? "")
+        .find((code) => code.includes("isExtension")) ?? "";
+    const listeners = new Map<string, (event: unknown) => void>();
+    const posted: string[] = [];
+    const fakeWindow = {
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
+        listeners.set(type, listener);
+      },
+    };
+    const fakeParent = {
+      postMessage: (data: { readonly message: string }) => {
+        posted.push(data.message);
+      },
+    };
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- runs the page's own bridge
+    const run = new Function("window", "parent", "console", bridge) as (...args: unknown[]) => void;
+    run(fakeWindow, fakeParent, { error: () => undefined });
+    listeners.get("unhandledrejection")?.({ reason: new Error("Failed to connect to MetaMask") });
+    listeners.get("error")?.({ message: "x", filename: "chrome-extension://abc/inpage.js" });
+    listeners.get("unhandledrejection")?.({ reason: new Error("score is not defined") });
+    expect(posted).toEqual(["Unhandled promise rejection: score is not defined"]);
+  });
+});

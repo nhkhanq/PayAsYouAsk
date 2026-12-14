@@ -20,6 +20,7 @@ import {
 import { getNodeRuntime } from "#src/node/node-runtime.ts";
 import { configuredResellerNode } from "#src/redeem/reseller-node.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
+import { getPageImageGallery } from "#src/images/image-gallery.ts";
 
 const PAGE_INTERVALS: ImageIntervals = {
   statusPollMs: 2000,
@@ -48,6 +49,20 @@ function createPagePorts(): ImageSessionPorts {
     fetchImage: (hash, authorization) =>
       fetchImageContent(browserFetch, SERVICE_PROXY_PATH, hash, authorization),
     showImage: (image) => URL.createObjectURL(image),
+    keepImage: (item, image) => {
+      // Not kept is not lost: the picture stays on screen until the page closes.
+      getPageImageGallery()
+        .save({
+          id: item.id,
+          model: item.model,
+          prompt: item.prompt,
+          createdAtMs: Date.now(),
+          blob: image,
+          imageType: item.imageType ?? image.type,
+          ...(item.receipt === undefined ? {} : { receipt: item.receipt }),
+        })
+        .catch(() => undefined);
+    },
     holdRoute: async () => {
       if ("refuse" in reseller || servicePubkey === undefined) return undefined;
       const resellerPubkey = reseller.ok.pubkey;

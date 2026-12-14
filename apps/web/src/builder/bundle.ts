@@ -167,6 +167,11 @@ const ERROR_BRIDGE = `(function () {
   function post(kind, message) {
     try { parent.postMessage({ source: "${PREVIEW_MESSAGE_SOURCE}", kind: kind, message: String(message).slice(0, 2000) }, "*"); } catch (ignored) {}
   }
+  // Browser extensions (wallets such as MetaMask) run their own code in every frame: their errors
+  // are not the app's, and a fix step could do nothing about them.
+  function isExtension(text) {
+    return /-extension:\\/\\/|MetaMask|ethereum/i.test(String(text || ""));
+  }
   function where(file, line) {
     if (!file || file.indexOf("data:") === 0) return "";
     return " (" + String(file).split("/").pop().slice(0, 60) + ":" + line + ")";
@@ -177,15 +182,18 @@ const ERROR_BRIDGE = `(function () {
       post("error", "Could not load " + String(target.src || target.href).slice(0, 200));
       return;
     }
+    if (isExtension(event.filename) || isExtension(event.message) || isExtension(event.error && event.error.stack)) return;
     post("error", (event.message || "Error") + where(event.filename, event.lineno));
   }, true);
   window.addEventListener("unhandledrejection", function (event) {
     var reason = event.reason;
+    if (isExtension(reason && reason.stack) || isExtension(reason && reason.message) || isExtension(reason)) return;
     post("error", "Unhandled promise rejection: " + (reason && reason.message ? reason.message : reason));
   });
   var original = console.error;
   console.error = function () {
-    post("error", Array.prototype.map.call(arguments, String).join(" "));
+    var text = Array.prototype.map.call(arguments, String).join(" ");
+    if (!isExtension(text)) post("error", text);
     return original.apply(console, arguments);
   };
   window.addEventListener("load", function () { post("loaded", ""); });

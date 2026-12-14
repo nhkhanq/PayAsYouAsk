@@ -7,7 +7,7 @@ import {
 } from "@payasyouask/core";
 import { Sender, Welcome } from "@ant-design/x";
 import { Button, Card, Select } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import type { QuoteView } from "#src/chat/chat-session.ts";
 import {
@@ -15,6 +15,11 @@ import {
   ratioFromPrompt,
   type ImageAspectRatio,
 } from "#src/images/aspect-ratio.ts";
+import {
+  getPageImageGallery,
+  type ImageGallery,
+  type SavedImage,
+} from "#src/images/image-gallery.ts";
 import type { ImageItem, ImageSession, ImageStatus } from "#src/images/image-session.ts";
 import { getPageImageSession, useImageSessionState } from "#src/images/use-image-session.ts";
 import { classNames } from "#src/class-names.ts";
@@ -31,7 +36,11 @@ import type { MessageKey } from "#src/i18n/messages.ts";
 import styles from "#src/screens/chat-screen.module.css";
 import own from "#src/screens/images-screen.module.css";
 
-export type ImageServices = { readonly session: ImageSession };
+export type ImageServices = {
+  readonly session: ImageSession;
+  /** Pictures kept on this device from earlier visits; none when left out. */
+  readonly gallery?: ImageGallery;
+};
 
 type Tone = "paid" | "pending" | "unknown" | "refused";
 
@@ -84,8 +93,50 @@ const QUOTE_KEYS: Readonly<Record<Exclude<QuoteView["kind"], "ready">, MessageKe
 let pageImageServices: ImageServices | undefined;
 
 function pageServices(): ImageServices {
-  pageImageServices ??= { session: getPageImageSession() };
+  pageImageServices ??= { session: getPageImageSession(), gallery: getPageImageGallery() };
   return pageImageServices;
+}
+
+/** The element a picture's card is, so the sidebar can bring it into view. */
+export const imageAnchor = (id: string): string => `image-${id}`;
+
+const NO_SAVED: readonly SavedImage[] = [];
+const noSubscribe = (): (() => void) => () => undefined;
+
+/** Kept pictures not on screen from this visit, as items, each with a URL of its own. */
+function useKeptImages(
+  gallery: ImageGallery | undefined,
+  shown: readonly ImageItem[],
+): readonly ImageItem[] {
+  const read = (): readonly SavedImage[] => gallery?.list() ?? NO_SAVED;
+  const kept = useSyncExternalStore(gallery?.subscribe ?? noSubscribe, read, read);
+  const urls = useMemo(
+    () => new Map(kept.map((image) => [image.id, URL.createObjectURL(image.blob)])),
+    [kept],
+  );
+  useEffect(
+    () => () => {
+      for (const url of urls.values()) URL.revokeObjectURL(url);
+    },
+    [urls],
+  );
+  const onScreen = new Set(shown.map((item) => item.id));
+  return [...kept]
+    .reverse()
+    .filter((image) => !onScreen.has(image.id))
+    .map((image): ImageItem => {
+      const imageUrl = urls.get(image.id);
+      return {
+        id: image.id,
+        model: image.model,
+        prompt: image.prompt,
+        status: "delivered" as const,
+        imageType: image.imageType,
+        isSimulated: false,
+        ...(imageUrl === undefined ? {} : { imageUrl }),
+        ...(image.receipt === undefined ? {} : { receipt: image.receipt }),
+      };
+    });
 }
 
 function statusKey(item: ImageItem): MessageKey {
@@ -152,7 +203,7 @@ function ImageEntry(props: {
   const amount = formatCkb(item.holdShannons ?? 0n);
   const isMaking = view.tone === "pending";
   return (
-    <li className={own.entry} data-state={item.status}>
+    <li className={own.entry} data-state={item.status} id={imageAnchor(item.id)}>
       <Card
         className={classNames(own.card)}
         cover={
@@ -220,6 +271,9 @@ export function ImagesScreen({
   const { t } = useI18n();
   const { session } = services;
   const state = useImageSessionState(session);
+  const saved = useKeptImages(services.gallery, state.items);
+  // Kept pictures from earlier first, oldest at the top, then this visit's, as they were asked.
+  const items = [...saved, ...state.items];
   const [prompt, setPrompt] = useState("");
   // Auto takes the shape a size in the prompt asks for, else square.
   const [ratio, setRatio] = useState<ImageAspectRatio | typeof AUTO_RATIO>(AUTO_RATIO);
@@ -245,7 +299,7 @@ export function ImagesScreen({
       <h1 className={styles.srTitle} tabIndex={-1}>
         {t("images.title")}
       </h1>
-      {state.items.length === 0 ? (
+      {items.length === 0 ? (
         <div className={styles.welcome}>
           <Welcome
             variant="borderless"
@@ -256,7 +310,7 @@ export function ImagesScreen({
         </div>
       ) : (
         <ol className={own.gallery} aria-label={t("images.gallery")}>
-          {state.items.map((item) => (
+          {items.map((item) => (
             <ImageEntry key={item.id} item={item} onCheckAgain={() => void session.checkAgain()} />
           ))}
         </ol>

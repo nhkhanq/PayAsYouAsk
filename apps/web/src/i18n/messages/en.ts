@@ -944,6 +944,12 @@ export const en = {
   "confirmDelete.documentBody":
     "The document is removed from this device for good. Files you already downloaded stay yours.",
   "agent.documents": "Your documents",
+  "images.newImage": "New image",
+  "images.kept": "Your images",
+  "images.keptEmpty": "Pictures you make are kept here, on this device.",
+  "images.deleteKept": "Delete {title}",
+  "confirmDelete.imageBody":
+    "The picture is removed from this device for good. Files you already saved stay yours.",
   "agent.more.body":
     "The next part needs about {needed} more than you approved. Everything written so far is kept.",
   "agent.resume.title": "{count} parts left to write",
