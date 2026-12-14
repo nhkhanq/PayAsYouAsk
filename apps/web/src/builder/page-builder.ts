@@ -7,6 +7,8 @@ import {
   buildApp,
   changeApp,
   estimateBuild,
+  filesLeft,
+  resumeBuild,
   type BuildInput,
   type BuildKind,
   type BuildPorts,
@@ -62,6 +64,8 @@ export type PageBuilder = {
   readonly remove: (id: string) => Promise<void>;
   /** Makes an earlier version the current files again, kept as a version of its own. */
   readonly restore: (versionIndex: number) => void;
+  /** Continues a stopped build with the files it has not written, within their estimate. */
+  readonly resume: () => boolean;
   readonly share: () => Promise<ShareResult>;
 };
 
@@ -346,6 +350,18 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
         view = withoutProject(view);
       }
       setView({ ...view, recent: await store.list() });
+    },
+    resume() {
+      const current = view.project;
+      if (current?.state.phase !== "finished") return false;
+      const left = filesLeft(current.state);
+      const codeCeiling = basePorts().ceilingShannons("code");
+      if (left.length === 0 || codeCeiling === undefined || !canRun()) return false;
+      const budget = estimateBuild(left.length, codeCeiling).maxShannons;
+      run((ports) =>
+        resumeBuild(current.state, budget, ports, onState(current.id), () => isStopRequested),
+      );
+      return true;
     },
     restore(versionIndex) {
       const current = view.project;

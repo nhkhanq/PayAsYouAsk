@@ -19,6 +19,7 @@ import {
   BUILD_REQUEST_MAX_LENGTH,
   MAX_FIX_STEPS,
   estimateBuild,
+  filesLeft,
   SCAFFOLD_PATHS,
   type BuildState,
   type BuildStep,
@@ -601,6 +602,9 @@ function RunPanel(props: {
         }))}
       />
       <WaitingCard builder={builder} view={view} state={state} />
+      {isRunning ? null : (
+        <ResumeBuildCard builder={builder} state={state} codeCeiling={codeCeiling} />
+      )}
       {state.isChecking === true ? (
         <Bubble
           placement="start"
@@ -677,6 +681,47 @@ function RunPanel(props: {
         </Typography.Text>
       )}
     </Flex>
+  );
+}
+
+/** A stopped build with files left: what they should cost, and a button to write them. */
+function ResumeBuildCard(props: {
+  readonly builder: PageBuilder;
+  readonly state: BuildState;
+  readonly codeCeiling: bigint | undefined;
+}): JSX.Element | null {
+  const { t } = useI18n();
+  const left = filesLeft(props.state);
+  const estimate =
+    left.length === 0 || props.codeCeiling === undefined
+      ? undefined
+      : estimateBuild(left.length, props.codeCeiling);
+  if (estimate === undefined) return null;
+  return (
+    <Card size="small" className={classNames(styles.card, styles.waiting)} data-resume="">
+      <Flex vertical gap={12}>
+        <Typography.Text strong>
+          {t("build.resume.title", { count: String(left.length) })}
+        </Typography.Text>
+        <Typography.Text type="secondary">
+          {t("build.resume.body", {
+            files: left.map((target) => target.path).join(", "),
+            typical: formatCkb(estimate.typicalShannons),
+            max: formatCkb(estimate.maxShannons),
+          })}
+        </Typography.Text>
+        <div>
+          <Button
+            type="primary"
+            onClick={() => {
+              props.builder.resume();
+            }}
+          >
+            {t("build.resume.yes", { max: formatCkb(estimate.maxShannons) })}
+          </Button>
+        </div>
+      </Flex>
+    </Card>
   );
 }
 

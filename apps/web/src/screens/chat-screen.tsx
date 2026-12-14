@@ -271,6 +271,10 @@ function FileChip(props: {
 function MessageItem(props: {
   readonly message: ChatMessage;
   readonly onCheckAgain: () => void;
+  /** Sends the same prompt as a new message, once a limit that stopped it was raised. */
+  readonly onSendAgain?: () => void;
+  /** What sending it again costs at most, price and fee; undefined while no price shows. */
+  readonly priceShannons?: bigint | undefined;
 }): JSX.Element {
   const { t } = useI18n();
   const { message } = props;
@@ -347,6 +351,26 @@ function MessageItem(props: {
                   >
                     {t("chat.checkAgain")}
                   </Button>
+                ) : null}
+                {message.status === "limit-reached" ? (
+                  <div className={styles.limitActions} data-limit-actions="">
+                    {props.priceShannons === undefined ? null : (
+                      <span>{t("chat.limitPrice", { price: formatCkb(props.priceShannons) })}</span>
+                    )}
+                    <Button size="small" shape="round" href={routeHref("wallet")}>
+                      {t("chat.raiseLimit")}
+                    </Button>
+                    {props.onSendAgain === undefined ? null : (
+                      <Button
+                        size="small"
+                        shape="round"
+                        icon={<Icon name="refresh" size={14} />}
+                        onClick={props.onSendAgain}
+                      >
+                        {t("chat.sendAgain")}
+                      </Button>
+                    )}
+                  </div>
                 ) : null}
               </div>
               {message.isSimulated ? (
@@ -468,6 +492,14 @@ export function ChatScreen({
   const canSend =
     quote.kind === "ready" && !state.hasPending && outgoing.trim() !== "" && !isTooLong;
   const lastMessage = state.messages.at(-1);
+  // A message a limit stopped says what it costs, so the user knows how far to raise the limit.
+  const priceOf = (model: string): bigint | undefined => {
+    if (quote.kind !== "ready") return undefined;
+    const listed = [...quote.quotes, ...(quote.documentQuotes ?? [])].find(
+      (entry) => entry.model === model,
+    );
+    return listed === undefined ? undefined : listed.priceShannons + listed.feeShannons;
+  };
 
   useEffect(() => {
     document.title = t("app.documentTitle", { screen: t("chat.title"), brand: BRAND_NAME });
@@ -540,6 +572,14 @@ export function ChatScreen({
               key={message.id}
               message={message}
               onCheckAgain={() => void session.checkAgain()}
+              {...(message.status === "limit-reached"
+                ? {
+                    priceShannons: priceOf(message.model),
+                    onSendAgain: () => {
+                      if (!state.hasPending) void session.send(message.prompt);
+                    },
+                  }
+                : {})}
             />
           ))}
         </ol>

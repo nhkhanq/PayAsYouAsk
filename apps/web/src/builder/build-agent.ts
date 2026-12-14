@@ -65,6 +65,8 @@ export type BuildState = {
   readonly request: string;
   readonly files: ProjectFiles;
   readonly packages: readonly PlannedPackage[];
+  /** The files the plan named: a stopped build continues with the ones not written yet. */
+  readonly planned?: readonly PlannedFile[];
   /** Every step of every run on this app, in the order they were paid. */
   readonly steps: readonly BuildStep[];
   /** What this run spent, counted against its own budget. */
@@ -539,6 +541,7 @@ export async function buildApp(
     runner.set({
       ...state,
       packages: plan.packages,
+      planned: plan.files,
       files: { ...state.files, ...scaffoldOf(request, plan.packages) },
     });
   }
@@ -553,20 +556,62 @@ export async function buildApp(
     }
     runner.set({ ...runner.get(), budgetShannons: rest.spentShannons + approved });
   }
-  for (const target of plan.files) {
+  return writePlanned(runner, request, plan.files, plan.packages);
+}
+
+/** Writes each planned file not written yet, one paid step each, then checks and fixes. */
+async function writePlanned(
+  runner: ReturnType<typeof createRunner>,
+  request: string,
+  planned: readonly PlannedFile[],
+  packages: readonly PlannedPackage[],
+): Promise<BuildState> {
+  for (const target of planned) {
     const { files } = runner.get();
     // A file an earlier step already wrote is not paid for again.
     if (files[target.path] !== undefined) continue;
     const written = await runner.runCode(
       "write",
       target.path,
-      writePrompt(request, plan.files, plan.packages, files, target.path),
+      writePrompt(request, planned, packages, files, target.path),
     );
     if (typeof written === "string") return runner.finish(written);
   }
   const hasCode = Object.keys(runner.get().files).some((path) => !SCAFFOLD_PATHS.includes(path));
   if (!hasCode) return runner.finish("nothing-written");
   return runner.checkAndFix();
+}
+
+/** The planned files a stopped build has not written yet. */
+export const filesLeft = (state: BuildState): readonly PlannedFile[] =>
+  (state.planned ?? []).filter((target) => state.files[target.path] === undefined);
+
+/** Continues a stopped build with the files it has not written yet, within a budget of its own. */
+export async function resumeBuild(
+  previous: BuildState,
+  budgetShannons: bigint,
+  ports: BuildPorts,
+  onChange: Listener,
+  shouldStop: () => boolean,
+): Promise<BuildState> {
+  const runner = createRunner(
+    {
+      phase: "running",
+      request: previous.request,
+      files: previous.files,
+      packages: previous.packages,
+      ...(previous.planned === undefined ? {} : { planned: previous.planned }),
+      steps: previous.steps,
+      spentShannons: 0n,
+      budgetShannons,
+      problems: [],
+    },
+    ports,
+    onChange,
+    shouldStop,
+  );
+  onChange(runner.get());
+  return writePlanned(runner, previous.request, previous.planned ?? [], previous.packages);
 }
 
 /** Pays one step for a change the user asks for, then checks and fixes the app. */

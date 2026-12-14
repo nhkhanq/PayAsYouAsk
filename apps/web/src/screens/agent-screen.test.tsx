@@ -41,6 +41,10 @@ function fakeAgent(state: AgentState | undefined) {
     reset: () => undefined,
     stop: () => undefined,
     isStopping: () => false,
+    answer: () => undefined,
+    offered: () => undefined,
+    remaining: () => [],
+    resume: () => undefined,
     estimate: (picked) => ({
       messages: picked + 1,
       typicalShannons: BigInt(picked + 1) * 10n * CKB,

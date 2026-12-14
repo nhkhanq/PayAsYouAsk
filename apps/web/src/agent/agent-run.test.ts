@@ -336,6 +336,69 @@ describe("planAgent and writeAgent", () => {
     expect(prompts).toHaveLength(4);
   });
 
+  it("asks for more when the budget runs short, and goes on with what is allowed", async () => {
+    const { ports } = fakePorts(5n * CKB, (prompt) =>
+      paid(prompt.includes("You plan") ? OPTIONS : "text"),
+    );
+    const planned = await planAgent(
+      { ...input(100n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    const needs: bigint[] = [];
+    const asking = {
+      ...ports,
+      askMore: (needed: bigint) => {
+        needs.push(needed);
+        return Promise.resolve(needed);
+      },
+    };
+    const done = await writeAgent(
+      { ...planned, budgetShannons: planned.spentShannons + 5n * CKB },
+      ["Costs", "Travel"],
+      asking,
+      () => undefined,
+      () => false,
+    );
+    expect(done.stopReason).toBe("done");
+    expect(needs.length).toBeGreaterThan(0);
+    expect(done.waitingFor).toBeUndefined();
+  });
+
+  it("continues a stopped run with what is left, in the order picked", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, () => paid("text"));
+    const stopped: AgentState = {
+      phase: "finished",
+      goal: "A guide",
+      output: "document",
+      budgetShannons: 6n * CKB,
+      steps: [
+        { title: "Plan", status: "done", answer: "1. a", costShannons: 2n * CKB },
+        { title: "Costs", status: "done", answer: "costs", costShannons: 2n * CKB },
+        { title: "Travel", status: "not-charged", answer: "", costShannons: 0n, detail: "x" },
+      ],
+      spentShannons: 4n * CKB,
+      picked: ["Costs", "Travel"],
+      stopReason: "step-not-charged",
+    };
+    const done = await writeAgent(
+      { ...stopped, budgetShannons: 100n * CKB },
+      ["Costs", "Travel"],
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(done.stopReason).toBe("done");
+    expect(done.steps.map((step) => step.title)).toEqual([
+      "Plan",
+      "Costs",
+      "Travel",
+      "Final answer",
+    ]);
+    expect(prompts).toHaveLength(2);
+  });
+
   it("writes only the picked items, then the closing part", async () => {
     const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
       paid(prompt.includes("You plan") ? OPTIONS : "text"),

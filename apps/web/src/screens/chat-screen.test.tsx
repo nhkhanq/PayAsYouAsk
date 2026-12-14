@@ -216,11 +216,22 @@ describe("ChatScreen", () => {
       isSimulated: false,
       limit: "MODEL_LIMIT_REACHED",
     };
-    await show({ ...READY, messages: [stopped] });
+    const sent: string[] = [];
+    await show({ ...READY, messages: [stopped] }, sent);
     const status = container.querySelector('[data-code="MODEL_LIMIT_REACHED"]');
     expect(status?.textContent).toBe(
       "Not sent: over your daily limit for fast-chat. Nothing was paid.",
     );
+    // What it costs, where to raise the limit, and a way to send it once raised.
+    const actions = container.querySelector("[data-limit-actions]");
+    expect(actions?.textContent).toContain("This message costs up to");
+    expect(actions?.querySelector("a")?.getAttribute("href")).toBe("#/wallet");
+    act(() => {
+      [...(actions?.querySelectorAll("button") ?? [])]
+        .find((button) => button.textContent === "Send it again")
+        ?.click();
+    });
+    expect(sent).toEqual(["Hello"]);
     expect(await seriousViolations()).toEqual([]);
   });
 });

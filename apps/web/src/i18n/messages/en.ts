@@ -921,6 +921,9 @@ export const en = {
   "pending.openChat": "Open it in Chat",
   "confirmDelete.title": 'Delete "{title}"?',
   "chat.attach": "Attach a text file",
+  "chat.limitPrice": "This message costs up to {price}.",
+  "chat.raiseLimit": "Raise the limit in Wallet",
+  "chat.sendAgain": "Send it again",
   "images.ratio": "Shape",
   "images.ratio.auto": "Auto · {ratio}",
   "images.ratio.square": "Square · {ratio}",
@@ -941,8 +944,18 @@ export const en = {
   "confirmDelete.documentBody":
     "The document is removed from this device for good. Files you already downloaded stay yours.",
   "agent.documents": "Your documents",
+  "agent.more.body":
+    "The next part needs about {needed} more than you approved. Everything written so far is kept.",
+  "agent.resume.title": "{count} parts left to write",
+  "agent.resume.body":
+    "About {typical} more, one message each; at most {max} if parts need to continue. What is written stays.",
+  "agent.resume.yes": "Continue writing, up to {max}",
   "agent.documentsEmpty": "Documents the agent finishes are kept here.",
   "build.newApp": "New app",
+  "build.resume.title": "{count} files left to write",
+  "build.resume.body":
+    "{files}: about {typical}, one step each; at most {max} if they need to continue or be fixed. What is built stays.",
+  "build.resume.yes": "Continue building, up to {max}",
   "build.thinking": "Thinking about the next step…",
   "build.starting": "Starting your app…",
   "build.startingHint": "Loading it in the preview.",

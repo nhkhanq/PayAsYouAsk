@@ -9,6 +9,8 @@ export const AGENT_PLAN_OPTIONS = 10;
 /** Continue steps for one section that stopped at the length one message allows. */
 export const AGENT_MAX_CONTINUES = 2;
 export const AGENT_GOAL_MAX_LENGTH = 500;
+/** The closing part's step: the title and introduction in document mode. */
+export const FINAL_TITLE = "Final answer";
 
 export type AgentAnswer =
   | {
@@ -30,6 +32,8 @@ export type AgentPorts = {
   /** The most one message may cost now, price and fee; undefined while no price shows. */
   readonly ceilingShannons: () => bigint | undefined;
   readonly ask: (prompt: string) => Promise<AgentAnswer>;
+  /** The budget cannot pay the next step: what more the user allows, or undefined to stop. */
+  readonly askMore?: (neededShannons: bigint) => Promise<bigint | undefined>;
 };
 
 export type AgentStepStatus = "waiting" | "running" | "done" | "not-charged" | "unknown";
@@ -70,6 +74,10 @@ export type AgentState = {
   readonly spentShannons: bigint;
   /** What the plan offers to cover, while the user picks. */
   readonly options?: readonly string[];
+  /** What the user picked to write: a stopped run continues with what is left of it. */
+  readonly picked?: readonly string[];
+  /** The run waits for the user to allow more for the next step. */
+  readonly waitingFor?: { readonly kind: "more"; readonly neededShannons: bigint };
   readonly stopReason?: AgentStopReason;
 };
 
@@ -264,17 +272,29 @@ function createRunner(
   };
 
   // Checked before every paid message, never after: nothing is spent past the budget.
-  const refusal = (): AgentStopReason | undefined => {
-    if (shouldStop()) return "user";
-    const ceiling = ports.ceilingShannons();
-    if (ceiling === undefined) return "no-price";
-    if (state.stepCapShannons !== undefined && ceiling > state.stepCapShannons) return "step-cap";
-    if (state.spentShannons + ceiling > state.budgetShannons) return "budget";
-    return undefined;
+  // When the budget is short, the user is asked for more, if anyone can ask: the run waits.
+  const refusal = async (): Promise<AgentStopReason | undefined> => {
+    for (;;) {
+      if (shouldStop()) return "user";
+      const ceiling = ports.ceilingShannons();
+      if (ceiling === undefined) return "no-price";
+      if (state.stepCapShannons !== undefined && ceiling > state.stepCapShannons) {
+        return "step-cap";
+      }
+      const neededShannons = state.spentShannons + ceiling - state.budgetShannons;
+      if (neededShannons <= 0n) return undefined;
+      if (ports.askMore === undefined) return "budget";
+      set({ ...state, waitingFor: { kind: "more", neededShannons } });
+      const more = await ports.askMore(neededShannons);
+      const { waitingFor: answered, ...rest } = state;
+      set(rest);
+      if (answered === undefined || more === undefined || more <= 0n) return "budget";
+      set({ ...state, budgetShannons: state.budgetShannons + more });
+    }
   };
 
   const runStep = async (title: string, prompt: string): Promise<AgentStep | AgentStopReason> => {
-    const refused = refusal();
+    const refused = await refusal();
     if (refused !== undefined) return refused;
     const index = state.steps.length;
     set({
@@ -384,23 +404,29 @@ export async function writeAgent(
   onChange: Listener,
   shouldStop: () => boolean,
 ): Promise<AgentState> {
+  const titles = picked
+    .map((title) => title.trim().slice(0, 200))
+    .filter((title) => title !== "")
+    .slice(0, AGENT_MAX_STEPS);
+  // A stopped run continues: what was written is kept, a step that was not answered is asked
+  // again in its place, so the sections stay in the order picked.
   const started: AgentState = {
     phase: "running",
     goal: planned.goal,
     output: planned.output,
     budgetShannons: planned.budgetShannons,
     ...(planned.stepCapShannons === undefined ? {} : { stepCapShannons: planned.stepCapShannons }),
-    steps: planned.steps,
+    steps: planned.steps.filter((step) => step.status === "done"),
     spentShannons: planned.spentShannons,
+    picked: titles,
   };
   const runner = createRunner(started, ports, onChange, shouldStop);
   onChange(runner.get());
-  const titles = picked
-    .map((title) => title.trim().slice(0, 200))
-    .filter((title) => title !== "")
-    .slice(0, AGENT_MAX_STEPS);
   if (titles.length === 0) return runner.finish("plan-unreadable");
+  const isWritten = (title: string): boolean =>
+    runner.get().steps.some((step) => step.title === title && step.status === "done");
   for (const title of titles) {
+    if (isWritten(title)) continue;
     const done = runner.get().steps.slice(1);
     const step = await runner.runSection(
       planned.goal,
@@ -410,7 +436,7 @@ export async function writeAgent(
     if (typeof step === "string") return runner.finish(step);
   }
   const report = await runner.runStep(
-    "Final answer",
+    FINAL_TITLE,
     reportPrompt(planned.goal, runner.get().steps.slice(1), planned.output),
   );
   return runner.finish(typeof report === "string" ? report : "done");

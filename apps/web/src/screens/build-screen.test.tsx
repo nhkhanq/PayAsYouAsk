@@ -107,6 +107,7 @@ function fakeBuilder(view: BuilderView) {
       return true;
     },
     stop: () => undefined,
+    resume: () => true,
     answer: (isApproved) => {
       answers.push(isApproved);
     },

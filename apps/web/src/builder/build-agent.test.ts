@@ -5,10 +5,12 @@ import {
   BUILD_REQUEST_MAX_LENGTH,
   buildApp,
   changeApp,
+  filesLeft,
   fitFiles,
   MAX_FIX_STEPS,
   parseBuildPlan,
   planPrompt,
+  resumeBuild,
   type BuildKind,
   type BuildPorts,
   type BuildState,
@@ -349,6 +351,42 @@ describe("buildApp", () => {
     expect(state.stopReason).toBe("nothing-written");
     // Only the scaffold the app writes itself: nothing a paid step gave.
     expect(Object.keys(state.files).sort()).toEqual(["index.html", "package.json", "src/main.tsx"]);
+  });
+});
+
+describe("resumeBuild", () => {
+  it("writes only the planned files a stopped build has not written, then checks", async () => {
+    let isStopAsked = false;
+    const stoppedAfter = fakePorts({
+      answers: [done(PLAN, PLAN_COST), done(file("src/App.tsx", "<p>1</p>"))],
+      onAsk: ({ kind }) => {
+        if (kind === "code") isStopAsked = true;
+      },
+    });
+    const stopped = await run(stoppedAfter.ports, () => isStopAsked).result;
+    expect(stopped.stopReason).toBe("user");
+    expect(filesLeft(stopped).map((target) => target.path)).toEqual([
+      "src/components/Board.tsx",
+      "src/styles.css",
+    ]);
+    const { ports, asked, checked } = fakePorts({
+      answers: [done(file("src/components/Board.tsx", "x")), STYLES],
+    });
+    const resumed = await resumeBuild(
+      stopped,
+      10n * CODE_COST,
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(resumed.stopReason).toBe("done");
+    expect(asked.map((entry) => entry.prompt.includes("Write only the file"))).toEqual([
+      true,
+      true,
+    ]);
+    expect(filesLeft(resumed)).toEqual([]);
+    expect(resumed.files["src/App.tsx"]).toBe("<p>1</p>\n");
+    expect(checked).toHaveLength(1);
   });
 });
 

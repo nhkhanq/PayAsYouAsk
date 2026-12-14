@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { getPageDocumentStore, type DocumentStore } from "#src/agent/agent-documents.ts";
 import {
   AGENT_MAX_STEPS,
+  FINAL_TITLE,
   agentDocument,
   estimateAgent,
   planAgent,
@@ -34,7 +35,18 @@ export type PageAgent = {
   /** The step being paid finishes; no later step starts. */
   readonly stop: () => void;
   readonly isStopping: () => boolean;
+  /** Answers the run's question: allow more for the next step, or stop. */
+  readonly answer: (isApproved: boolean) => void;
+  /** What saying yes to the run's question allows it to spend more. */
+  readonly offered: () => bigint | undefined;
+  /** What is left of a stopped run's picked items, with the closing part; empty if nothing is. */
+  readonly remaining: () => readonly string[];
+  /** Continues a stopped run with what is left, within its estimate. */
+  readonly resume: () => void;
 };
+
+/** A run stopped for one of these can go on: nothing about its plan is wrong. */
+const RESUMABLE = new Set(["user", "budget", "step-failed", "step-not-charged", "no-price"]);
 
 const NOT_CHARGED = new Set<ChatMessage["status"]>([
   "not-paid",
@@ -159,6 +171,34 @@ export function createPageAgent(
       if (shownModel !== undefined) session.selectModel(shownModel);
     });
   };
+  // The run's question about more, answered by the user through answer().
+  let waiting: ((approvedShannons: bigint | undefined) => void) | undefined;
+  const ceilingNow = (): bigint | undefined => chatAgentPorts(session).ceilingShannons();
+  // Enough for the step that did not fit and two more, for a continue step or the closing part.
+  const offered = (): bigint | undefined => {
+    const needed = state?.waitingFor?.neededShannons;
+    const ceiling = ceilingNow();
+    return needed === undefined || ceiling === undefined ? undefined : needed + 2n * ceiling;
+  };
+  const writingPorts = (): AgentPorts => ({
+    ...chatAgentPorts(session, whenReady),
+    askMore: () =>
+      new Promise((resolve) => {
+        waiting = resolve;
+        notify();
+      }),
+  });
+  const remaining = (): readonly string[] => {
+    const stopped = state;
+    if (stopped?.phase !== "finished" || stopped.picked === undefined) return [];
+    if (stopped.stopReason === undefined || !RESUMABLE.has(stopped.stopReason)) return [];
+    const written = new Set(
+      stopped.steps.filter((step) => step.status === "done").map((step) => step.title),
+    );
+    const left = stopped.picked.filter((title) => !written.has(title));
+    return written.has(FINAL_TITLE) ? left : [...left, FINAL_TITLE];
+  };
+
   return {
     getState: () => state,
     subscribe(listener) {
@@ -185,11 +225,33 @@ export function createPageAgent(
     },
     write(picked) {
       if (state?.phase !== "choosing") return;
-      const ports = chatAgentPorts(session, whenReady);
+      const ports = writingPorts();
       const ceiling = ports.ceilingShannons();
       if (ceiling === undefined) return;
       const approved = estimateAgent(Math.min(picked.length, AGENT_MAX_STEPS), ceiling);
       const planned = { ...state, budgetShannons: state.spentShannons + approved.maxShannons };
+      isStopRequested = false;
+      void keepingModel(() => writeAgent(planned, picked, ports, set, isStopped));
+    },
+    answer(isApproved) {
+      const resolve = waiting;
+      waiting = undefined;
+      resolve?.(isApproved ? offered() : undefined);
+    },
+    offered,
+    remaining,
+    resume() {
+      const stopped = state;
+      const left = remaining();
+      if (stopped === undefined || left.length === 0 || stopped.picked === undefined) return;
+      const ports = writingPorts();
+      const ceiling = ports.ceilingShannons();
+      if (ceiling === undefined) return;
+      // The closing part is one of the messages estimateAgent counts.
+      const sections = left.filter((title) => title !== FINAL_TITLE).length;
+      const approved = estimateAgent(sections, ceiling);
+      const planned = { ...stopped, budgetShannons: stopped.spentShannons + approved.maxShannons };
+      const picked = stopped.picked;
       isStopRequested = false;
       void keepingModel(() => writeAgent(planned, picked, ports, set, isStopped));
     },
@@ -204,6 +266,9 @@ export function createPageAgent(
     },
     stop() {
       isStopRequested = true;
+      const resolve = waiting;
+      waiting = undefined;
+      resolve?.(undefined);
       notify();
     },
     isStopping: () => isStopRequested && state?.phase === "running",

@@ -16,6 +16,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import {
   AGENT_GOAL_MAX_LENGTH,
+  FINAL_TITLE,
   AGENT_MAX_STEPS,
   agentDocument,
   type AgentState,
@@ -441,6 +442,8 @@ function AgentProgress(props: {
           title={t(STOP_KEYS[state.stopReason])}
         />
       )}
+      <AskMoreCard agent={agent} state={state} />
+      <ResumeCard agent={agent} />
       {file === undefined ? null : (
         <Card className={classNames(styles.card)} data-agent-file="">
           <Flex align="center" justify="space-between" gap={12} wrap>
@@ -481,6 +484,78 @@ function AgentProgress(props: {
         )}
       </Flex>
     </Flex>
+  );
+}
+
+/** The run waits: the next step needs more than was approved. Says how much, and asks. */
+function AskMoreCard(props: {
+  readonly agent: PageAgent;
+  readonly state: AgentState;
+}): JSX.Element | null {
+  const { t } = useI18n();
+  const { agent, state } = props;
+  const offered = agent.offered();
+  if (state.waitingFor === undefined || offered === undefined) return null;
+  return (
+    <Card size="small" className={classNames(styles.card, styles.waiting)} data-waiting="more">
+      <Flex vertical gap={12}>
+        <Typography.Text strong>{t("build.more.title")}</Typography.Text>
+        <Typography.Text type="secondary">
+          {t("agent.more.body", { needed: formatCkb(state.waitingFor.neededShannons) })}
+        </Typography.Text>
+        <Flex gap={8} wrap>
+          <Button
+            type="primary"
+            onClick={() => {
+              agent.answer(true);
+            }}
+          >
+            {t("build.more.yes", { max: formatCkb(offered) })}
+          </Button>
+          <Button
+            onClick={() => {
+              agent.answer(false);
+            }}
+          >
+            {t("build.more.no")}
+          </Button>
+        </Flex>
+      </Flex>
+    </Card>
+  );
+}
+
+/** A stopped run with parts left: what they should cost, and a button to write them. */
+function ResumeCard({ agent }: { readonly agent: PageAgent }): JSX.Element | null {
+  const { t } = useI18n();
+  const left = agent.remaining();
+  const sections = left.filter((title) => title !== FINAL_TITLE).length;
+  const estimate = left.length === 0 ? undefined : agent.estimate(sections);
+  if (estimate === undefined) return null;
+  return (
+    <Card size="small" className={classNames(styles.card, styles.waiting)} data-resume="">
+      <Flex vertical gap={12}>
+        <Typography.Text strong>
+          {t("agent.resume.title", { count: String(left.length) })}
+        </Typography.Text>
+        <Typography.Text type="secondary">
+          {t("agent.resume.body", {
+            typical: formatCkb(estimate.typicalShannons),
+            max: formatCkb(estimate.maxShannons),
+          })}
+        </Typography.Text>
+        <div>
+          <Button
+            type="primary"
+            onClick={() => {
+              agent.resume();
+            }}
+          >
+            {t("agent.resume.yes", { max: formatCkb(estimate.maxShannons) })}
+          </Button>
+        </div>
+      </Flex>
+    </Card>
   );
 }
 
