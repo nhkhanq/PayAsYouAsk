@@ -1,10 +1,15 @@
+import type { ProviderCreditState } from "#src/provider-credit.ts";
 import type { UsageSnapshot } from "#src/usage-ledger.ts";
 
 /** The operator's read-only report: uses per model per day, no device data. */
 export function buildOperatorView(
   snapshot: UsageSnapshot,
-  options: { readonly simulated: boolean },
+  options: {
+    readonly simulated: boolean;
+    readonly providerCredit?: ProviderCreditState | undefined;
+  },
 ): unknown {
+  const credit = options.providerCredit;
   return {
     unit: "uses",
     ...(options.simulated
@@ -14,5 +19,14 @@ export function buildOperatorView(
     resumesAt: new Date(snapshot.resumesAtMs).toISOString(),
     caps: snapshot.caps,
     days: snapshot.days,
+    ...(credit === undefined
+      ? {}
+      : {
+          providerCredit: {
+            remainingUsdMicros: credit.remainingUsdMicros?.toString() ?? null,
+            readAt: credit.readAtMs === undefined ? null : new Date(credit.readAtMs).toISOString(),
+            isPaused: credit.isLow,
+          },
+        }),
   };
 }

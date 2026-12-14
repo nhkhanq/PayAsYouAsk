@@ -61,7 +61,11 @@ With `PROVIDER_OPENROUTER_API_KEY` in `env/service.env`, the service offers the 
 simulated one. The demo is on testnet, so its payments have no value while every use costs the provider in real money:
 bound the spending before turning it on.
 
-- Give the OpenRouter key a credit limit in OpenRouter's settings, so it stops when the limit is spent.
+- Give the OpenRouter key a credit limit in OpenRouter's settings, so it stops when the limit is spent. Below
+  `PROVIDER_CREDIT_FLOOR_USD` (default $0.50) of credit the service pauses new uses until the account is topped up,
+  so no one pays for a use the provider would refuse. OpenRouter's automatic top-up (Settings, Credits) refills the
+  account from a saved card below a threshold; it does not raise the key's own limit, which still pauses the service
+  when spent.
 - Set `GLOBAL_DAILY_CAP`, `MODEL_DAILY_CAPS` (for example `flux-3:30,claude-sonnet-5.5:200`) and
   `FREE_TRY_DAILY_CAP` in `env/service.env`; a free try uses `claude-haiku-5.5`.
 - Set `MODERATION_PROVIDER` with its key so prompts are checked before any charge.

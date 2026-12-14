@@ -326,3 +326,23 @@ describe("snapshot", () => {
     expect(ledger.snapshot(NOON_MS + 1000, 1).caps.global.reserved).toBe(0);
   });
 });
+
+describe("a pause, such as low provider credit", () => {
+  const RESUMES_MS = NOON_MS + 300_000;
+
+  it("refuses new reservations and free tries without using a try; a held unit goes on", () => {
+    const pause = { isOn: false };
+    const ledger = createUsageLedger({
+      limits: limits({ freeTriesPerDevicePerDay: 1 }),
+      pausedUntil: () => (pause.isOn ? RESUMES_MS : undefined),
+    });
+    expect(ledger.reserve(MODEL, "held", NOON_MS + 1000, NOON_MS)).toEqual({ ok: true });
+    pause.isOn = true;
+    const paused = { refuse: "SERVICE_PAUSED", resumesAtMs: RESUMES_MS };
+    expect(ledger.reserve(MODEL, "new", NOON_MS + 1000, NOON_MS)).toEqual(paused);
+    expect(ledger.extend(MODEL, "held", NOON_MS + 2000, NOON_MS)).toEqual({ ok: true });
+    expect(ledger.takeFreeTry("device-a", MODEL, NOON_MS)).toEqual(paused);
+    pause.isOn = false;
+    expect(ledger.takeFreeTry("device-a", MODEL, NOON_MS)).toHaveProperty("ok");
+  });
+});

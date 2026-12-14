@@ -22,6 +22,8 @@ export type ServiceConfig = {
   readonly priceMarkupPercent: number;
   /** Provider models follow OpenRouter's lists when on; `refreshMs` apart. */
   readonly modelCatalog: ModelCatalogConfig;
+  /** New uses pause while the provider account can spend less than this; 0 turns the pause off. */
+  readonly providerCreditFloorUsdMicros: bigint;
   /** In order: the primary source, then the fallback. Empty means a simulated rate. */
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
@@ -327,6 +329,17 @@ function readModelCatalog(env: Env): ModelCatalogConfig {
   };
 }
 
+const DEFAULT_PROVIDER_CREDIT_FLOOR_USD = "0.50";
+const USD_AMOUNT_PATTERN = /^(\d{1,4})(?:\.(\d{1,2}))?$/;
+
+function readProviderCreditFloor(env: Env): bigint {
+  const text = optional(env, "PROVIDER_CREDIT_FLOOR_USD") ?? DEFAULT_PROVIDER_CREDIT_FLOOR_USD;
+  const match = USD_AMOUNT_PATTERN.exec(text);
+  if (match === null) throw invalid("PROVIDER_CREDIT_FLOOR_USD", "US dollars such as 0.50");
+  const [, whole = "0", cents = ""] = match;
+  return (BigInt(whole) * 100n + BigInt(cents.padEnd(2, "0"))) * 10_000n;
+}
+
 function readPriceMarkupPercent(env: Env): number {
   const value = optional(env, "PRICE_MARKUP_PERCENT");
   if (value === undefined) return DEFAULT_PRICE_MARKUP_PERCENT;
@@ -471,6 +484,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const resellerFeePpm = readResellerFeePpm(env);
   const priceMarkupPercent = readPriceMarkupPercent(env);
   const modelCatalog = readModelCatalog(env);
+  const providerCreditFloorUsdMicros = readProviderCreditFloor(env);
   const rateSources = readRateSources(env);
   const host = optional(env, "SERVICE_HOST") ?? DEFAULT_HOST;
   const usageLimits = readUsageLimits(env, providerApiKeys);
@@ -499,6 +513,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     resellerFeePpm,
     priceMarkupPercent,
     modelCatalog,
+    providerCreditFloorUsdMicros,
     rateSources,
     providerApiKeys,
     ...(moderation === undefined ? {} : { moderation }),

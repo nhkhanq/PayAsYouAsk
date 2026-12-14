@@ -31,6 +31,7 @@ import {
   createModelCatalogUpdater,
   type ModelCatalogUpdater,
 } from "#src/live-models.ts";
+import { createProviderCreditGuard, type ProviderCreditGuard } from "#src/provider-credit.ts";
 import { createLogger } from "#src/logger.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
@@ -72,6 +73,7 @@ const SIMULATED_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 
 const MODERATION_TIMEOUT_MS = 10_000;
 const CATALOG_FETCH_TIMEOUT_MS = 20_000;
+const PROVIDER_CREDIT_CHECK_MS = 5 * 60_000;
 const CHAT_TIMEOUTS = {
   firstDeltaTimeoutMs: 30_000,
   idleTimeoutMs: 30_000,
@@ -191,10 +193,13 @@ function main(): void {
       logger.info("usage file write recovered");
     },
   });
+  // Set once the provider is known; until then nothing is paused.
+  let creditGuard: ProviderCreditGuard | undefined;
   const ledger = createUsageLedger({
     limits: config.usageLimits,
     state: usageState,
     persistence: usageWriter,
+    pausedUntil: (nowMs) => creditGuard?.pausedUntil(nowMs),
   });
   const tokenWriter = createUsageWriter({
     read: () => usedTokens.exportServed(Date.now()),
@@ -312,6 +317,7 @@ function main(): void {
     onCost: (model, costUsd) => {
       logger.info("image provider cost", { model, costUsd });
       catalog?.recordImageCost(model, costUsd);
+      creditGuard?.recordSpend(costUsd);
     },
   });
   const openRouterKey = config.providerApiKeys.openrouter;
@@ -333,6 +339,37 @@ function main(): void {
       );
     }
   } else {
+    if (config.providerCreditFloorUsdMicros > 0n) {
+      const guard = createProviderCreditGuard({
+        baseUrl: OPENROUTER_BASE_URL,
+        providerApiKey: openRouterKey,
+        fetch,
+        now: nowMs,
+        timeoutMs: CATALOG_FETCH_TIMEOUT_MS,
+        floorUsdMicros: config.providerCreditFloorUsdMicros,
+        checkEveryMs: PROVIDER_CREDIT_CHECK_MS,
+        onChange: (state) => {
+          const remainingUsdMicros = state.remainingUsdMicros?.toString();
+          if (state.isLow) {
+            logger.error("provider credit low: new uses paused until it is topped up", {
+              remainingUsdMicros,
+              floorUsdMicros: config.providerCreditFloorUsdMicros.toString(),
+            });
+          } else {
+            logger.info("provider credit topped up: new uses resume", { remainingUsdMicros });
+          }
+        },
+        onError: (message, error) => {
+          logger.warn(message, { error });
+        },
+      });
+      creditGuard = guard;
+      const checkCredit = (): void => {
+        void guard.refresh();
+      };
+      checkCredit();
+      setInterval(checkCredit, PROVIDER_CREDIT_CHECK_MS).unref();
+    }
     catalog = createModelCatalogUpdater({
       tables,
       baseUrl: OPENROUTER_BASE_URL,
@@ -349,7 +386,10 @@ function main(): void {
           maxTokensField: model.maxTokensField,
           extraBody: model.extraBody,
           timeouts: CHAT_TIMEOUTS,
-          onCost,
+          onCost: (costUsd) => {
+            onCost(costUsd);
+            creditGuard?.recordSpend(costUsd);
+          },
         }),
         providerModelId: model.providerModelId,
         simulated: false,
@@ -458,7 +498,10 @@ function main(): void {
           operator: {
             token: config.operatorToken,
             view: (nowMs, days) =>
-              buildOperatorView(ledger.snapshot(nowMs, days), { simulated: isPriceSimulated }),
+              buildOperatorView(ledger.snapshot(nowMs, days), {
+                simulated: isPriceSimulated,
+                providerCredit: creditGuard?.state(),
+              }),
           },
         }),
     channelRoutes,
