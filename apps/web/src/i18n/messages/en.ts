@@ -815,6 +815,7 @@ export const en = {
     "We couldn't check this request yet. Not charged: send it again shortly.",
   "credit.notCharged.IMAGE_NOT_DELIVERED": "The image couldn't be made. Not charged.",
   "nav.build": "Build",
+  "nav.workspaces": "Workspaces",
   "api.kind.app": "App building",
   "build.title": "Build",
   "build.heroTitle": "Build your ideas",
@@ -977,10 +978,14 @@ export const en = {
   "confirmDelete.appBody":
     "The app, its files and its versions are removed from this device for good. A shared link keeps working until it expires.",
   "workspace.title": "Workspace",
-  "workspace.personal": "Personal",
   "workspace.new": "New workspace",
   "workspace.edit": "Edit {name}",
-  "workspace.switch": "Workspace: {name}. Switch workspace",
+  "workspace.leave": "Leave {name} and go back to general chat",
+  "workspaces.title": "Workspaces",
+  "workspaces.lead":
+    "A workspace is a space of its own: its agents, notes, starters and daily budget, and the chats, images, documents and apps made in it. Chat, Images, Agent and Build in the menu stay general.",
+  "workspaces.openNow": "Open now",
+  "workspaces.newText": "Start from a template or from scratch.",
   "workspace.busy": "Wait until the use in progress settles, then switch.",
   "workspace.newTitle": "New workspace",
   "workspace.newLead":
@@ -1035,7 +1040,7 @@ export const en = {
   "workspace.cancel": "Cancel",
   "workspace.delete": "Delete workspace",
   "workspace.deleteBody":
-    "The workspace, its instructions, notes and agents are removed from this device. Its chats, documents, apps and pictures stay, and move to Personal.",
+    "The workspace, its instructions, notes and agents are removed from this device. Its chats, documents, apps and pictures stay, and move back to the general space.",
   "workspace.saved": "{name} is ready.",
   "workspace.savedNotOpened": "Saved. Switch to it once the use in progress settles.",
   "workspace.notSaved": "The workspace could not be saved on this device.",

@@ -30,7 +30,15 @@ describe("parseRoute", () => {
 
 describe("NAV_ROUTES", () => {
   it("lists the screens of the navigation, without the gift and redeem screens", () => {
-    expect(NAV_ROUTES).toEqual(["chat", "images", "agent", "build", "wallet", "help"]);
+    expect(NAV_ROUTES).toEqual([
+      "chat",
+      "images",
+      "agent",
+      "build",
+      "workspaces",
+      "wallet",
+      "help",
+    ]);
     expect(ROUTES).toContain("gift");
     expect(ROUTES).toContain("redeem");
   });

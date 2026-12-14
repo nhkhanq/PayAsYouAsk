@@ -3,7 +3,7 @@ import { Button, Drawer, Layout } from "antd";
 import { useEffect, useRef, useState } from "react";
 import type { JSX, MouseEvent, ReactNode } from "react";
 import { RecentsSidebar } from "#src/components/recents-sidebar.tsx";
-import { WorkspaceSwitcher } from "#src/components/workspace-switcher.tsx";
+import { OpenWorkspace, useLeaveWorkspace } from "#src/components/workspace-switcher.tsx";
 import styles from "#src/components/app-shell.module.css";
 import { Icon, type IconName } from "#src/components/icon.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
@@ -18,12 +18,15 @@ import type { NodeStatus as Status } from "#src/node/node-runtime.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import { NAV_ROUTES, routeHref } from "#src/routes.ts";
 import type { NavRouteId, RouteId } from "#src/routes.ts";
+import { useWorkspaces } from "#src/workspace/page-workspaces.ts";
+import { isPersonal } from "#src/workspace/workspace.ts";
 
 const NAV: Readonly<Record<NavRouteId, { readonly key: MessageKey; readonly icon: IconName }>> = {
   chat: { key: "nav.chat", icon: "chat" },
   images: { key: "nav.images", icon: "images" },
   agent: { key: "nav.agent", icon: "agent" },
   build: { key: "nav.build", icon: "build" },
+  workspaces: { key: "nav.workspaces", icon: "folder" },
   wallet: { key: "nav.wallet", icon: "wallet" },
   help: { key: "nav.help", icon: "help" },
 };
@@ -34,12 +37,13 @@ const ROUTE_ORDER: Readonly<Record<RouteId, number>> = {
   images: 1,
   agent: 1.5,
   build: 1.7,
+  workspaces: 1.8,
+  workspace: 1.9,
   wallet: 2,
   redeem: 2.4,
   gift: 2.5,
   credit: 2.6,
   api: 2.8,
-  workspace: 2.9,
   help: 3,
 };
 
@@ -54,9 +58,12 @@ const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
   gift: "wallet",
   credit: undefined,
   api: undefined,
-  workspace: undefined,
+  workspace: "workspaces",
+  workspaces: "workspaces",
   help: "help",
 };
+
+const WORKSPACE_ROUTES: ReadonlySet<RouteId> = new Set(["chat", "images", "agent", "build"]);
 
 const SIDER_WIDTH = 280;
 const COLLAPSED_KEY = "payasyouask.sidebarCollapsed";
@@ -166,8 +173,13 @@ function Sidebar({
   readonly onCollapse?: () => void;
 }): JSX.Element {
   const { t, locales, names } = useI18n();
-  const owner = NAV_OWNER[route];
+  const { opened } = useWorkspaces();
+  const leave = useLeaveWorkspace();
+  const isInside = !isPersonal(opened);
+  const isInWorkspace = isInside && WORKSPACE_ROUTES.has(route);
+  const owner = isInWorkspace ? undefined : NAV_OWNER[route];
   const hasChats = !("unsupported" in status);
+  const navIds = hasChats ? NAV_ROUTES : NAV_ROUTES.filter((id) => id !== "workspaces");
   return (
     <div className={styles.sidebar}>
       <div className={styles.sidebarTop}>
@@ -189,11 +201,10 @@ function Sidebar({
           />
         )}
       </div>
-      {hasChats ? <WorkspaceSwitcher {...(onPick === undefined ? {} : { onPick })} /> : null}
       <BalancePill status={status} {...(onPick === undefined ? {} : { onPick })} />
       <nav className={styles.nav} aria-label={t("nav.label")}>
         <ul className={styles.navList}>
-          {NAV_ROUTES.map((id) => (
+          {navIds.map((id) => (
             <li key={id}>
               <Button
                 type="text"
@@ -201,11 +212,23 @@ function Sidebar({
                 href={routeHref(id)}
                 icon={<Icon name={NAV[id].icon} size={20} />}
                 className={classNames(styles.navLink, id === owner && styles.current)}
-                aria-current={id === route ? "page" : undefined}
-                onClick={onPick}
+                aria-current={id === route && !isInWorkspace ? "page" : undefined}
+                onClick={(event) => {
+                  if (isInside && WORKSPACE_ROUTES.has(id) && !leave()) {
+                    event.preventDefault();
+                    return;
+                  }
+                  onPick?.();
+                }}
               >
                 {t(NAV[id].key)}
               </Button>
+              {id === "workspaces" ? (
+                <OpenWorkspace
+                  isCurrent={isInWorkspace}
+                  {...(onPick === undefined ? {} : { onPick })}
+                />
+              ) : null}
             </li>
           ))}
         </ul>

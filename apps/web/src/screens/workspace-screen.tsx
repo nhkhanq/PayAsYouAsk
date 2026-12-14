@@ -397,7 +397,7 @@ function Editor(props: {
         >
           {t(props.existing === undefined ? "workspace.create" : "workspace.save")}
         </Button>
-        <Button size="large" href={routeHref("chat")}>
+        <Button size="large" href={routeHref("workspaces")}>
           {t("workspace.cancel")}
         </Button>
         {props.existing === undefined ? null : (
@@ -426,7 +426,7 @@ function Editor(props: {
           }
           pageSwitchPorts().closeOpenItems();
           void store.remove(id).then(() => {
-            window.location.hash = routeHref("chat");
+            window.location.hash = routeHref("workspaces");
           });
         }}
         onCancel={() => {

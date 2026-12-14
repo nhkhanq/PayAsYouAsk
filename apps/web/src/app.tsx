@@ -23,6 +23,7 @@ import { LandingScreen } from "#src/screens/landing-screen.tsx";
 import { RedeemScreen } from "#src/screens/redeem-screen.tsx";
 import { WalletScreen } from "#src/screens/wallet-screen.tsx";
 import { WorkspaceScreen } from "#src/screens/workspace-screen.tsx";
+import { WorkspacesScreen } from "#src/screens/workspaces-screen.tsx";
 import { AntTheme } from "#src/theme/ant-theme.tsx";
 import { useRoute } from "#src/use-route.ts";
 
@@ -40,6 +41,7 @@ const SCREENS: Readonly<Record<AppRouteId, () => JSX.Element>> = {
   redeem: RedeemScreen,
   credit: CreditScreen,
   workspace: WorkspaceScreen,
+  workspaces: WorkspacesScreen,
 };
 
 // Where the browser cannot run the node, every use is paid from credit held by the service.

@@ -49,10 +49,14 @@ A workspace keeps one field of work apart: crypto, programming, marketing, an on
 writes. It holds a name and an icon, the field, expert instructions, short notes, up to five agents (a name, a role and
 a preferred model each), up to six starting prompts and an optional daily budget. Five templates create a ready one.
 
-- **Where it is kept:** in the browser, in IndexedDB, with the open workspace's id in local storage. A default
-  "Personal" workspace always exists and is not stored. Nothing about a workspace is sent to the service on its own.
+- **Where it is kept:** in the browser, in IndexedDB, with the open workspace's id in local storage. The general
+  space (internally "Personal") always exists and is not stored. Nothing about a workspace is sent to the service on
+  its own.
+- **How it is entered:** Chat, Images, Agent and Build in the menu are the general space. A workspace is opened from
+  the Workspaces screen, and is shown under that menu entry while it is open; choosing a general entry, or leaving it,
+  returns to the general space.
 - **What it groups:** every chat, Agent document, Build app and picture is tagged with the workspace it was made in,
-  and each list shows only the open workspace's items. Deleting a workspace leaves its items, which move to Personal.
+  and each list shows only the open workspace's items. Deleting a workspace leaves its items, which move to the general space.
   Switching is refused while a paid use is not settled, so a use always counts in the workspace it was asked in.
 - **How its context reaches a paid message:** the app puts the instructions, notes and, when the message names an
   agent with `@Name`, that agent's role in front of the message, inside the one prompt the payment buys. The service
