@@ -12,6 +12,18 @@ export type ChatQuote = {
 
 export const AUTO_MODEL = "auto";
 
+/**
+ * The service sells each chat model again under this suffix for a long document: a larger answer
+ * cap, priced at that cap and bound in the token like any other.
+ */
+export const DOCUMENT_SUFFIX = ":doc";
+
+export const isDocumentModel = (model: string): boolean => model.endsWith(DOCUMENT_SUFFIX);
+
+/** The model a document use was sold as, so its spend counts against that model's limit. */
+export const baseModelOf = (model: string): string =>
+  isDocumentModel(model) ? model.slice(0, -DOCUMENT_SUFFIX.length) : model;
+
 export type QuoteBook = { readonly isSimulated: boolean; readonly quotes: readonly ChatQuote[] };
 
 export type ServiceUnavailableCode = "SERVICE_UNAVAILABLE" | "ANSWER_UNAVAILABLE";
@@ -29,7 +41,13 @@ export type ChatChallenge = {
 
 export type ChatLine =
   | { readonly delta: string }
-  | { readonly done: true; readonly isSimulated: boolean; readonly model?: string }
+  | {
+      readonly done: true;
+      readonly isSimulated: boolean;
+      readonly model?: string;
+      /** The answer stopped at the output cap: it is whole as paid for, but ends early. */
+      readonly isCut?: true;
+    }
   | { readonly interrupted: true };
 
 export type ChatRequest = {
@@ -196,6 +214,7 @@ function readLine(text: string): ChatLine {
       done: true,
       isSimulated: value.simulated === true,
       ...(model === undefined ? {} : { model }),
+      ...(value.finishReason === "length" ? { isCut: true as const } : {}),
     };
   }
   return INTERRUPTED;

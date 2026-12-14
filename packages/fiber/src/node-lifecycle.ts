@@ -2,11 +2,10 @@
 import { NODE_SECRET_KEY_BYTES, type NodeKeys } from "@payasyouask/core";
 import type { FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import { startInPageNode, type FiberJsInstance, type InPageNode } from "#src/in-page-node.ts";
-import { PRE_FUNDING_STATES } from "#src/poll-states.ts";
 import { pollUntil } from "#src/poll-until.ts";
 import { FiberRpcError } from "#src/rpc-error.ts";
 import type { FiberRpcLogger } from "#src/rpc-transport.ts";
-import type { Channel, ListPeersResult, PaymentResult } from "#src/rpc-types.ts";
+import type { Channel, ChannelStateName, ListPeersResult, PaymentResult } from "#src/rpc-types.ts";
 import {
   createUserChannelOps,
   type PaymentOutcome,
@@ -16,6 +15,10 @@ import {
   type UserChannelLogger,
   type UserChannelOps,
 } from "#src/user-channel.ts";
+
+// Only here is the funding tx known to be on chain.
+const READY_STATES: ReadonlySet<ChannelStateName> = new Set(["ChannelReady", "ShuttingDown"]);
+const DEFAULT_CHANNEL_REFRESH_MS = 30_000;
 
 export type NodePhase = "starting" | "connecting" | "ready" | "paused";
 
@@ -89,6 +92,8 @@ export type NodeLifecycleOptions = {
   readonly logger?: UserChannelLogger;
   readonly rpcLogger?: FiberRpcLogger;
   readonly nowMs?: () => number;
+  /** How often a shown page lists its channels again, so a close by the peer shows. */
+  readonly channelRefreshMs?: number;
 };
 
 export type NodeLifecycle = {
@@ -151,6 +156,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
   let unsubscribeVisibility: (() => void) | undefined;
   let startPromise: Promise<void> | undefined;
   let snapshot: NodeSnapshot = { phase: "starting", channels };
+  let refreshTimer: ReturnType<typeof setInterval> | undefined;
 
   function buildSnapshot(): NodeSnapshot {
     if (stopped !== undefined) return stopped;
@@ -183,6 +189,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
 
   function stopWith(next: Stopped): void {
     stopped = next;
+    clearInterval(refreshTimer);
     connectAbort?.abort();
     logger?.(`node stopped ${next.stopped}`);
     update();
@@ -296,6 +303,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     current.isPolling = false;
     if (outcome.outcome !== "timeout" && outcome.lastObserved !== undefined) {
       current.settled = { state: outcome.outcome, payment: outcome.lastObserved };
+      void refreshChannels();
     }
     if (tracking === current) update();
   }
@@ -327,18 +335,19 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     } else if (node !== undefined) {
       runConnect();
       resumePayment();
+      void refreshChannels();
     }
     update();
   }
 
-  // An opening not yet funded may be abandoned and vanish: remembered, it would read as lost data.
+  // An opening not yet ready may vanish (abandoned, or its funding tx rejected after submission):
+  // remembered, it would read as lost data and stop the wallet.
   async function rememberListed(listed: readonly Channel[]): Promise<void> {
     if (stored === undefined) return;
     const known = new Set(stored.knownChannels.map((channel) => channel.channelId));
-    const isSkipped = (channel: Channel): boolean =>
-      channel.state.state_name === "Closed" || PRE_FUNDING_STATES.has(channel.state.state_name);
     const added = listed
-      .filter((channel) => !isSkipped(channel) && !known.has(channel.channel_id))
+      .filter((channel) => READY_STATES.has(channel.state.state_name))
+      .filter((channel) => !known.has(channel.channel_id))
       .map((channel) => ({ channelId: channel.channel_id, peerPubkey: channel.pubkey }));
     if (added.length === 0) return;
     try {
@@ -437,11 +446,29 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     await rememberListed(channels);
     if (isStopping()) return;
     logger?.(`node started ${nodeId ?? "unknown"}`);
+    refreshTimer = setInterval(() => {
+      if (!visibility.isHidden()) void refreshChannels();
+    }, options.channelRefreshMs ?? DEFAULT_CHANNEL_REFRESH_MS);
     if (visibility.isHidden()) {
       underlying = peersToConnect().length === 0 ? "ready" : "connecting";
       update();
     } else {
       runConnect();
+    }
+  }
+
+  // The balance shown everywhere comes from this list, so it is read again after every change.
+  async function refreshChannels(): Promise<void> {
+    const running = node;
+    if (running === undefined || stopped !== undefined) return;
+    try {
+      const listed = await running.client.listChannels({ include_closed: true });
+      if (node !== running || isStopping()) return;
+      channels = listed;
+      update();
+    } catch (error) {
+      // Recovered: the last list stays shown until the next refresh.
+      logger?.(`list_channels ${errorCode(error)}`);
     }
   }
 
@@ -506,6 +533,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
 
     async stop() {
       isStopRequested = true;
+      clearInterval(refreshTimer);
       paymentAbort.abort(new Error("the node was stopped"));
       unsubscribeVisibility?.();
       unsubscribeVisibility = undefined;
@@ -528,6 +556,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
       if (stored === undefined) throw new RangeError("the node has no stored keys yet");
       const others = stored.knownChannels.filter((known) => known.channelId !== channel.channelId);
       await saveStored({ ...stored, knownChannels: [...others, channel] });
+      void refreshChannels();
     },
 
     channelOps: () => (stopped === undefined ? ops : undefined),

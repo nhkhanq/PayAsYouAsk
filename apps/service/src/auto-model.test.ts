@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { AUTO_MODEL, createAutoModel, isStrongPrompt, withAutoQuote } from "#src/auto-model.ts";
+import {
+  AUTO_DOCUMENT_MODEL,
+  AUTO_MODEL,
+  createAutoModel,
+  isStrongPrompt,
+  withAutoQuote,
+} from "#src/auto-model.ts";
 import type { QuoteEntry } from "#src/quote.ts";
 
 const entry = (priceUsdMicros: bigint): QuoteEntry => ({ priceUsdMicros, outputCapTokens: 1024 });
@@ -37,5 +43,26 @@ describe("auto model", () => {
     expect([...view.keys()]).toEqual([AUTO_MODEL, ...PRICES.keys()]);
     expect(view.get("claude-opus-5.5")).toEqual(entry(44_600n));
     expect(withAutoQuote(new Map(), createAutoModel(new Map())).has(AUTO_MODEL)).toBe(false);
+  });
+
+  it("picks among the document variants for auto:doc, and lists it at their dearest", () => {
+    const prices = new Map<string, QuoteEntry>([
+      ...PRICES,
+      ["deepseek-v4.1-flash:doc", { priceUsdMicros: 3000n, outputCapTokens: 4096 }],
+      ["gpt-5.4-mini:doc", { priceUsdMicros: 30_000n, outputCapTokens: 4096 }],
+    ]);
+    const auto = createAutoModel(prices, ":doc");
+    expect(auto.resolve("Write a short guide")).toBe("deepseek-v4.1-flash:doc");
+    expect(auto.resolve("Compare three databases")).toBe("gpt-5.4-mini:doc");
+    const view = withAutoQuote(
+      withAutoQuote(prices, createAutoModel(prices)),
+      auto,
+      AUTO_DOCUMENT_MODEL,
+    );
+    expect(view.get(AUTO_DOCUMENT_MODEL)).toEqual({
+      priceUsdMicros: 30_000n,
+      outputCapTokens: 4096,
+    });
+    expect(view.get(AUTO_MODEL)).toEqual(entry(9300n));
   });
 });

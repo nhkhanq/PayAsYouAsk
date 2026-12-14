@@ -11,6 +11,7 @@ export type QuoteResult = { readonly ok: Quote } | { readonly refuse: QuoteRefus
 // Simulated: a placeholder price of one cent, offered only while no provider is connected.
 export const PLACEHOLDER_QUOTE_TABLE: QuoteTable = new Map([
   ["test-model", { priceUsdMicros: 10_000n, outputCapTokens: 1024 }],
+  ["test-model:doc", { priceUsdMicros: 40_000n, outputCapTokens: 4096 }],
 ]);
 
 // Simulated: a placeholder image price of four cents; an image has no output tokens.

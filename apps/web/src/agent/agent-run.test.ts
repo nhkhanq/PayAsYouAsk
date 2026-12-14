@@ -1,14 +1,20 @@
 import { PROMPT_MAX_BYTES } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 import {
+  agentDocument,
   fitPrompt,
   parsePlan,
+  planAgent,
+  planPrompt,
+  reportPrompt,
   runAgent,
   stepPrompt,
+  writeAgent,
   type AgentAnswer,
   type AgentState,
 } from "#src/agent/agent-run.ts";
 import { answerOf } from "#src/agent/page-agent.ts";
+import { shownPrompt } from "#src/documents/document-prompt.ts";
 import type { ChatMessage } from "#src/chat/chat-session.ts";
 
 const CKB = 100_000_000n;
@@ -44,7 +50,7 @@ const input = (budget: bigint, cap = 10n * CKB) => ({
 describe("runAgent", () => {
   it("plans, pays each step, then the final answer, and counts what was paid", async () => {
     const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
-      paid(prompt.startsWith("You plan") ? PLAN : "result"),
+      paid(prompt.includes("You plan") ? PLAN : "result"),
     );
     const updates: AgentState[] = [];
     const state = await runAgent(
@@ -71,7 +77,7 @@ describe("runAgent", () => {
     // 5 CKB ceiling, 12 CKB budget: the plan (2 paid) and one step (2 paid) fit; 4 + 5 = 9 fits,
     // so a third is asked; 6 + 5 = 11 fits; 8 + 5 = 13 does not.
     const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
-      paid(prompt.startsWith("You plan") ? PLAN : "result"),
+      paid(prompt.includes("You plan") ? PLAN : "result"),
     );
     const state = await runAgent(
       input(12n),
@@ -127,7 +133,7 @@ describe("runAgent", () => {
     expect(stopping.prompts).toHaveLength(1);
 
     const failing = fakePorts(1n * CKB, (prompt) =>
-      prompt.startsWith("You plan")
+      prompt.includes("You plan")
         ? paid(PLAN)
         : { status: "unknown", detail: "unknown", costShannons: 2n * CKB },
     );
@@ -140,7 +146,7 @@ describe("runAgent", () => {
     expect(failed.stopReason).toBe("step-failed");
     expect(failed.spentShannons).toBe(4n * CKB);
     const unconfirmed = fakePorts(3n * CKB, (prompt) =>
-      prompt.startsWith("You plan")
+      prompt.includes("You plan")
         ? paid(PLAN)
         : { status: "unknown", detail: "unknown", costShannons: 0n },
     );
@@ -170,6 +176,12 @@ describe("runAgent", () => {
 });
 
 describe("agent prompts", () => {
+  it("shows a short label in a chat in place of the prompt the agent wrote", () => {
+    expect(shownPrompt(planPrompt("Write a\nreport", "document"))).toBe("Write a report");
+    expect(shownPrompt(stepPrompt("Write a report", [], "Risks", "document"))).toBe("Risks");
+    expect(shownPrompt(reportPrompt("Write a report", [], "answer"))).toBe("Write a report");
+  });
+
   it("reads numbered steps, at most four", () => {
     expect(parsePlan(PLAN)).toEqual(["Find options", "Compare them", "Pick one"]);
     expect(parsePlan("1. a\n2. b\n3. c\n4. d\n5. e")).toHaveLength(4);
@@ -185,7 +197,7 @@ describe("agent prompts", () => {
     ];
     const prompt = stepPrompt("goal", long, "next");
     expect(new TextEncoder().encode(prompt).length).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
-    expect(prompt.endsWith("next")).toBe(true);
+    expect(prompt).toContain("this step and reply with its result in at most 150 words: next");
   });
 });
 
@@ -224,5 +236,113 @@ describe("answerOf", () => {
       costShannons: 4n,
     });
     expect(answerOf(undefined)).toMatchObject({ status: "not-charged", detail: "BUSY" });
+  });
+});
+
+describe("document mode", () => {
+  it("writes one section per step and ends as one file: title, introduction, then sections", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, (prompt) => {
+      if (prompt.includes("You plan a written document")) return paid("1. Tổng quan\n2. Rủi ro");
+      if (prompt.includes('Write only the section "Tổng quan"')) return paid("## Tổng quan\nA");
+      if (prompt.includes('Write only the section "Rủi ro"')) return paid("## Rủi ro\nB");
+      return paid("# Báo cáo Fiber\nMở đầu.");
+    });
+    const state = await runAgent(
+      { ...input(100n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(state.stopReason).toBe("done");
+    expect(
+      prompts.slice(1).every((prompt) => prompt.includes("Never say you cannot create files")),
+    ).toBe(true);
+    expect(agentDocument(state)).toEqual({
+      title: "Báo cáo Fiber",
+      markdown: "Mở đầu.\n\n## Tổng quan\nA\n\n## Rủi ro\nB",
+    });
+  });
+
+  it("gives no file for a run that stopped before its final answer was paid", async () => {
+    const { ports } = fakePorts(5n * CKB, () => paid("1. One\n2. Two\n3. Three"));
+    const state = await runAgent(
+      { ...input(12n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(state.stopReason).toBe("budget");
+    expect(agentDocument(state)).toBeUndefined();
+  });
+});
+
+describe("planAgent and writeAgent", () => {
+  const OPTIONS = "1. Costs\n2. Schedules\n3. Teachers\n4. Apps\n5. Exams\n6. Travel\n7. Extra";
+
+  it("pays for the plan only, then waits with at most six options", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, () => paid(OPTIONS));
+    const planned = await planAgent(
+      { ...input(100n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(planned.phase).toBe("choosing");
+    expect(planned.options).toEqual(["Costs", "Schedules", "Teachers", "Apps", "Exams", "Travel"]);
+    expect(prompts).toHaveLength(1);
+    expect(planned.spentShannons).toBe(2n * CKB);
+  });
+
+  it("writes only the picked items, at most four, then the closing part", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
+      paid(prompt.includes("You plan") ? OPTIONS : "text"),
+    );
+    const planned = await planAgent(
+      { ...input(100n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    const done = await writeAgent(
+      planned,
+      ["Exams", "  ", "Costs", "Apps", "Travel", "Teachers"],
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(done.stopReason).toBe("done");
+    expect(done.options).toBeUndefined();
+    expect(done.steps.map((step) => step.title)).toEqual([
+      "Plan",
+      "Exams",
+      "Costs",
+      "Apps",
+      "Travel",
+      "Final answer",
+    ]);
+    expect(prompts).toHaveLength(6);
+    expect(done.spentShannons).toBe(12n * CKB);
+  });
+
+  it("keeps the plan's cost against the budget, and stops before a step that could go over", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
+      paid(prompt.includes("You plan") ? OPTIONS : "text", 5n * CKB),
+    );
+    const planned = await planAgent(
+      { ...input(12n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    const done = await writeAgent(
+      planned,
+      ["Costs", "Apps"],
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(done.stopReason).toBe("budget");
+    expect(prompts).toHaveLength(2);
+    expect(done.spentShannons).toBe(10n * CKB);
   });
 });

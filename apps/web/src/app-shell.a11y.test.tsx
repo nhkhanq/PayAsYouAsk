@@ -11,6 +11,7 @@ import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { en } from "#src/i18n/messages/en.ts";
 import { pendingVoucher } from "#src/pending-voucher.ts";
 import { ROUTES } from "#src/routes.ts";
+import "#src/test/ant-dom.ts";
 
 const fiberJs = vi.hoisted(() => ({ isImported: false }));
 vi.mock("#src/node/fiber-js-instance.ts", () => {

@@ -1,3 +1,4 @@
+import { Button, Input } from "antd";
 import {
   formatCkb,
   NO_SPENDING_LIMITS,
@@ -97,8 +98,7 @@ export function SpendingLimitsSection(props: {
       <form className={styles.form} onSubmit={onSubmit} key={saves}>
         <label className={styles.field}>
           <span className={styles.label}>{t("limits.daily")}</span>
-          <input
-            className={styles.input}
+          <Input
             name={DAILY_FIELD}
             inputMode="decimal"
             defaultValue={toInput(limits.dailyShannons)}
@@ -107,8 +107,7 @@ export function SpendingLimitsSection(props: {
         {models.map((model) => (
           <label className={styles.field} key={model}>
             <span className={styles.label}>{t("limits.model", { model })}</span>
-            <input
-              className={styles.input}
+            <Input
               name={modelField(model)}
               inputMode="decimal"
               defaultValue={toInput(limits.perModelShannons.get(model))}
@@ -116,9 +115,7 @@ export function SpendingLimitsSection(props: {
           </label>
         ))}
         <p className={styles.hint}>{t("limits.hint")}</p>
-        <button type="submit" className={styles.secondary}>
-          {t("limits.save")}
-        </button>
+        <Button htmlType="submit">{t("limits.save")}</Button>
       </form>
       {view === undefined ? null : (
         <p

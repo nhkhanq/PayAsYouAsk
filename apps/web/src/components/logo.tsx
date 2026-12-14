@@ -37,11 +37,13 @@ export function LogoMark({
   size,
   mood = "idle",
   light = "on",
+  hasSpark = false,
   className,
 }: {
   readonly size?: number;
   readonly mood?: MarkMood;
   readonly light?: MarkLight;
+  readonly hasSpark?: boolean;
   readonly className?: string | undefined;
 }): JSX.Element {
   const gradient = `mark-${useId().replace(/:/g, "")}`;
@@ -75,10 +77,14 @@ export function LogoMark({
           </g>
         </g>
       </g>
-      <path className={styles.spark} strokeWidth="3" strokeLinejoin="round" d={SPARK} />
-      {GLINTS.map((d) => (
-        <path key={d} className={styles.glint} d={d} />
-      ))}
+      {hasSpark ? (
+        <>
+          <path className={styles.spark} strokeWidth="3" strokeLinejoin="round" d={SPARK} />
+          {GLINTS.map((d) => (
+            <path key={d} className={styles.glint} d={d} />
+          ))}
+        </>
+      ) : null}
     </svg>
   );
 }

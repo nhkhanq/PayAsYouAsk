@@ -104,6 +104,14 @@ describe("readChatLines", () => {
     ]);
   });
 
+  it("marks an answer the output cap cut short", async () => {
+    const body = streamOf(['{"delta":"Hi"}\n{"done":true,"finishReason":"length"}\n']);
+    expect(await collect(readChatLines(body))).toEqual([
+      { delta: "Hi" },
+      { done: true, isSimulated: false, isCut: true },
+    ]);
+  });
+
   it("ends with an interruption when the stream stops before done", async () => {
     expect(await collect(readChatLines(streamOf(['{"delta":"Hi"}\n'])))).toEqual([
       { delta: "Hi" },

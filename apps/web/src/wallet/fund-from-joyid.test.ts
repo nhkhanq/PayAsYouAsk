@@ -195,6 +195,18 @@ describe("prepareFunding refusals before anything opens", () => {
     expect(calls).toEqual([]);
   });
 
+  it("says the wallet's coins are held when the node finds too little to spend", async () => {
+    const { deps } = setup({
+      openError: new FiberRpcError(
+        "RPC_ERROR",
+        "Failed to build unsigned funding tx: balance capacity error: need more capacity, value=300.00001377",
+      ),
+    });
+    expect(await prepareFunding(deps, ckb(200n))).toMatchObject({
+      code: "FUND_WALLET_CELLS_HELD",
+    });
+  });
+
   it("refuses FUND_OPEN_REFUSED when the opens were refused, and abandons nothing", async () => {
     const { deps, calls } = setup({ openError: new FiberRpcError("RPC_ERROR", "TxAbort") });
     expect(await prepareFunding(deps, ckb(200n))).toMatchObject({ code: "FUND_OPEN_REFUSED" });
@@ -260,7 +272,7 @@ describe("the signing session", () => {
     expect(calls.some((call) => call.startsWith("submit"))).toBe(false);
   });
 
-  it("submits once, remembers after the submit, then reaches funded", async () => {
+  it("submits once, then remembers the channel only once it is ready", async () => {
     const { deps, calls, sign } = setup();
     const opened = await session(deps);
     const signing = opened.sign();
@@ -272,13 +284,13 @@ describe("the signing session", () => {
       "open",
       "openSigning",
       `submit ${SIGNED.witnesses.join(",")}`,
-      `remember ${CHANNEL_ID}`,
       "waitForFunding",
+      `remember ${CHANNEL_ID}`,
     ]);
   });
 
-  it("does not remember a channel whose submit gave back no funding hash", async () => {
-    const { deps, calls, sign } = setup({ fundingTxHash: undefined });
+  it("does not remember a submitted channel whose funding never became ready", async () => {
+    const { deps, calls, sign } = setup({ ready: outcome("failed", "Closed") });
     const opened = await session(deps);
     const signing = opened.sign();
     sign({ signed: {} });

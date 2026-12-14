@@ -1,5 +1,6 @@
+import { Button, Input } from "antd";
 import type { ccc } from "@ckb-ccc/core";
-import { formatCkb, SHANNONS_PER_CKB } from "@payasyouask/core";
+import { formatCkb, ONE_WAY_CHANNEL_RESERVE_SHANNONS, SHANNONS_PER_CKB } from "@payasyouask/core";
 import type {
   Channel,
   NodeLockResult,
@@ -11,8 +12,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { JSX, ReactNode, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
 import { useBackupState, type BackupState } from "#src/components/backup-prompt.tsx";
-import { Icon, type IconName } from "#src/components/icon.tsx";
-import { LogoMark } from "#src/components/logo.tsx";
+import { Icon } from "#src/components/icon.tsx";
+import { PasswordInput } from "#src/components/password-input.tsx";
 import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
@@ -39,6 +40,11 @@ import {
   type FundingSession,
   type FundOutcome,
 } from "#src/wallet/fund-from-joyid.ts";
+import {
+  freeCoinsDepsOf,
+  prepareFreeCoins,
+  type FreeOutcome,
+} from "#src/wallet/free-joyid-coins.ts";
 import {
   connectJoyId,
   isInstalledApp,
@@ -254,32 +260,28 @@ const SHEET_TITLES: Readonly<Record<SheetId, string>> = {
 const NODE_ID_SHOWN_CHARS = 10;
 
 function ActionTile(props: {
-  readonly icon: IconName;
   readonly label: string;
+  readonly isMain?: boolean;
   readonly href?: string;
   readonly onOpen?: () => void;
 }): JSX.Element {
-  const content = (
-    <>
-      <span className={styles.actionIcon}>
-        <Icon name={props.icon} size={22} />
-      </span>
-      <span>{props.label}</span>
-    </>
-  );
-  return props.href === undefined ? (
-    <button type="button" className={styles.action} aria-haspopup="dialog" onClick={props.onOpen}>
-      {content}
-    </button>
-  ) : (
-    <a className={styles.action} href={props.href}>
-      {content}
-    </a>
+  return (
+    <Button
+      block
+      size="large"
+      shape="round"
+      type={props.isMain === true ? "primary" : "default"}
+      className={classNames(styles.action)}
+      {...(props.href === undefined
+        ? { "aria-haspopup": "dialog" as const, onClick: props.onOpen }
+        : { href: props.href })}
+    >
+      {props.label}
+    </Button>
   );
 }
 
 function SafetyRow(props: {
-  readonly icon: IconName;
   readonly label: string;
   readonly badge?: { readonly text: string; readonly isDone: boolean };
   readonly isDanger?: boolean;
@@ -293,9 +295,6 @@ function SafetyRow(props: {
         aria-haspopup="dialog"
         onClick={props.onOpen}
       >
-        <span className={styles.rowIcon}>
-          <Icon name={props.icon} size={20} />
-        </span>
         <span className={styles.rowLabel}>{props.label}</span>
         {props.badge !== undefined && (
           <span className={classNames(styles.badge, props.badge.isDone && styles.badgeDone)}>
@@ -360,7 +359,6 @@ export function WalletScreen({
     <section className={styles.screen}>
       <PageHeader title={t("wallet.title")} />
       <div className={styles.card}>
-        <LogoMark size={140} className={styles.cardMark} />
         <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
         {balance === undefined ? (
           <>
@@ -380,14 +378,13 @@ export function WalletScreen({
       </div>
       <ul className={styles.actions} aria-label={t("wallet.actions")}>
         <li>
-          <ActionTile icon="ticket" label={t("wallet.action.redeem")} href={routeHref("redeem")} />
+          <ActionTile isMain label={t("wallet.action.redeem")} href={routeHref("redeem")} />
         </li>
         <li>
-          <ActionTile icon="gift" label={t("wallet.action.gift")} href={routeHref("gift")} />
+          <ActionTile label={t("wallet.action.gift")} href={routeHref("gift")} />
         </li>
         <li>
           <ActionTile
-            icon="bolt"
             label={t("wallet.action.fund")}
             onOpen={() => {
               setSheet("fund");
@@ -396,7 +393,6 @@ export function WalletScreen({
         </li>
         <li>
           <ActionTile
-            icon="withdraw"
             label={t("wallet.action.withdraw")}
             onOpen={() => {
               setSheet("withdraw");
@@ -411,7 +407,6 @@ export function WalletScreen({
         <ul className={styles.rows}>
           {node !== undefined && (
             <SafetyRow
-              icon="shield"
               label={t("wallet.safety.backup")}
               badge={
                 hasBackupFor(backup.mark, node)
@@ -424,7 +419,6 @@ export function WalletScreen({
             />
           )}
           <SafetyRow
-            icon="restore"
             label={t("wallet.safety.restore")}
             onOpen={() => {
               setSheet("restore");
@@ -432,7 +426,6 @@ export function WalletScreen({
           />
           {node !== undefined && (
             <SafetyRow
-              icon="trash"
               label={t("wallet.safety.remove")}
               isDanger
               onOpen={() => {
@@ -543,7 +536,10 @@ function FundSection({
 
   function start(form: HTMLFormElement): void {
     const amount = formField(form, "amount").trim();
-    const fundingShannons = WHOLE_CKB_PATTERN.test(amount) ? BigInt(amount) * SHANNONS_PER_CKB : 0n;
+    // The amount typed is what the user can spend; the channel's reserve is added on top.
+    const fundingShannons = WHOLE_CKB_PATTERN.test(amount)
+      ? BigInt(amount) * SHANNONS_PER_CKB + ONE_WAY_CHANNEL_RESERVE_SHANNONS
+      : 0n;
     setState({ kind: "opening" });
     prepareFunding(deps, fundingShannons)
       .then((prepared) => {
@@ -566,7 +562,10 @@ function FundSection({
 
   const isBusy =
     state.kind === "opening" || state.kind === "awaiting" || state.kind === "confirming";
-  const minimum = formatCkb(deps.reseller?.minFundingShannons ?? 0n).replace(/ CKB$/, "");
+  const minimumSpend = (deps.reseller?.minFundingShannons ?? 0n) - ONE_WAY_CHANNEL_RESERVE_SHANNONS;
+  const minimum = formatCkb(
+    minimumSpend > SHANNONS_PER_CKB ? minimumSpend : SHANNONS_PER_CKB,
+  ).replace(/ CKB$/, "");
 
   return (
     <section className={styles.section} aria-labelledby="fund-title">
@@ -584,8 +583,7 @@ function FundSection({
         <label className={styles.label} htmlFor="fund-amount">
           {t("fund.amount")}
         </label>
-        <input
-          className={styles.input}
+        <Input
           id="fund-amount"
           name="amount"
           inputMode="numeric"
@@ -596,9 +594,9 @@ function FundSection({
         <p className={styles.note} id="fund-reserve-note">
           {t("fund.reserveNote")}
         </p>
-        <button className={styles.button} type="submit" disabled={isBusy}>
+        <Button type="primary" htmlType="submit" disabled={isBusy}>
           {t("fund.submit")}
-        </button>
+        </Button>
       </form>
       {state.kind === "opening" && (
         <Result tone="pending" data-state="fund-opening">
@@ -615,26 +613,23 @@ function FundSection({
               {t("fund.JOYID_POPUP_BLOCKED")}
             </Result>
           )}
-          <button
-            className={styles.button}
-            type="button"
+          <Button
+            type="primary"
             data-action="fund-sign"
             onClick={() => {
               run(state.session.sign(), state.session);
             }}
           >
             {t("fund.sign")}
-          </button>
-          <button
-            className={styles.secondary}
-            type="button"
+          </Button>
+          <Button
             data-action="fund-cancel"
             onClick={() => {
               run(state.session.cancel());
             }}
           >
             {t("fund.cancel")}
-          </button>
+          </Button>
         </>
       )}
       {state.kind === "confirming" && (
@@ -648,6 +643,9 @@ function FundSection({
         </Result>
       )}
       {state.kind === "outcome" && <FundResult outcome={state.outcome} minimum={minimum} />}
+      {state.kind === "outcome" &&
+        state.outcome.kind === "refused" &&
+        state.outcome.code === "FUND_WALLET_CELLS_HELD" && <FreeCoins funding={deps} />}
     </section>
   );
 }
@@ -685,6 +683,117 @@ function FundResult(props: {
       return (
         <Result tone="refused" data-state="refused" data-code={outcome.code}>
           {t(`fund.${outcome.code}`, { amount: props.minimum })}
+        </Result>
+      );
+  }
+}
+
+type FreeState =
+  | { readonly kind: "idle" | "preparing" | "sending" | "error" }
+  | { readonly kind: "awaiting"; readonly sign: () => Promise<FreeOutcome> }
+  | { readonly kind: "outcome"; readonly outcome: FreeOutcome };
+
+const sleepMs = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+function FreeCoins({ funding }: { readonly funding: FundFromJoyIdDeps }): JSX.Element | null {
+  const { t } = useI18n();
+  const [state, setState] = useState<FreeState>({ kind: "idle" });
+  const deps = freeCoinsDepsOf(funding, sleepMs);
+  if (deps === undefined) return null;
+
+  const show = (step: Promise<FreeOutcome>): void => {
+    step
+      .then((outcome) => {
+        setState({ kind: "outcome", outcome });
+      })
+      .catch(() => {
+        // Converted to a message: a throw comes before the send, or the send was refused.
+        setState({ kind: "error" });
+      });
+  };
+  const isBusy = state.kind === "preparing" || state.kind === "sending";
+
+  return (
+    <div className={styles.form} data-state="free-coins">
+      {state.kind === "awaiting" ? (
+        <Button
+          type="primary"
+          data-action="free-sign"
+          onClick={() => {
+            setState({ kind: "sending" });
+            show(state.sign());
+          }}
+        >
+          {t("free.sign")}
+        </Button>
+      ) : (
+        <Button
+          type="primary"
+          data-action="free-coins"
+          disabled={isBusy}
+          onClick={() => {
+            setState({ kind: "preparing" });
+            prepareFreeCoins(deps)
+              .then((prepared) => {
+                if (prepared.kind === "awaiting-signature") {
+                  setState({ kind: "awaiting", sign: prepared.sign });
+                } else setState({ kind: "outcome", outcome: prepared });
+              })
+              .catch(() => {
+                // Converted to a message: nothing was signed or sent.
+                setState({ kind: "error" });
+              });
+          }}
+        >
+          {t("free.start")}
+        </Button>
+      )}
+      <p className={styles.note}>{t("free.note")}</p>
+      {state.kind === "sending" && (
+        <Result tone="pending" data-state="free-sending">
+          {t("free.sending")}
+        </Result>
+      )}
+      {state.kind === "error" && (
+        <Result tone="unknown" data-state="error">
+          {t("wallet.error")}
+        </Result>
+      )}
+      {state.kind === "outcome" && <FreeResult outcome={state.outcome} />}
+    </div>
+  );
+}
+
+function FreeResult({ outcome }: { readonly outcome: FreeOutcome }): JSX.Element | null {
+  const { t } = useI18n();
+  switch (outcome.kind) {
+    case "connect-cancelled":
+      return null;
+    case "freed":
+      return (
+        <Result tone="paid" data-state="free-done">
+          {t("free.done")}
+        </Result>
+      );
+    case "sent":
+      return (
+        <Result tone="unknown" data-state="free-sent">
+          {t("free.sent")}
+        </Result>
+      );
+    case "not-sent":
+      return (
+        <Result tone="refused" data-state="free-not-sent">
+          {t("free.notSent")}
+        </Result>
+      );
+    case "refused":
+      return (
+        <Result tone="refused" data-state="refused" data-code={outcome.code}>
+          {t(`free.${outcome.code}`)}
         </Result>
       );
   }
@@ -739,37 +848,31 @@ function BackupSection({ services }: { readonly services: WalletServices }): JSX
         <label className={styles.label} htmlFor="backup-password">
           {t("backup.password")}
         </label>
-        <input
-          className={styles.input}
+        <PasswordInput
           id="backup-password"
           name="password"
-          type="password"
           autoComplete="new-password"
           aria-describedby="backup-password-note"
-          required
         />
         <label className={styles.label} htmlFor="backup-password-again">
           {t("backup.passwordAgain")}
         </label>
-        <input
-          className={styles.input}
+        <PasswordInput
           id="backup-password-again"
           name="passwordAgain"
-          type="password"
           autoComplete="new-password"
-          required
         />
         <p className={styles.note} id="backup-password-note">
           {t("backup.passwordNote")}
         </p>
-        <button
-          className={styles.button}
-          type="submit"
+        <Button
+          type="primary"
+          htmlType="submit"
           disabled={state.kind === "saving"}
           aria-busy={state.kind === "saving"}
         >
           {t("backup.save")}
-        </button>
+        </Button>
       </form>
       {state.kind === "saving" && (
         <Result tone="pending" data-state="saving">
@@ -981,8 +1084,7 @@ function WithdrawSection(props: {
         <label className={styles.label} htmlFor="withdraw-address">
           {t("withdraw.address")}
         </label>
-        <input
-          className={styles.input}
+        <Input
           id="withdraw-address"
           name="address"
           placeholder={t("withdraw.addressPlaceholder")}
@@ -991,24 +1093,22 @@ function WithdrawSection(props: {
           translate="no"
           required
         />
-        <button className={styles.button} type="submit" disabled={isBusy}>
+        <Button type="primary" htmlType="submit" disabled={isBusy}>
           {t("withdraw.submit")}
-        </button>
+        </Button>
         {canSweep && (
           <>
             <p className={styles.note} data-on-chain-shannons={String(onChainShannons)}>
               {t("sweep.lead", { amount: formatCkb(onChainShannons).replace(/ CKB$/, "") })}
             </p>
-            <button
-              className={styles.secondary}
-              type="button"
+            <Button
               disabled={isBusy}
               onClick={() => {
                 void startSweep();
               }}
             >
               {t("sweep.submit")}
-            </button>
+            </Button>
           </>
         )}
       </form>
@@ -1172,22 +1272,15 @@ function RestoreSection({ services }: { readonly services: WalletServices }): JS
         <label className={styles.label} htmlFor="restore-password">
           {t("backup.password")}
         </label>
-        <input
-          className={styles.input}
-          id="restore-password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
-        <button
-          className={styles.button}
-          type="submit"
+        <PasswordInput id="restore-password" name="password" autoComplete="current-password" />
+        <Button
+          type="primary"
+          htmlType="submit"
           disabled={state.kind === "restoring"}
           aria-busy={state.kind === "restoring"}
         >
           {t("restore.submit")}
-        </button>
+        </Button>
       </form>
       {state.kind === "result" && (
         <Result
@@ -1278,9 +1371,8 @@ function ClearSection(props: {
             />
             {t("clear.confirm")}
           </label>
-          <button
-            className={styles.danger}
-            type="button"
+          <Button
+            danger
             data-action="clear"
             disabled={!isConfirmed || state.kind === "removing"}
             aria-busy={state.kind === "removing"}
@@ -1289,7 +1381,7 @@ function ClearSection(props: {
             }}
           >
             {t("clear.submit")}
-          </button>
+          </Button>
         </>
       )}
       {state.kind === "refused" && (

@@ -11,8 +11,11 @@ import {
   type SpendingLimits,
 } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
+import type { Channel } from "@payasyouask/fiber";
 import {
+  channelBalanceShannons,
   createChatSession,
+  documentQuoteOf,
   type ChatSession,
   type ChatSessionPorts,
   type ChatState,
@@ -117,6 +120,7 @@ function harness(options: Options = {}) {
   };
   const spending = { limits: options.limits ?? NO_SPENDING_LIMITS, spends: options.spends ?? [] };
   let balanceShannons = options.balanceShannons ?? BALANCE_SHANNONS;
+  const paidShannons = (options.challenge ?? CHALLENGE).priceShannons + PAID_FEE_SHANNONS;
   const waits = [...(options.waits ?? [])];
   const paidReplies = [...(options.paidReplies ?? [answered()])];
   const ports: ChatSessionPorts = {
@@ -142,7 +146,7 @@ function harness(options: Options = {}) {
       const run = options.pay ?? (() => Promise.resolve(REACHED));
       return run(input, onHash).then((result) => {
         if ("outcome" in result && result.outcome === "reached") {
-          balanceShannons -= QUOTE.priceShannons + PAID_FEE_SHANNONS;
+          balanceShannons -= paidShannons;
         }
         return result;
       });
@@ -150,7 +154,7 @@ function harness(options: Options = {}) {
     waitForPayment: (paymentHash) => {
       calls.wait.push(paymentHash);
       const outcome = waits.shift() ?? STALLED;
-      if (outcome.outcome === "reached") balanceShannons -= QUOTE.priceShannons + PAID_FEE_SHANNONS;
+      if (outcome.outcome === "reached") balanceShannons -= paidShannons;
       return Promise.resolve(outcome);
     },
     readBalanceShannons: () => Promise.resolve(balanceShannons),
@@ -205,6 +209,59 @@ async function started(ports: ChatSessionPorts): Promise<ChatSession> {
 }
 
 const lastMessage = (state: ChatState) => state.messages.at(-1);
+
+describe("chat session: document mode", () => {
+  const DOCUMENT: ChatQuote = {
+    ...QUOTE,
+    model: "fast-chat:doc",
+    priceUsdMicros: 40_000n,
+    priceShannons: 6_000_000_000n,
+  };
+
+  function documentHarness(quotes: readonly ChatQuote[]) {
+    const { ports, spending } = harness({
+      challenge: { ...CHALLENGE, priceShannons: DOCUMENT.priceShannons },
+    });
+    const models: string[] = [];
+    const documentPorts: ChatSessionPorts = {
+      ...ports,
+      fetchQuotes: () => Promise.resolve({ ok: { isSimulated: true, quotes } }),
+      requestChat: (request) => {
+        if (request.authorization === undefined) models.push(request.model);
+        return ports.requestChat(request);
+      },
+    };
+    return { ports: documentPorts, spending, models };
+  }
+
+  it("sends a document as the picked model's document variant, counted against that model", async () => {
+    const { ports, spending, models } = documentHarness([QUOTE, DOCUMENT]);
+    const session = await started(ports);
+    const { quote } = session.getState();
+    // The variant is never offered as a model of its own.
+    expect(quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : []).toEqual([
+      "fast-chat",
+    ]);
+    expect(documentQuoteOf(quote)).toEqual(DOCUMENT);
+    await session.send("A report", { isDocument: true });
+    expect(models).toEqual(["fast-chat:doc"]);
+    expect(spending.spends.map((spend) => [spend.model, spend.totalShannons])).toEqual([
+      ["fast-chat", DOCUMENT.priceShannons + PAID_FEE_SHANNONS],
+    ]);
+    expect(lastMessage(session.getState())?.status).toBe("done");
+  });
+
+  it("sends a plain message at the message price, and a document at it when no variant is sold", async () => {
+    const withVariant = documentHarness([QUOTE, DOCUMENT]);
+    await (await started(withVariant.ports)).send("Hi");
+    expect(withVariant.models).toEqual(["fast-chat"]);
+    const withoutVariant = documentHarness([QUOTE]);
+    const session = await started(withoutVariant.ports);
+    expect(documentQuoteOf(session.getState().quote)).toBeUndefined();
+    await session.send("A report", { isDocument: true });
+    expect(withoutVariant.models).toEqual(["fast-chat"]);
+  });
+});
 
 describe("chat session: price and receipt", () => {
   it("shows the quote before any message is sent", async () => {
@@ -354,6 +411,24 @@ describe("chat session: never pays twice", () => {
     expect(lastMessage(session.getState())?.status).toBe("done");
   });
 
+  it("keeps an unconfirmed payment on screen: no new chat until it settles", async () => {
+    const { ports } = harness({
+      pay: () => Promise.resolve(STALLED),
+      waits: [REACHED],
+    });
+    const session = await started(ports);
+    const firstChat = session.getState().chatId;
+    await session.send("Hello");
+    expect(session.getState().hasPending).toBe(true);
+    expect(session.newChat()).toBe(false);
+    expect(session.openChat("old", [])).toBe(false);
+    expect(session.getState().chatId).toBe(firstChat);
+    await session.checkAgain();
+    expect(session.newChat()).toBe(true);
+    expect(session.getState().chatId).not.toBe(firstChat);
+    expect(session.getState().messages).toEqual([]);
+  });
+
   it("pays nothing and asks for no invoice when the channel holds less than the price", async () => {
     const { ports, calls, store } = harness({ balanceShannons: 0n });
     const session = await started(ports);
@@ -465,6 +540,30 @@ describe("chat session: never pays twice", () => {
     expect(lastMessage(resumed.getState())?.status).toBe("done");
   });
 
+  it("ends a reloaded payment the node never saw as not paid when the channel cannot cover it", async () => {
+    const first = harness({
+      pay: (_, onHash) => {
+        onHash(HASH);
+        return new Promise<LifecyclePayResult>(() => undefined);
+      },
+    });
+    const session = await started(first.ports);
+    void session.send("Hello");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const reloaded = harness({
+      record: first.store.record,
+      waits: [NEVER_SEEN],
+      balanceShannons: 0n,
+    });
+    const resumed = await started(reloaded.ports);
+    expect(reloaded.calls.pay).toHaveLength(0);
+    expect(reloaded.calls.wait).toEqual([HASH]);
+    expect(lastMessage(resumed.getState())?.status).toBe("no-funds");
+    expect(reloaded.store.record).toBeUndefined();
+    expect(resumed.getState().hasPending).toBe(false);
+  });
+
   it("asks for the answer again with the same payment after ANSWER_UNAVAILABLE", async () => {
     const { ports, calls } = harness({
       paidReplies: [{ unavailable: "ANSWER_UNAVAILABLE" }, answered()],
@@ -574,5 +673,19 @@ describe("chat session: spending limits", () => {
     const session = await started(ports);
     await session.send("Hello");
     expect(spending.spends).toEqual([]);
+  });
+});
+
+describe("channelBalanceShannons", () => {
+  const channel = (stateName: string, localBalance: bigint): Channel =>
+    ({ state: { state_name: stateName }, local_balance: localBalance }) as unknown as Channel;
+
+  it("counts only ready channels, so an unconfirmed funding shows nothing to spend", () => {
+    const channels = [
+      channel("ChannelReady", 50n),
+      channel("AwaitingChannelReady", 200n),
+      channel("Closed", 30n),
+    ];
+    expect(channelBalanceShannons(channels)).toBe(50n);
   });
 });

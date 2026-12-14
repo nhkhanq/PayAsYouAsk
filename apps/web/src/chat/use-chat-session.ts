@@ -9,6 +9,7 @@ import {
   type ChatSessionPorts,
   type ChatState,
 } from "#src/chat/chat-session.ts";
+import { getPageChatHistory, keepChatsIn } from "#src/chat/chat-history.ts";
 import { fetchQuotes, requestChat } from "#src/chat/service-client.ts";
 import { configuredServicePubkey, SERVICE_PROXY_PATH } from "#src/chat/service-config.ts";
 import { getPageSpendingStore } from "#src/chat/spending-store.ts";
@@ -22,6 +23,7 @@ const PAGE_INTERVALS: ChatIntervals = {
   answerRetryMs: 3000,
   answerAttempts: 3,
   quoteRefreshMinMs: 5000,
+  resumeWaitMs: 10_000,
 };
 
 const browserFetch: FetchFn = (input, init) => fetch(input, init);
@@ -62,10 +64,10 @@ function createPagePorts(): ChatSessionPorts {
       if (lifecycle === undefined) return Promise.resolve({ wait: "NODE_NOT_READY" });
       return payTracked(lifecycle)(input, onPaymentHash);
     },
-    waitForPayment: (paymentHash) => {
+    waitForPayment: (paymentHash, options) => {
       const ops = runtime.lifecycle()?.channelOps();
       if (ops === undefined) return Promise.resolve({ wait: "NODE_NOT_READY" });
-      return ops.waitForPayment(paymentHash);
+      return ops.waitForPayment(paymentHash, options);
     },
     readBalanceShannons: async () => {
       const ops = runtime.lifecycle()?.channelOps();
@@ -112,6 +114,7 @@ export function startWhenNodeReady(session: { readonly start: () => Promise<void
 export function getPageChatSession(): ChatSession {
   if (pageSession === undefined) {
     pageSession = createChatSession(createPagePorts());
+    keepChatsIn(getPageChatHistory(), pageSession);
     startWhenNodeReady(pageSession);
   }
   return pageSession;

@@ -5,11 +5,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createChatHistory } from "#src/chat/chat-history.ts";
 import type { ChatMessage, ChatSession, ChatState } from "#src/chat/chat-session.ts";
 import type { ChatQuote } from "#src/chat/service-client.ts";
 import type { Spending, SpendingStore } from "#src/chat/spending-store.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
+import "#src/test/ant-dom.ts";
 
 const HASH = `0x${"12".repeat(32)}`;
 const QUOTE: ChatQuote = {
@@ -21,6 +23,7 @@ const QUOTE: ChatQuote = {
   validUntilMs: 1_800_000_060_000,
 };
 const READY: ChatState = {
+  chatId: "chat-1",
   quote: { kind: "ready", isSimulated: true, quotes: [QUOTE], model: "fast-chat", quote: QUOTE },
   messages: [],
   balanceShannons: 100_000_000_000n,
@@ -65,6 +68,8 @@ function fixedSession(state: ChatState): ChatSession {
     selectModel: () => undefined,
     send: () => Promise.resolve(),
     checkAgain: () => Promise.resolve(),
+    newChat: () => true,
+    openChat: () => true,
     stop: () => undefined,
   };
 }
@@ -76,6 +81,10 @@ async function show(state: ChatState): Promise<void> {
         <ChatScreen
           services={{
             session: fixedSession(state),
+            history: createChatHistory(
+              () => window.localStorage,
+              () => 1_800_000_000_000,
+            ),
             spending: memorySpending,
             nowMs: () => 1_800_000_000_000,
           }}
@@ -113,7 +122,7 @@ describe("ChatScreen", () => {
   it("refuses to send a prompt above the cap and says by how much", async () => {
     await show(READY);
     const area = container.querySelector("textarea");
-    const send = container.querySelector('button[type="submit"]');
+    const send = container.querySelector(`button[data-action="send"]`);
     const type = (text: string) => {
       act(() => {
         const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");

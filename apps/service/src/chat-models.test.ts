@@ -5,6 +5,8 @@ import {
   chatCostAtCapUsdMicros,
   chatQuoteTable,
   offeredChatModels,
+  DOCUMENT_OUTPUT_CAP_TOKENS,
+  withDocumentVariants,
 } from "#src/chat-models.ts";
 
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/;
@@ -41,6 +43,29 @@ describe("chatCostAtCapUsdMicros", () => {
   });
 });
 
+describe("withDocumentVariants", () => {
+  it("adds each model again for a long document, priced at the larger cap", () => {
+    const models = withDocumentVariants(CHAT_MODELS);
+    expect(models).toHaveLength(2 * CHAT_MODELS.length);
+    const [base, document] = models;
+    expect(document).toMatchObject({
+      name: `${base?.name ?? ""}:doc`,
+      providerModelId: base?.providerModelId,
+      outputUsdMicrosPerMillionTokens: base?.outputUsdMicrosPerMillionTokens,
+      outputCapTokens: DOCUMENT_OUTPUT_CAP_TOKENS,
+    });
+    const offered = offeredChatModels(models, { openrouter: "key" }, MARKUP_PERCENT);
+    for (const model of models) {
+      const listed = offered.find((entry) => entry.name === model.name);
+      expect(listed?.outputCapTokens).toBe(model.outputCapTokens);
+      // Never below what the provider may bill at this model's own cap.
+      expect(listed?.priceUsdMicros).toBeGreaterThanOrEqual(chatCostAtCapUsdMicros(model));
+    }
+    const priceOf = (name: string) => offered.find((entry) => entry.name === name)?.priceUsdMicros;
+    expect(priceOf(`${base?.name ?? ""}:doc`)).toBeGreaterThan(priceOf(base?.name ?? "") ?? 0n);
+  });
+});
+
 describe("offeredChatModels", () => {
   it("offers only the simulated test-model without a provider key", () => {
     expect(offeredChatModels(CHAT_MODELS, {}, MARKUP_PERCENT)).toEqual([
@@ -48,6 +73,13 @@ describe("offeredChatModels", () => {
         name: "test-model",
         priceUsdMicros: 10_000n,
         outputCapTokens: 1024,
+        simulated: true,
+        connection: undefined,
+      },
+      {
+        name: "test-model:doc",
+        priceUsdMicros: 40_000n,
+        outputCapTokens: 4096,
         simulated: true,
         connection: undefined,
       },
@@ -61,7 +93,7 @@ describe("offeredChatModels", () => {
   });
 
   it("ignores keys of providers no model uses", () => {
-    expect(offeredChatModels(CHAT_MODELS, { example: "key" }, MARKUP_PERCENT)).toHaveLength(1);
+    expect(offeredChatModels(CHAT_MODELS, { example: "key" }, MARKUP_PERCENT)).toHaveLength(2);
   });
 
   it("never sells a use below its cost at the caps plus the markup", () => {

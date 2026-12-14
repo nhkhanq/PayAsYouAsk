@@ -8,6 +8,7 @@ import { getNodeRuntime, getPageNodeStore, PAGE_NODE_LOCK_NAME } from "#src/node
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import type { RouteId } from "#src/routes.ts";
 import { AgentScreen } from "#src/screens/agent-screen.tsx";
+import { ApiScreen } from "#src/screens/api-screen.tsx";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
 import { CreditChatScreen } from "#src/screens/credit-chat-screen.tsx";
 import { CreditImagesScreen } from "#src/screens/credit-images-screen.tsx";
@@ -20,6 +21,7 @@ import { ImagesScreen } from "#src/screens/images-screen.tsx";
 import { LandingScreen } from "#src/screens/landing-screen.tsx";
 import { RedeemScreen } from "#src/screens/redeem-screen.tsx";
 import { WalletScreen } from "#src/screens/wallet-screen.tsx";
+import { AntTheme } from "#src/theme/ant-theme.tsx";
 import { useRoute } from "#src/use-route.ts";
 
 type AppRouteId = Exclude<RouteId, "home">;
@@ -29,6 +31,7 @@ const SCREENS: Readonly<Record<AppRouteId, () => JSX.Element>> = {
   images: ImagesScreen,
   agent: AgentScreen,
   wallet: WalletScreen,
+  api: ApiScreen,
   help: HelpScreen,
   gift: GiftScreen,
   redeem: RedeemScreen,
@@ -74,23 +77,22 @@ export function App(): JSX.Element {
     void getPageRedeemSetup().resume();
   }, [isLanding]);
 
-  if (route === "home") {
-    return (
-      <I18nProvider>
-        <LandingScreen />
-      </I18nProvider>
-    );
-  }
-  const Screen = (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
+  const Screen = route === "home" ? undefined : (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
 
   return (
     <I18nProvider>
-      <AppShell route={route}>
-        <PageBackupPrompt />
-        <RouteView route={route}>
-          <Screen />
-        </RouteView>
-      </AppShell>
+      <AntTheme isLanding={Screen === undefined}>
+        {Screen === undefined ? (
+          <LandingScreen />
+        ) : (
+          <AppShell route={route}>
+            <PageBackupPrompt />
+            <RouteView route={route}>
+              <Screen />
+            </RouteView>
+          </AppShell>
+        )}
+      </AntTheme>
     </I18nProvider>
   );
 }

@@ -9,6 +9,7 @@ import type { ChatQuote } from "#src/chat/service-client.ts";
 import type { ImageItem, ImageSession, ImageState } from "#src/images/image-session.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { ImagesScreen } from "#src/screens/images-screen.tsx";
+import "#src/test/ant-dom.ts";
 
 const HASH = `0x${"12".repeat(32)}`;
 const QUOTE: ChatQuote = {

@@ -12,6 +12,8 @@ type PopoverProps = {
   readonly align?: "start" | "end";
   readonly children: ReactNode;
   readonly "data-receipt"?: string;
+  /** Closes once a button inside is pressed, as a menu does. */
+  readonly closesOnPick?: boolean;
 };
 
 // A small card that opens from a button. Its content stays in the page while closed.
@@ -64,6 +66,11 @@ export function Popover(props: PopoverProps): JSX.Element {
         )}
         hidden={!isOpen}
         data-receipt={props["data-receipt"]}
+        onClick={(event) => {
+          if (props.closesOnPick === true && (event.target as Element).closest("button") !== null) {
+            setIsOpen(false);
+          }
+        }}
       >
         {props.children}
       </div>

@@ -9,7 +9,7 @@ import type {
   PinnedRoute,
 } from "@payasyouask/fiber";
 import {
-  isChannelGone,
+  isChannelReady,
   MAX_FEE_RATE_PER_THOUSAND,
   type QuoteView,
   type Receipt,
@@ -51,6 +51,8 @@ export type ImageItem = {
   readonly refusal?: string;
   readonly receipt?: Receipt;
   readonly imageUrl?: string;
+  /** The delivered picture's MIME type, which names the file it is saved as. */
+  readonly imageType?: string;
   readonly isSimulated: boolean;
 };
 
@@ -114,7 +116,7 @@ type Pending = {
 };
 
 export function channelFunds(channels: readonly Channel[]): ChannelFunds {
-  const live = channels.filter((channel) => !isChannelGone(channel));
+  const live = channels.filter(isChannelReady);
   const sum = (read: (channel: Channel) => bigint): bigint =>
     live.reduce((total, channel) => total + read(channel), 0n);
   const heldShannons = sum((channel) => channel.offered_tlc_balance);
@@ -200,7 +202,13 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
     const content = await ports.fetchImage(record.paymentHash, authorization);
     if ("ok" in content) {
       const imageUrl = ports.showImage(content.ok);
-      end(record.id, { status: "delivered", receipt, imageUrl, isSimulated: content.isSimulated });
+      end(record.id, {
+        status: "delivered",
+        receipt,
+        imageUrl,
+        imageType: content.ok.type,
+        isSimulated: content.isSimulated,
+      });
       return;
     }
     if ("refuse" in content) {
