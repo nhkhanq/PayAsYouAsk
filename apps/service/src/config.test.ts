@@ -437,6 +437,39 @@ describe("loadServiceConfig", () => {
     });
   });
 
+  it("reads GEMINI_API_KEYS in order, each one redacted, and none when unset", () => {
+    expect(loadServiceConfig(fullEnv).geminiApiKeys).toEqual([]);
+    const first = "AQ.first-test-key-not-a-real-one";
+    const second = "AIzaSecond_test-key-not-a-real-one";
+    const config = loadServiceConfig({ ...fullEnv, GEMINI_API_KEYS: ` ${first} ,${second}` });
+    expect(config.geminiApiKeys).toEqual([first, second]);
+    expect(config.secretValues).toContain(first);
+    expect(config.secretValues).toContain(second);
+  });
+
+  it("refuses GEMINI_API_KEYS with an empty, malformed, repeated or eleventh key", () => {
+    const key = (n: number): string => `AQ.test-key-number-${String(n).padStart(2, "0")}-abcdef`;
+    for (const value of [
+      `${key(1)},`,
+      `${key(1)},,${key(2)}`,
+      "short",
+      `${key(1)} ${key(2)}`,
+      `${key(1)},${key(1)}`,
+      Array.from({ length: 11 }, (_, index) => key(index)).join(","),
+    ]) {
+      expect(configErrorOf({ ...fullEnv, GEMINI_API_KEYS: value })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "GEMINI_API_KEYS",
+      });
+    }
+  });
+
+  it("never puts a Gemini key in its error message", () => {
+    const secret = "AQ.a-secret-key-that-is-valid-enough";
+    const error = configErrorOf({ ...fullEnv, GEMINI_API_KEYS: `${secret},${secret}` });
+    expect(error.message).not.toContain(secret);
+  });
+
   it("refuses an OPERATOR_TOKEN under 32 characters and redacts a valid one", () => {
     expect(configErrorOf({ ...fullEnv, OPERATOR_TOKEN: "short" })).toMatchObject({
       code: "CONFIG_INVALID",

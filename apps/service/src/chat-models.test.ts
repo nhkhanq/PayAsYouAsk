@@ -119,6 +119,7 @@ describe("offeredChatModels", () => {
       ["gpt-5.6-luna", 2500n],
       ["llama-4-maverick", 3000n],
       ["command-a-plus", 3400n],
+      ["gemini-3.5-flash-lite", 4600n],
       ["deepseek-v4-pro", 5300n],
       ["mistral-large-4", 6100n],
       ["minimax-m4", 7900n],

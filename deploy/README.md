@@ -69,6 +69,9 @@ bound the spending before turning it on.
 - Set `GLOBAL_DAILY_CAP`, `MODEL_DAILY_CAPS` (for example `flux-3:30,claude-sonnet-5.5:200`) and
   `FREE_TRY_DAILY_CAP` in `env/service.env`; a free try uses `claude-haiku-5.5`.
 - Set `MODERATION_PROVIDER` with its key so prompts are checked before any charge.
+- Set `GEMINI_API_KEYS` (Google API keys, comma-separated) to answer Gemini models through Google first, OpenRouter
+  second (`apps/service/README.md`, Gemini direct). With `FREE_TRY_MODEL=gemini-3.5-flash-lite`, free tries cost
+  nothing while a free-tier key has quota.
 - The model catalog adds OpenRouter's newest models on its own, some at up to 11 US cents a use: `MODEL_DAILY_CAP`
   bounds each model per day, `MODEL_BLOCKLIST` keeps one off, and `MODEL_AUTO_UPDATE=off` keeps the curated list only
   (`apps/service/README.md`, Model catalog). Run `smoke:catalog` (free) to see what it would offer.

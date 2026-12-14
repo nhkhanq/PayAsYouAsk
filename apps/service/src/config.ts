@@ -27,6 +27,8 @@ export type ServiceConfig = {
   /** In order: the primary source, then the fallback. Empty means a simulated rate. */
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
+  /** Google keys that answer Gemini models directly, tried in order; empty: OpenRouter answers. */
+  readonly geminiApiKeys: readonly string[];
   /** Unset: prompts are not checked before they are charged. */
   readonly moderation?: ModerationConfig;
   readonly usageFile: string;
@@ -123,6 +125,9 @@ const MODEL_NAME_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/;
 const DEFAULT_MODERATION_BASE_URL = "https://api.openai.com/v1";
 const PROVIDER_NAME_PATTERN = /^[a-z0-9_]+$/;
 const PROVIDER_API_KEY_PATTERN = /^PROVIDER_([A-Z0-9_]+)_API_KEY$/;
+// Google API keys: `AIza...` and the newer `AQ.` form.
+const GEMINI_API_KEY_PATTERN = /^[A-Za-z0-9._-]{20,256}$/;
+const GEMINI_API_KEYS_MAX = 10;
 
 function optional(env: Env, variable: string): string | undefined {
   const value = env[variable];
@@ -408,6 +413,24 @@ function readOperatorToken(env: Env): string | undefined {
   return value;
 }
 
+// The message names the rule broken, never a key.
+function readGeminiApiKeys(env: Env): string[] {
+  const value = optional(env, "GEMINI_API_KEYS");
+  if (value === undefined) return [];
+  const keys = value.split(",").map((key) => key.trim());
+  if (
+    keys.length > GEMINI_API_KEYS_MAX ||
+    keys.some((key) => !GEMINI_API_KEY_PATTERN.test(key)) ||
+    new Set(keys).size !== keys.length
+  ) {
+    throw invalid(
+      "GEMINI_API_KEYS",
+      `up to ${String(GEMINI_API_KEYS_MAX)} different Google API keys separated by commas`,
+    );
+  }
+  return keys;
+}
+
 function readProviderApiKeys(env: Env): Record<string, string> {
   const providerApiKeys: Record<string, string> = {};
   for (const variable of Object.keys(env)) {
@@ -457,6 +480,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const rootKey = readRootKey(env);
   const fiberCurrency = readCurrency(env);
   const providerApiKeys = readProviderApiKeys(env);
+  const geminiApiKeys = readGeminiApiKeys(env);
   const port = readPort(env);
   const imageHoldLimitMs = readImageHoldLimitMs(env);
   const rateStaleAfterSec = readWholeSeconds(
@@ -495,6 +519,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const secretValues = [
     rootKey.hex,
     ...Object.values(providerApiKeys),
+    ...geminiApiKeys,
     ...rateSources.map((source) => source.url),
   ];
   if (fiberRpcToken !== undefined) secretValues.push(fiberRpcToken);
@@ -516,6 +541,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     providerCreditFloorUsdMicros,
     rateSources,
     providerApiKeys,
+    geminiApiKeys,
     ...(moderation === undefined ? {} : { moderation }),
     usageFile: optional(env, "USAGE_FILE") ?? DEFAULT_USAGE_FILE,
     usedTokensFile: optional(env, "USED_TOKENS_FILE") ?? DEFAULT_USED_TOKENS_FILE,
