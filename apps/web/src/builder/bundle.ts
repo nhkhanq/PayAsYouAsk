@@ -1,6 +1,11 @@
 // Turns a project into one page that runs anywhere: styles inlined, each JavaScript file a module
-// in the import map under a name of its own, npm packages loaded from a CDN. Nothing is built or
-// transpiled: what the model wrote runs as it is.
+// in the import map under a name of its own, npm packages loaded from a CDN. TypeScript and JSX
+// are turned into JavaScript in the browser, file by file, with Sucrase: no build step, no server.
+//
+// Sucrase (MIT, pinned in package.json) is added for this: apps are written in React with TSX,
+// which a browser cannot run as it is. It only strips types and turns JSX into calls; it checks
+// nothing, so a type error never stops an app that would run.
+import { transform } from "sucrase";
 import { ENTRY_FILE, orderedPaths, type ProjectFiles } from "#src/builder/project.ts";
 
 /** The import-map name a project file's module goes by. Bare, so a data: module can import it. */
@@ -21,6 +26,38 @@ export function rewriteImports(code: string, replace: (specifier: string) => str
     (_match, lead: string, quote: string, specifier: string) =>
       `${lead}${quote}${replace(specifier)}${quote}`,
   );
+}
+
+/** Code files: JavaScript as it is, TypeScript and JSX turned into JavaScript first. */
+const CODE_FILE = /\.(?:m?js|jsx|tsx?)$/;
+
+/** A file a module may name without its extension, or as a folder with an index file. */
+const IMPLIED = [
+  "",
+  ".tsx",
+  ".ts",
+  ".jsx",
+  ".js",
+  "/index.tsx",
+  "/index.ts",
+  "/index.jsx",
+  "/index.js",
+];
+
+/** JavaScript for a code file: types stripped and JSX made into React's automatic runtime calls. */
+export function transpile(path: string, code: string): string {
+  const isTypeScript = /\.tsx?$/.test(path);
+  const hasJsx = /\.(?:tsx|jsx)$/.test(path);
+  if (!isTypeScript && !hasJsx) return code;
+  return transform(code, {
+    transforms: [
+      ...(isTypeScript ? (["typescript"] as const) : []),
+      ...(hasJsx ? (["jsx"] as const) : []),
+    ],
+    jsxRuntime: "automatic",
+    production: true,
+    filePath: path,
+  }).code;
 }
 
 const isRelative = (specifier: string): boolean => /^\.{0,2}\//.test(specifier);
@@ -175,7 +212,11 @@ export function bundleProject(
 
   // The import-map name of a project file a module imports, or undefined if none can be given.
   const linkFile = (fromFile: string, specifier: string): string | undefined => {
-    const target = resolvePath(fromFile, specifier.split(/[?#]/)[0] ?? specifier);
+    const named = resolvePath(fromFile, specifier.split(/[?#]/)[0] ?? specifier);
+    const target =
+      named === undefined
+        ? undefined
+        : IMPLIED.map((ending) => `${named}${ending}`).find((path) => files[path] !== undefined);
     const content = target === undefined ? undefined : files[target];
     if (target === undefined || content === undefined) {
       problems.push(`${fromFile} imports ${specifier}, which the project does not have.`);
@@ -200,7 +241,18 @@ export function bundleProject(
     });
 
   function moduleFor(path: string, content: string): string {
-    if (/\.m?js$/.test(path)) return linkImports(path, content);
+    if (CODE_FILE.test(path)) {
+      let code: string;
+      try {
+        code = transpile(path, content);
+      } catch (error) {
+        // Shown in the preview and sent to a fix step, like any error the app would throw.
+        const reason = error instanceof Error ? error.message : "it could not be read";
+        problems.push(`${path}: ${reason}`);
+        return `throw new SyntaxError(${JSON.stringify(`${path}: ${reason}`)});`;
+      }
+      return linkImports(path, code);
+    }
     if (path.endsWith(".css")) {
       return `const style = document.createElement("style");\nstyle.textContent = ${JSON.stringify(content)};\ndocument.head.append(style);\nexport default style;`;
     }
@@ -222,7 +274,7 @@ export function bundleProject(
   let html = entryPath === undefined ? undefined : files[entryPath];
   if (html === undefined) {
     problems.push("The project has no index.html: a plain page was made for it.");
-    const script = orderedPaths(files).find((path) => /\.m?js$/.test(path));
+    const script = orderedPaths(files).find((path) => CODE_FILE.test(path));
     html = `<!doctype html>\n<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>${
       script === undefined ? "" : `<script type="module" src="${script}"></script>`
     }</body></html>`;

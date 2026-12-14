@@ -202,13 +202,12 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
     const current = view.project;
     if (current?.id !== id) return;
     const step = [...state.steps].reverse().find((listed) => (listed.changed ?? []).length > 0);
-    const made = { kind: step?.kind ?? ("write" as const), label: step?.title ?? "" };
-    const project = withVersion(
-      { ...current, state, updatedAtMs: nowMs() },
-      made,
-      state.files,
-      nowMs(),
-    );
+    // Only what a paid step wrote is a version: the scaffold alone is not one to go back to.
+    const updated = { ...current, state, updatedAtMs: nowMs() };
+    const project =
+      step === undefined
+        ? updated
+        : withVersion(updated, { kind: step.kind, label: step.title }, state.files, nowMs());
     setView({ ...view, project });
     if (state.phase === "finished" || state.isChecking === true) persist(project);
   };

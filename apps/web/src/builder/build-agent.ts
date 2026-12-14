@@ -95,7 +95,54 @@ export type ChangeInput = {
 };
 
 export const BUILD_REQUEST_MAX_LENGTH = 900;
-export const MAX_PLANNED_FILES = 5;
+export const MAX_PLANNED_FILES = 8;
+
+/** Every app is React with TypeScript, on the React this app runs too. */
+export const REACT_VERSION = "19.3.1";
+export const APP_FILE = "src/App.tsx";
+export const STYLES_FILE = "src/styles.css";
+const MAIN_FILE = "src/main.tsx";
+/** Written for every app without a paid step: the same few lines each time. */
+export const SCAFFOLD_PATHS: readonly string[] = [ENTRY_FILE, MAIN_FILE, "package.json"];
+
+const escapeHtml = (text: string): string =>
+  text.replace(/[&<>"]/g, (char) => `&#${String(char.charCodeAt(0))};`);
+
+/** index.html, src/main.tsx and package.json, the same for every app apart from its title. */
+export function scaffoldOf(request: string, packages: readonly PlannedPackage[]): ProjectFiles {
+  const title = escapeHtml(request.trim().split("\n")[0]?.slice(0, 60) ?? "App");
+  return {
+    [ENTRY_FILE]: [
+      "<!doctype html>",
+      '<html lang="en">',
+      "  <head>",
+      '    <meta charset="utf-8" />',
+      '    <meta name="viewport" content="width=device-width, initial-scale=1" />',
+      `    <title>${title}</title>`,
+      "  </head>",
+      "  <body>",
+      '    <div id="root"></div>',
+      `    <script type="module" src="/${MAIN_FILE}"></script>`,
+      "  </body>",
+      "</html>",
+      "",
+    ].join("\n"),
+    [MAIN_FILE]: [
+      'import { StrictMode } from "react";',
+      'import { createRoot } from "react-dom/client";',
+      'import App from "./App";',
+      'import "./styles.css";',
+      "",
+      'createRoot(document.getElementById("root")!).render(',
+      "  <StrictMode>",
+      "    <App />",
+      "  </StrictMode>,",
+      ");",
+      "",
+    ].join("\n"),
+    "package.json": packageJsonOf(packages),
+  };
+}
 export const MAX_FIX_STEPS = 2;
 /** Continue steps for one file that stopped at the length one step allows. */
 export const MAX_CONTINUE_STEPS = 3;
@@ -118,18 +165,22 @@ const bytesOf = (text: string): number => encoder.encode(text).length;
 
 // Said in every code step: what runs in the preview and what a step must answer with.
 const CODE_RULES = [
-  "You build a small web app that runs in the browser as it is, with no build step.",
-  "- index.html is the page. Link or import only files the project has: a stylesheet as " +
-    '<link rel="stylesheet" href="style.css">, a script as <script type="module" src="main.js">' +
-    "</script>. With no such file, put the CSS in a <style> and the code in a " +
-    '<script type="module"> inside index.html.',
-  '- JavaScript files are ES modules; import project files by relative path, such as "./game.js".',
-  '- Import npm packages by name (import confetti from "canvas-confetti"); they load from a CDN. ' +
-    "No JSX and no TypeScript: for React, use htm with React.createElement.",
-  "- No outside scripts, images, fonts or stylesheets: packages come only through import; " +
-    "use CSS, SVG files of the project, canvas or emoji.",
+  "You build a web app in React 19 with TypeScript (TSX). It runs in the browser as it is: " +
+    "each .tsx or .ts file is turned into JavaScript on its own and packages load from a CDN, " +
+    "so there is no build step and no bundler.",
+  `- The project already has ${SCAFFOLD_PATHS.join(", ")}: index.html holds <div id="root">, ` +
+    'and src/main.tsx renders <App /> from "./App" and imports "./styles.css". Never write them.',
+  "- src/App.tsx default-exports the App component. Put components in src/components/, one per " +
+    "file, as named exports with typed props; logic, data and types go in src/*.ts.",
+  '- Import project files by relative path without an extension, such as "./components/Board". ' +
+    'Import packages by name, such as "react" or "three"; hooks come from "react".',
+  "- All styles go in src/styles.css: class names, CSS variables, flex and grid. No CSS " +
+    "frameworks and no CSS-in-JS packages.",
+  "- Function components and hooks only. No outside scripts, images, fonts or stylesheets: use " +
+    "CSS, inline SVG, canvas or emoji.",
   "- No server and no keys: keep data in memory or localStorage.",
-  "- Make it look finished: a clear layout, good spacing, and it must work on a phone.",
+  "- Make it look finished and polished: a clear layout, good spacing, empty and loading states, " +
+    "and it must work on a phone.",
   "- Do not ask questions: assume what is missing. Reply only with files, each one whole:",
   "--- FILE: path ---",
   "(the whole file)",
@@ -138,13 +189,15 @@ const CODE_RULES = [
 
 export function planPrompt(request: string): string {
   return (
-    `${agentLabelLine(`Plan: ${request}`)}You plan a small web app that runs in the browser with ` +
-    `no build step. The user asked: ${request}\n\n` +
-    `List its files, at most ${String(MAX_PLANNED_FILES)}, the page first, one per line as\n` +
-    "FILE index.html: what it holds\n" +
-    "Use few files: one index.html is enough for a small app. Then list the npm packages it " +
-    "needs, if any, one per line as\nPACKAGE name@version\nWrite no PACKAGE line when it needs " +
-    "none. Reply with those lines only."
+    `${agentLabelLine(`Plan: ${request}`)}You plan a web app in React 19 with TypeScript. ` +
+    `The user asked: ${request}\n\n` +
+    `${SCAFFOLD_PATHS.join(", ")} exist already. List the other files, at most ` +
+    `${String(MAX_PLANNED_FILES)}, ${APP_FILE} first, one per line as\n` +
+    `FILE ${APP_FILE}: what it holds\n` +
+    "Split the app into components in src/components/, one per file; all styles go in " +
+    `${STYLES_FILE}; logic or data in src/*.ts when it helps. Then list the npm packages it ` +
+    "needs besides react and react-dom, if any, one per line as\nPACKAGE name@version\n" +
+    "Write no PACKAGE line when it needs none. Reply with those lines only."
   );
 }
 
@@ -180,19 +233,31 @@ export function parseBuildPlan(text: string): {
       packages.push({ name, version: /^[\w.+-]+$/.test(version) ? version : "latest" });
     }
   }
-  const page = files.find((planned) => planned.path === ENTRY_FILE);
-  const ordered = [
-    page ?? { path: ENTRY_FILE, purpose: files.length === 0 ? "the whole app" : "the page" },
-    ...files.filter((planned) => planned.path !== ENTRY_FILE),
-  ].slice(0, MAX_PLANNED_FILES);
-  return { files: ordered, packages: packages.slice(0, 10) };
+  // The scaffold is written without a paid step; App comes first and the styles always exist.
+  const own = files.filter((planned) => !SCAFFOLD_PATHS.includes(planned.path));
+  const app = own.find((planned) => planned.path === APP_FILE) ?? {
+    path: APP_FILE,
+    purpose: own.length === 0 ? "the whole app" : "the App component",
+  };
+  const styles = own.find((planned) => planned.path === STYLES_FILE) ?? {
+    path: STYLES_FILE,
+    purpose: "all the styles",
+  };
+  const rest = own.filter((planned) => planned.path !== APP_FILE && planned.path !== STYLES_FILE);
+  const ordered = [app, ...rest.slice(0, MAX_PLANNED_FILES - 2), styles];
+  const extra = packages.filter((listed) => listed.name !== "react" && listed.name !== "react-dom");
+  return { files: ordered, packages: extra.slice(0, 10) };
 }
 
 export const packageJsonOf = (packages: readonly PlannedPackage[]): string =>
   `${JSON.stringify(
     {
       private: true,
-      dependencies: Object.fromEntries(packages.map(({ name, version }) => [name, version])),
+      dependencies: {
+        react: REACT_VERSION,
+        "react-dom": REACT_VERSION,
+        ...Object.fromEntries(packages.map(({ name, version }) => [name, version])),
+      },
     },
     null,
     2,
@@ -467,13 +532,14 @@ export async function buildApp(
   const planned = await runner.runStep("plan", "Plan", planPrompt(request));
   if (typeof planned === "string") return runner.finish(planned);
   const plan = parseBuildPlan(planned.answer);
-  if (plan.packages.length > 0) {
-    // Written here, without a paid step: the plan already names each package.
+  {
+    // Written here, without a paid step: the scaffold is the same for every app, and the plan
+    // already names each package.
     const state = runner.get();
     runner.set({
       ...state,
       packages: plan.packages,
-      files: { ...state.files, "package.json": packageJsonOf(plan.packages) },
+      files: { ...state.files, ...scaffoldOf(request, plan.packages) },
     });
   }
   if (ports.approve !== undefined) {
@@ -498,7 +564,7 @@ export async function buildApp(
     );
     if (typeof written === "string") return runner.finish(written);
   }
-  const hasCode = Object.keys(runner.get().files).some((path) => path !== "package.json");
+  const hasCode = Object.keys(runner.get().files).some((path) => !SCAFFOLD_PATHS.includes(path));
   if (!hasCode) return runner.finish("nothing-written");
   return runner.checkAndFix();
 }

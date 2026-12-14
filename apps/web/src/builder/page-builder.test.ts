@@ -124,8 +124,8 @@ describe("defaultAppModel", () => {
 describe("page builder", () => {
   it("plans with the app model's own chat model, writes with the app model, saves the app", async () => {
     const { builder, sent, store, shownModels } = setup([
-      "FILE index.html: the page",
-      "--- FILE: index.html ---\n<p>1</p>\n--- END FILE ---",
+      "FILE src/App.tsx: the app",
+      "--- FILE: src/App.tsx ---\n<p>1</p>\n--- END FILE ---\n--- FILE: src/styles.css ---\nbody {}\n--- END FILE ---",
     ]);
     expect(builder.start(INPUT)).toBe(true);
     await finished(builder);
@@ -134,9 +134,13 @@ describe("page builder", () => {
     expect(shownModels.at(-1)).toBe("claude-haiku-5.5");
     const { project } = builder.getView();
     expect(project?.state.stopReason).toBe("done");
-    expect(project?.state.files).toEqual({ "index.html": "<p>1</p>\n" });
+    expect(project?.state.files).toMatchObject({
+      "src/App.tsx": "<p>1</p>\n",
+      "src/styles.css": "body {}\n",
+    });
+    expect(project?.state.files["src/main.tsx"]).toContain("createRoot");
     expect(project?.versions.map((version) => [version.kind, version.label])).toEqual([
-      ["write", "index.html"],
+      ["write", "src/App.tsx"],
     ]);
     expect(project?.state.spentShannons).toBe(CHAT.priceShannons + APP.priceShannons);
     expect((await store.load("p1"))?.state.stopReason).toBe("done");
@@ -145,8 +149,8 @@ describe("page builder", () => {
 
   it("plans with Auto when the app model's own chat model is not sold", async () => {
     const { builder, sent } = setup([
-      "FILE index.html: the page",
-      "--- FILE: index.html ---\n<p>1</p>\n--- END FILE ---",
+      "FILE src/App.tsx: the app",
+      "--- FILE: src/App.tsx ---\n<p>1</p>\n--- END FILE ---\n--- FILE: src/styles.css ---\nbody {}\n--- END FILE ---",
     ]);
     builder.selectModel("kimi-k3:app");
     expect(builder.start(INPUT)).toBe(true);
@@ -156,9 +160,9 @@ describe("page builder", () => {
 
   it("changes the open app with the model the user picked, as a new version", async () => {
     const { builder, sent } = setup([
-      "FILE index.html: the page",
-      "--- FILE: index.html ---\n<p>1</p>\n--- END FILE ---",
-      "--- FILE: index.html ---\n<p>2</p>\n--- END FILE ---",
+      "FILE src/App.tsx: the app",
+      "--- FILE: src/App.tsx ---\n<p>1</p>\n--- END FILE ---\n--- FILE: src/styles.css ---\nbody {}\n--- END FILE ---",
+      "--- FILE: src/App.tsx ---\n<p>2</p>\n--- END FILE ---",
     ]);
     builder.start(INPUT);
     await finished(builder);
@@ -169,11 +173,11 @@ describe("page builder", () => {
     expect(sent.at(-1)?.model).toBe("kimi-k3:app");
     const { project } = builder.getView();
     expect(project?.versions.map((version) => version.label)).toEqual([
-      "index.html",
+      "src/App.tsx",
       "Count by two",
     ]);
     builder.restore(0);
-    expect(builder.getView().project?.state.files).toEqual({ "index.html": "<p>1</p>\n" });
+    expect(builder.getView().project?.state.files["src/App.tsx"]).toBe("<p>1</p>\n");
     expect(builder.getView().project?.versions.at(-1)).toMatchObject({
       kind: "restore",
       label: "1",
@@ -182,14 +186,16 @@ describe("page builder", () => {
 
   it("shares the open app as one page and remembers its link", async () => {
     const { builder, shared } = setup([
-      "FILE index.html: the page",
-      "--- FILE: index.html ---\n<p>1</p>\n--- END FILE ---",
+      "FILE src/App.tsx: the app",
+      "--- FILE: src/App.tsx ---\n<p>1</p>\n--- END FILE ---\n--- FILE: src/styles.css ---\nbody {}\n--- END FILE ---",
     ]);
     builder.start(INPUT);
     await finished(builder);
     const result = await builder.share();
     expect(result).toEqual({ ok: { url: "https://app.example/s/x", expiresAtMs: 9 } });
-    expect(shared[0]).toContain("<p>1</p>");
+    // One page: App is a module of its own import map, turned into JavaScript.
+    expect(shared[0]).toContain("~app/src/App.tsx");
+    expect(shared[0]).toContain("react-dom@19.3.1");
     expect(shared[0]).not.toContain("payasyouask-preview");
     expect(builder.getView().project?.share?.url).toBe("https://app.example/s/x");
   });

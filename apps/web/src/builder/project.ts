@@ -27,7 +27,7 @@ const MAX_PATH_LENGTH = 100;
 // Lowercase-insensitive names, folders allowed, no hidden parts, and only kinds a page can use.
 const SEGMENT = "[A-Za-z0-9_][A-Za-z0-9_.-]*";
 const PATH_PATTERN = new RegExp(
-  `^(?:${SEGMENT}/)*${SEGMENT}\\.(?:html|css|js|mjs|json|svg|md|txt)$`,
+  `^(?:${SEGMENT}/)*${SEGMENT}\\.(?:html|css|js|mjs|jsx|ts|tsx|json|svg|md|txt)$`,
 );
 
 /** The project path a model meant, or undefined when a project cannot hold it. */

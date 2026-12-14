@@ -188,3 +188,55 @@ describe("bundleProject", () => {
     expect(problems).toEqual(["The project has no index.html: a plain page was made for it."]);
   });
 });
+
+describe("bundleProject: React with TypeScript", () => {
+  const REACT_APP = {
+    "index.html":
+      '<!doctype html><html><head></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>',
+    "package.json": JSON.stringify({ dependencies: { react: "19.3.1", "react-dom": "19.3.1" } }),
+    "src/main.tsx": [
+      'import { createRoot } from "react-dom/client";',
+      'import App from "./App";',
+      'import "./styles.css";',
+      'createRoot(document.getElementById("root")!).render(<App />);',
+    ].join("\n"),
+    "src/App.tsx": [
+      'import { useState } from "react";',
+      'import { Counter } from "./components";',
+      "type Props = { readonly start?: number };",
+      "export default function App({ start = 0 }: Props) {",
+      "  const [count, setCount] = useState<number>(start);",
+      "  return <Counter count={count} onAdd={() => setCount(count + 1)} />;",
+      "}",
+    ].join("\n"),
+    "src/components/index.ts": 'export { Counter } from "./Counter";',
+    "src/components/Counter.tsx":
+      "export function Counter(props: { count: number; onAdd: () => void }) {\n  return <button onClick={props.onAdd}>{props.count}</button>;\n}",
+    "src/styles.css": "body { margin: 0; }",
+  };
+
+  it("turns TSX into JavaScript, finds files named without their extension, and maps React", () => {
+    const { html, problems } = bundleProject(REACT_APP, { isPreview: false });
+    expect(problems).toEqual([]);
+    const app = moduleCode(html, "src/App.tsx");
+    expect(app).not.toContain("type Props");
+    expect(app).not.toContain("<Counter");
+    expect(app).toContain("react/jsx-runtime");
+    expect(app).toContain(`${PROJECT_PREFIX}src/components/index.ts`);
+    expect(moduleCode(html, "src/components/Counter.tsx")).toContain("jsx");
+    const map = importMapIn(html);
+    expect(map["react/"]).toBe("https://esm.sh/react@19.3.1/");
+    expect(map["react-dom/client"]).toBe(
+      "https://esm.sh/react-dom@19.3.1/client?deps=react@19.3.1",
+    );
+  });
+
+  it("names a file it cannot read, and the page throws that error", () => {
+    const { html, problems } = bundleProject(
+      { ...REACT_APP, "src/App.tsx": "export default function App() { return <div>; }" },
+      { isPreview: true },
+    );
+    expect(problems.some((problem) => problem.startsWith("src/App.tsx:"))).toBe(true);
+    expect(moduleCode(html, "src/App.tsx")).toContain("throw new SyntaxError");
+  });
+});

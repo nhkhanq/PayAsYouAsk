@@ -75,10 +75,14 @@ const INPUT = {
 };
 
 const PLAN = [
-  "FILE index.html: the page",
-  "FILE main.js: the logic",
+  "FILE src/App.tsx: the app",
+  "FILE src/components/Board.tsx: the board",
   "PACKAGE canvas-confetti@1.9.3",
 ].join("\n");
+
+const ONE = "FILE src/App.tsx: all";
+// Every plan writes App and the styles: two code steps at least.
+const STYLES = done(`--- FILE: src/styles.css ---\nbody { margin: 0; }\n--- END FILE ---`);
 
 const run = (
   ports: BuildPorts,
@@ -106,25 +110,28 @@ describe("parseBuildPlan", () => {
       "PACKAGE no@latest",
       "PACKAGE @types/canvas-confetti@1.9.0",
     ]) {
-      expect(parseBuildPlan(`FILE index.html: the page\n${line}`).packages).toEqual([]);
+      expect(parseBuildPlan(`FILE src/App.tsx: the app\n${line}`).packages).toEqual([]);
     }
   });
 
-  it("reads planned files with their purpose and packages, the page first", () => {
+  it("reads planned files with their purpose and packages, App first and the styles last", () => {
     expect(
       parseBuildPlan(
         [
-          "1. FILE main.js: logic",
-          "- FILE index.html - the page",
+          "1. FILE src/lib/score.ts: logic",
+          "- FILE src/App.tsx - the app",
+          "FILE index.html: written by the app itself",
           "FILE ../bad.js: no",
           "PACKAGE canvas-confetti@^1.9.3",
+          "PACKAGE react@18",
           "PACKAGE @scope/pkg",
         ].join("\n"),
       ),
     ).toEqual({
       files: [
-        { path: "index.html", purpose: "the page" },
-        { path: "main.js", purpose: "logic" },
+        { path: "src/App.tsx", purpose: "the app" },
+        { path: "src/lib/score.ts", purpose: "logic" },
+        { path: "src/styles.css", purpose: "all the styles" },
       ],
       packages: [
         { name: "canvas-confetti", version: "1.9.3" },
@@ -133,9 +140,10 @@ describe("parseBuildPlan", () => {
     });
   });
 
-  it("plans one index.html when the plan cannot be read", () => {
+  it("plans App and its styles when the plan cannot be read", () => {
     expect(parseBuildPlan("Sure! Here is my plan.").files).toEqual([
-      { path: "index.html", purpose: "the whole app" },
+      { path: "src/App.tsx", purpose: "the whole app" },
+      { path: "src/styles.css", purpose: "all the styles" },
     ]);
   });
 });
@@ -145,8 +153,9 @@ describe("buildApp", () => {
     const { ports, asked, checked } = fakePorts({
       answers: [
         done(PLAN, PLAN_COST),
-        done(file("index.html", '<script type="module" src="main.js"></script>')),
-        done(file("main.js", 'import confetti from "canvas-confetti";')),
+        done(file("src/App.tsx", 'import { Board } from "./components/Board";')),
+        done(file("src/components/Board.tsx", 'import confetti from "canvas-confetti";')),
+        STYLES,
       ],
     });
     const { result } = run(ports);
@@ -154,20 +163,29 @@ describe("buildApp", () => {
     expect(state.stopReason).toBe("done");
     expect(state.steps.map((step) => [step.kind, step.title, step.status])).toEqual([
       ["plan", "Plan", "done"],
-      ["write", "index.html", "done"],
-      ["write", "main.js", "done"],
+      ["write", "src/App.tsx", "done"],
+      ["write", "src/components/Board.tsx", "done"],
+      ["write", "src/styles.css", "done"],
     ]);
-    expect(asked.map((entry) => entry.kind)).toEqual(["plan", "code", "code"]);
-    expect(Object.keys(state.files).sort()).toEqual(["index.html", "main.js", "package.json"]);
-    // The packages are written by the app itself, without a paid step.
+    expect(asked.map((entry) => entry.kind)).toEqual(["plan", "code", "code", "code"]);
+    expect(Object.keys(state.files).sort()).toEqual([
+      "index.html",
+      "package.json",
+      "src/App.tsx",
+      "src/components/Board.tsx",
+      "src/main.tsx",
+      "src/styles.css",
+    ]);
+    // The scaffold and the packages are written by the app itself, without a paid step.
     expect(JSON.parse(state.files["package.json"] ?? "{}")).toEqual({
       private: true,
-      dependencies: { "canvas-confetti": "1.9.3" },
+      dependencies: { react: "19.3.1", "react-dom": "19.3.1", "canvas-confetti": "1.9.3" },
     });
-    expect(state.spentShannons).toBe(PLAN_COST + 2n * CODE_COST);
+    expect(state.files["src/main.tsx"]).toContain('import App from "./App";');
+    expect(state.spentShannons).toBe(PLAN_COST + 3n * CODE_COST);
     expect(checked).toHaveLength(1);
-    expect(asked[2]?.prompt).toContain("--- FILE: index.html ---");
-    expect(asked[2]?.prompt).toContain("Write only the file main.js");
+    expect(asked[2]?.prompt).toContain("--- FILE: src/App.tsx ---");
+    expect(asked[2]?.prompt).toContain("Write only the file src/components/Board.tsx");
     for (const { prompt, kind } of asked) {
       expect(promptByteLength(prompt)).toBeLessThanOrEqual(
         kind === "plan" ? PROMPT_MAX_BYTES : APP_PROMPT_MAX_BYTES,
@@ -178,9 +196,10 @@ describe("buildApp", () => {
   it("pays a fix step for what the check found, then checks again", async () => {
     const { ports, asked } = fakePorts({
       answers: [
-        done("FILE index.html: all", PLAN_COST),
-        done(file("index.html", "<p>broken</p>")),
-        done(file("index.html", "<p>fixed</p>")),
+        done(ONE, PLAN_COST),
+        done(file("src/App.tsx", "<p>broken</p>")),
+        STYLES,
+        done(file("src/App.tsx", "<p>fixed</p>")),
       ],
       checks: [["ReferenceError: score is not defined"], []],
     });
@@ -189,10 +208,10 @@ describe("buildApp", () => {
     expect(state.steps.at(-1)).toMatchObject({
       kind: "fix",
       status: "done",
-      changed: ["index.html"],
+      changed: ["src/App.tsx"],
     });
     expect(asked.at(-1)?.prompt).toContain("ReferenceError: score is not defined");
-    expect(state.files["index.html"]).toBe("<p>fixed</p>\n");
+    expect(state.files["src/App.tsx"]).toBe("<p>fixed</p>\n");
     expect(state.problems).toEqual([]);
   });
 
@@ -200,8 +219,10 @@ describe("buildApp", () => {
     const broken = ["TypeError: x is null"];
     const { ports } = fakePorts({
       answers: [
-        done("FILE index.html: all", PLAN_COST),
-        ...Array.from({ length: 1 + MAX_FIX_STEPS }, () => done(file("index.html", "<p>x</p>"))),
+        done(ONE, PLAN_COST),
+        done(file("src/App.tsx", "<p>x</p>")),
+        STYLES,
+        ...Array.from({ length: MAX_FIX_STEPS }, () => done(file("src/App.tsx", "<p>x</p>"))),
       ],
       checks: Array.from({ length: 1 + MAX_FIX_STEPS }, () => broken),
     });
@@ -209,7 +230,7 @@ describe("buildApp", () => {
     expect(state.stopReason).toBe("still-broken");
     expect(state.steps.filter((step) => step.kind === "fix")).toHaveLength(MAX_FIX_STEPS);
     expect(state.problems).toEqual(broken);
-    expect(state.files["index.html"]).toBe("<p>x</p>\n");
+    expect(state.files["src/App.tsx"]).toBe("<p>x</p>\n");
   });
 
   it("refuses before paying anything when one code step could pass the per-step limit", async () => {
@@ -222,9 +243,9 @@ describe("buildApp", () => {
   it("never starts a step whose highest price could pass the budget", async () => {
     const { ports, asked } = fakePorts({
       answers: [
-        done("FILE index.html: a\nFILE main.js: b\nFILE more.js: c", PLAN_COST),
-        done(file("index.html", "<p>1</p>")),
-        done(file("main.js", "1;")),
+        done("FILE src/App.tsx: a\nFILE src/b.ts: b\nFILE src/c.ts: c", PLAN_COST),
+        done(file("src/App.tsx", "<p>1</p>")),
+        done(file("src/b.ts", "1;")),
       ],
     });
     const states: BuildState[] = [];
@@ -242,7 +263,7 @@ describe("buildApp", () => {
   it("stops when asked, after the step being paid", async () => {
     let isStopAsked = false;
     const { ports, asked } = fakePorts({
-      answers: [done(PLAN, PLAN_COST), done(file("index.html", "<p>1</p>"))],
+      answers: [done(PLAN, PLAN_COST), done(file("src/App.tsx", "<p>1</p>"))],
       onAsk: ({ kind }) => {
         if (kind === "code") isStopAsked = true;
       },
@@ -250,7 +271,7 @@ describe("buildApp", () => {
     const state = await run(ports, () => isStopAsked).result;
     expect(state.stopReason).toBe("user");
     expect(asked).toHaveLength(2);
-    expect(state.files["index.html"]).toBe("<p>1</p>\n");
+    expect(state.files["src/App.tsx"]).toBe("<p>1</p>\n");
   });
 
   it("counts a step it cannot confirm at its highest price, and stops", async () => {
@@ -266,25 +287,27 @@ describe("buildApp", () => {
   it("pays a continue step for a file the answer stopped inside, and joins the two", async () => {
     const { ports, asked } = fakePorts({
       answers: [
-        done("FILE index.html: all", PLAN_COST),
-        done(`${file("index.html", "<p>ok</p>")}--- FILE: extra.js ---\nhalf(`),
+        done(ONE, PLAN_COST),
+        done(`${file("src/App.tsx", "<p>ok</p>")}--- FILE: src/extra.ts ---\nhalf(`),
         done("1);\n--- END FILE ---"),
+        STYLES,
       ],
     });
     const state = await run(ports).result;
-    expect(state.files["extra.js"]).toBe("half(1);\n");
+    expect(state.files["src/extra.ts"]).toBe("half(1);\n");
     expect(state.steps.map((step) => [step.kind, step.detail])).toEqual([
       ["plan", undefined],
       ["write", "CUT"],
       ["continue", undefined],
+      ["write", undefined],
     ]);
-    expect(asked.at(-1)?.prompt).toContain("You were writing extra.js and the answer stopped");
+    expect(asked[2]?.prompt).toContain("You were writing src/extra.ts and the answer stopped");
   });
 
   it("asks the user after the plan, and spends only what they approved", async () => {
     let asked: bigint | undefined;
     const { ports } = fakePorts({
-      answers: [done("FILE index.html: all", PLAN_COST), done(file("index.html", "<p>ok</p>"))],
+      answers: [done(ONE, PLAN_COST), done(file("src/App.tsx", "<p>ok</p>")), STYLES],
     });
     const approving = {
       ...ports,
@@ -302,7 +325,7 @@ describe("buildApp", () => {
   it("asks for more instead of stopping when the budget runs short", async () => {
     const needs: bigint[] = [];
     const { ports } = fakePorts({
-      answers: [done("FILE index.html: all", PLAN_COST), done(file("index.html", "<p>ok</p>"))],
+      answers: [done(ONE, PLAN_COST), done(file("src/App.tsx", "<p>ok</p>")), STYLES],
     });
     const asking = {
       ...ports,
@@ -313,17 +336,19 @@ describe("buildApp", () => {
     };
     const state = await run(asking, () => false, { ...INPUT, budgetShannons: PLAN_COST + 1n })
       .result;
-    expect(needs).toHaveLength(1);
+    // Each step that did not fit asked for exactly what it lacked.
+    expect(needs).toHaveLength(2);
     expect(state.stopReason).toBe("done");
   });
 
   it("stops when the paid steps gave no file at all", async () => {
     const { ports } = fakePorts({
-      answers: [done("FILE index.html: all", PLAN_COST), done("I cannot do that.")],
+      answers: [done(ONE, PLAN_COST), done("I cannot do that."), done("Nor that.")],
     });
     const state = await run(ports).result;
     expect(state.stopReason).toBe("nothing-written");
-    expect(state.files).toEqual({});
+    // Only the scaffold the app writes itself: nothing a paid step gave.
+    expect(Object.keys(state.files).sort()).toEqual(["index.html", "package.json", "src/main.tsx"]);
   });
 });
 
