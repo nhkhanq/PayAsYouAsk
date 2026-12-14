@@ -123,3 +123,11 @@ export function getPageChatSession(): ChatSession {
 export function useChatSessionState(session: ChatSession): ChatState {
   return useSyncExternalStore(session.subscribe, session.getState, session.getState);
 }
+
+const NO_SESSION_SUBSCRIBE = (): (() => void) => () => undefined;
+
+/** Whether a message is not settled yet; false when there is no session to ask. */
+export function useHasPending(session: ChatSession | undefined): boolean {
+  const read = (): boolean => session?.getState().hasPending ?? false;
+  return useSyncExternalStore(session?.subscribe ?? NO_SESSION_SUBSCRIBE, read, read);
+}

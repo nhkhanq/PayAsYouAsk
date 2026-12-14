@@ -885,4 +885,9 @@ export const en = {
     "Stopped after {count} fixes: it still reports problems. You can ask for a change.",
   "build.stop.nothingWritten": "Stopped: the paid steps gave no file. Try a clearer request.",
   "build.totalPaid": "Paid {total} for this app",
+  "pending.title": "We can't confirm an earlier message yet",
+  "pending.body":
+    "Nothing new starts until it is settled. Check it again: the same payment is tried, never a " +
+    "second one.",
+  "pending.openChat": "Open it in Chat",
 } as const;

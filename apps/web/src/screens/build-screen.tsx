@@ -41,13 +41,18 @@ import {
 } from "#src/builder/preview-host.ts";
 import { orderedPaths, type ProjectFiles } from "#src/builder/project.ts";
 import type { ShareResult } from "#src/builder/share-client.ts";
-import type { QuoteView } from "#src/chat/chat-session.ts";
+import type { ChatSession, QuoteView } from "#src/chat/chat-session.ts";
 import { baseModelOf, type ChatQuote } from "#src/chat/service-client.ts";
-import { getPageChatSession, useChatSessionState } from "#src/chat/use-chat-session.ts";
+import {
+  getPageChatSession,
+  useChatSessionState,
+  useHasPending,
+} from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
 import { Icon } from "#src/components/icon.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
 import { PageHeader } from "#src/components/page-header.tsx";
+import { PendingNotice } from "#src/components/pending-notice.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
@@ -151,6 +156,8 @@ type BuildScreenProps = {
   readonly builder?: PageBuilder;
   /** The prices to show; the page's chat session when left out. */
   readonly quote?: QuoteView;
+  /** The session steps are paid through; the page's own unless a builder is given. */
+  readonly session?: ChatSession;
 };
 
 export function BuildScreen(props: BuildScreenProps = {}): JSX.Element {
@@ -171,16 +178,18 @@ export function BuildScreen(props: BuildScreenProps = {}): JSX.Element {
   }
   const isReady = "phase" in status && status.phase === "ready";
   const builder = props.builder ?? getPageBuilder();
+  const session = props.session ?? (props.builder === undefined ? getPageChatSession() : undefined);
   return props.quote === undefined ? (
-    <SessionQuote builder={builder} isReady={isReady} />
+    <SessionQuote builder={builder} isReady={isReady} session={session} />
   ) : (
-    <Builder builder={builder} isReady={isReady} quote={props.quote} />
+    <Builder builder={builder} isReady={isReady} quote={props.quote} session={session} />
   );
 }
 
 function SessionQuote(props: {
   readonly builder: PageBuilder;
   readonly isReady: boolean;
+  readonly session: ChatSession | undefined;
 }): JSX.Element {
   const { quote } = useChatSessionState(getPageChatSession());
   return <Builder {...props} quote={quote} />;
@@ -190,6 +199,7 @@ type BuilderProps = {
   readonly builder: PageBuilder;
   readonly isReady: boolean;
   readonly quote: QuoteView;
+  readonly session: ChatSession | undefined;
 };
 
 function Builder(props: BuilderProps): JSX.Element {
@@ -203,7 +213,8 @@ function Builder(props: BuilderProps): JSX.Element {
 
 function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.Element {
   const { t, locale } = useI18n();
-  const { builder, isReady, quote, view } = props;
+  const { builder, isReady, quote, view, session } = props;
+  const hasPending = useHasPending(session);
   const [request, setRequest] = useState("");
   const appQuotes = quote.kind === "ready" ? (quote.appQuotes ?? []) : [];
   const appModel = defaultAppModel(quote, view.appModel);
@@ -229,6 +240,7 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
   const canStart =
     isReady &&
     isOffered &&
+    !hasPending &&
     request.trim() !== "" &&
     budgetShannons !== undefined &&
     stepCapShannons !== undefined;
@@ -254,6 +266,7 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
         <LogoMark size={56} mood="idle" />
         <PageHeader title={t("build.heroTitle")} lead={t("build.lead")} />
       </div>
+      {session === undefined ? null : <PendingNotice session={session} />}
       <Sender
         className={classNames(styles.sender)}
         value={request}

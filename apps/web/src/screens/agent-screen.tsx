@@ -26,10 +26,13 @@ import {
   type AgentStopReason,
 } from "#src/agent/agent-run.ts";
 import { getPageAgent, usePageAgentState, type PageAgent } from "#src/agent/page-agent.ts";
+import type { ChatSession } from "#src/chat/chat-session.ts";
+import { getPageChatSession, useHasPending } from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
 import { DocumentDownloads } from "#src/components/document-downloads.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
 import { PageHeader } from "#src/components/page-header.tsx";
+import { PendingNotice } from "#src/components/pending-notice.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
@@ -73,7 +76,10 @@ const toShannons = (ckb: number | null): bigint | undefined =>
     ? undefined
     : BigInt(ckb) * SHANNONS_PER_CKB;
 
-export function AgentScreen({ agent }: { readonly agent?: PageAgent } = {}): JSX.Element {
+export function AgentScreen({
+  agent,
+  session,
+}: { readonly agent?: PageAgent; readonly session?: ChatSession } = {}): JSX.Element {
   const { t } = useI18n();
   const status = useNodeStatus();
 
@@ -90,19 +96,25 @@ export function AgentScreen({ agent }: { readonly agent?: PageAgent } = {}): JSX
     );
   }
   const isReady = "phase" in status && status.phase === "ready";
-  return <AgentRunner agent={agent ?? getPageAgent()} isReady={isReady} />;
+  // A run is paid through the page's session; a test gives an agent and, if it likes, a session.
+  const paidThrough = session ?? (agent === undefined ? getPageChatSession() : undefined);
+  return <AgentRunner agent={agent ?? getPageAgent()} isReady={isReady} session={paidThrough} />;
 }
 
-function AgentRunner(props: { readonly agent: PageAgent; readonly isReady: boolean }): JSX.Element {
+function AgentRunner(props: {
+  readonly agent: PageAgent;
+  readonly isReady: boolean;
+  readonly session: ChatSession | undefined;
+}): JSX.Element {
   const { t } = useI18n();
-  const { agent, isReady } = props;
+  const { agent, isReady, session } = props;
   const state = usePageAgentState(agent);
 
   return (
     <section className={styles.screen}>
       <PageHeader title={t("agent.title")} lead={t("agent.lead")} />
       {state === undefined ? (
-        <GoalForm agent={agent} isReady={isReady} />
+        <GoalForm agent={agent} isReady={isReady} session={session} />
       ) : (
         <AgentThread agent={agent} state={state} />
       )}
@@ -110,8 +122,13 @@ function AgentRunner(props: { readonly agent: PageAgent; readonly isReady: boole
   );
 }
 
-function GoalForm(props: { readonly agent: PageAgent; readonly isReady: boolean }): JSX.Element {
+function GoalForm(props: {
+  readonly agent: PageAgent;
+  readonly isReady: boolean;
+  readonly session: ChatSession | undefined;
+}): JSX.Element {
   const { t } = useI18n();
+  const hasPending = useHasPending(props.session);
   const [goal, setGoal] = useState("");
   const [budget, setBudget] = useState<number | null>(BUDGET_DEFAULT_CKB);
   const [stepCap, setStepCap] = useState<number | null>(STEP_CAP_DEFAULT_CKB);
@@ -119,6 +136,7 @@ function GoalForm(props: { readonly agent: PageAgent; readonly isReady: boolean 
   const stepCapShannons = toShannons(stepCap);
   const canStart =
     props.isReady &&
+    !hasPending &&
     goal.trim() !== "" &&
     budgetShannons !== undefined &&
     stepCapShannons !== undefined;
@@ -135,6 +153,7 @@ function GoalForm(props: { readonly agent: PageAgent; readonly isReady: boolean 
 
   return (
     <Flex vertical gap={12}>
+      {props.session === undefined ? null : <PendingNotice session={props.session} />}
       <Sender
         className={classNames(styles.sender)}
         value={goal}

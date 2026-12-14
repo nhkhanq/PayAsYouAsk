@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BuildInput, BuildState, ChangeInput } from "#src/builder/build-agent.ts";
 import type { SavedProject } from "#src/builder/builder-store.ts";
 import type { BuilderView, PageBuilder } from "#src/builder/page-builder.ts";
-import type { QuoteView } from "#src/chat/chat-session.ts";
+import type { ChatSession, QuoteView } from "#src/chat/chat-session.ts";
 import type { ChatQuote } from "#src/chat/service-client.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { BuildScreen } from "#src/screens/build-screen.tsx";
@@ -120,11 +120,19 @@ function fakeBuilder(view: BuilderView) {
   return { builder, started, changed, restored, opened };
 }
 
-async function show(builder: PageBuilder, quote: QuoteView = READY): Promise<void> {
+async function show(
+  builder: PageBuilder,
+  quote: QuoteView = READY,
+  session?: ChatSession,
+): Promise<void> {
   await act(async () => {
     root.render(
       <I18nProvider>
-        <BuildScreen builder={builder} quote={quote} />
+        <BuildScreen
+          builder={builder}
+          quote={quote}
+          {...(session === undefined ? {} : { session })}
+        />
       </I18nProvider>,
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -227,6 +235,35 @@ describe("BuildScreen: start", () => {
     });
     expect(opened).toEqual(["p1"]);
     expect(buttonNamed("Delete Tip calculator")).toBeDefined();
+  });
+});
+
+describe("BuildScreen: an earlier message not settled", () => {
+  it("says so, starts nothing, and checks the same payment again when asked", async () => {
+    let checks = 0;
+    const session = {
+      getState: () => ({ chatId: "c", quote: READY, messages: [], hasPending: true }),
+      subscribe: () => () => undefined,
+      checkAgain: () => {
+        checks += 1;
+        return Promise.resolve();
+      },
+    } as unknown as ChatSession;
+    const { builder, started } = fakeBuilder({ recent: [], isStopping: false });
+    await show(builder, READY, session);
+    expect(container.querySelector("[data-pending]")).not.toBeNull();
+    act(() => {
+      buttonNamed("Snake game")?.click();
+    });
+    act(() => {
+      buttonNamed("Build it")?.click();
+    });
+    expect(started).toEqual([]);
+    await act(async () => {
+      buttonNamed("Check again")?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(checks).toBe(1);
   });
 });
 
