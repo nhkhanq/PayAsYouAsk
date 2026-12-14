@@ -9,6 +9,7 @@ import { useNodeStatus } from "#src/node/use-node-status.ts";
 import type { RouteId } from "#src/routes.ts";
 import { AgentScreen } from "#src/screens/agent-screen.tsx";
 import { ApiScreen } from "#src/screens/api-screen.tsx";
+import { BuildScreen } from "#src/screens/build-screen.tsx";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
 import { CreditChatScreen } from "#src/screens/credit-chat-screen.tsx";
 import { CreditImagesScreen } from "#src/screens/credit-images-screen.tsx";
@@ -30,6 +31,7 @@ const SCREENS: Readonly<Record<AppRouteId, () => JSX.Element>> = {
   chat: ChatScreen,
   images: ImagesScreen,
   agent: AgentScreen,
+  build: BuildScreen,
   wallet: WalletScreen,
   api: ApiScreen,
   help: HelpScreen,

@@ -85,6 +85,19 @@ describe("chat history", () => {
     expect(history.load("c1")?.map((message) => message.id)).toEqual(["m1"]);
   });
 
+  it("leaves app-building steps out: they carry whole projects, which the builder keeps", () => {
+    const storage = memoryStorage();
+    const history = createChatHistory(
+      () => storage,
+      () => 10,
+    );
+    const step: ChatMessage = { ...PAID, id: "m2", model: "claude-haiku-5.5:app" };
+    history.save("c1", [PAID, step]);
+    expect(history.load("c1")?.map((message) => message.id)).toEqual(["m1"]);
+    history.save("c2", [step]);
+    expect(history.load("c2")).toBeUndefined();
+  });
+
   it("keeps the newest chats only and reads damaged storage as empty", () => {
     const storage = memoryStorage();
     let now = 0;

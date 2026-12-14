@@ -265,6 +265,11 @@
   margin: 0 auto;
 }
 
+/* The app builder shows its preview beside the steps. */
+.content[data-wide] {
+  max-width: 1440px;
+}
+
 .view {
   display: flex;
   flex: 1 0 auto;

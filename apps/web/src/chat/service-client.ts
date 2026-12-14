@@ -20,9 +20,19 @@ export const DOCUMENT_SUFFIX = ":doc";
 
 export const isDocumentModel = (model: string): boolean => model.endsWith(DOCUMENT_SUFFIX);
 
-/** The model a document use was sold as, so its spend counts against that model's limit. */
-export const baseModelOf = (model: string): string =>
-  isDocumentModel(model) ? model.slice(0, -DOCUMENT_SUFFIX.length) : model;
+/**
+ * The service sells some chat models again under this suffix for building apps: a prompt that
+ * carries the project's files and a larger answer cap, priced at both caps.
+ */
+export const APP_SUFFIX = ":app";
+
+export const isAppModel = (model: string): boolean => model.endsWith(APP_SUFFIX);
+
+/** The model a document or app use was sold as, so its spend counts against that model's limit. */
+export const baseModelOf = (model: string): string => {
+  if (isDocumentModel(model)) return model.slice(0, -DOCUMENT_SUFFIX.length);
+  return isAppModel(model) ? model.slice(0, -APP_SUFFIX.length) : model;
+};
 
 export type QuoteBook = { readonly isSimulated: boolean; readonly quotes: readonly ChatQuote[] };
 

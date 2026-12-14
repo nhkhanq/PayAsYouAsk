@@ -18,7 +18,12 @@ import type {
   ContentCategory,
   QuotesResult,
 } from "#src/chat/service-client.ts";
-import { baseModelOf, DOCUMENT_SUFFIX, isDocumentModel } from "#src/chat/service-client.ts";
+import {
+  baseModelOf,
+  DOCUMENT_SUFFIX,
+  isAppModel,
+  isDocumentModel,
+} from "#src/chat/service-client.ts";
 import type { SpendingStore } from "#src/chat/spending-store.ts";
 
 // The reseller's fee is a commission above Fiber's default cap of 5 per thousand.
@@ -75,6 +80,8 @@ export type QuoteView =
       readonly quote: ChatQuote;
       /** Each model's long-document variant, apart from the models one can pick. */
       readonly documentQuotes?: readonly ChatQuote[];
+      /** The app-building variants the service sells, apart from the models one can pick. */
+      readonly appQuotes?: readonly ChatQuote[];
     };
 
 /** What a long document from the picked model costs, if the service sells one. */
@@ -142,8 +149,14 @@ export type ChatSession = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly start: () => Promise<void>;
   readonly selectModel: (model: string) => void;
-  /** A document is sent as the picked model's document variant, when the service sells one. */
-  readonly send: (prompt: string, options?: { readonly isDocument?: boolean }) => Promise<void>;
+  /**
+   * A document is sent as the picked model's document variant, when the service sells one. An app
+   * step names the app variant it is sent to; it is not sent when that variant is not sold.
+   */
+  readonly send: (
+    prompt: string,
+    options?: { readonly isDocument?: boolean; readonly appModel?: string },
+  ) => Promise<void>;
   readonly checkAgain: () => Promise<void>;
   /** Starts an empty chat; refused (false) while a message is not settled. */
   readonly newChat: () => boolean;
@@ -235,14 +248,25 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     }
     const { isSimulated } = result.ok;
     const chat = result.ok.quotes.filter((listed) => listed.kind === "chat");
-    const quotes = chat.filter((listed) => !isDocumentModel(listed.model));
+    const quotes = chat.filter(
+      (listed) => !isDocumentModel(listed.model) && !isAppModel(listed.model),
+    );
     const documentQuotes = chat.filter((listed) => isDocumentModel(listed.model));
+    const appQuotes = chat.filter((listed) => isAppModel(listed.model));
     const shown = state.quote.kind === "ready" ? state.quote.model : undefined;
     const quote = quotes.find((listed) => listed.model === shown) ?? quotes[0];
     if (quote === undefined) return;
     setState({
       ...state,
-      quote: { kind: "ready", isSimulated, quotes, model: quote.model, quote, documentQuotes },
+      quote: {
+        kind: "ready",
+        isSimulated,
+        quotes,
+        model: quote.model,
+        quote,
+        documentQuotes,
+        appQuotes,
+      },
     });
     schedule(quote.validUntilMs - ports.nowMs());
   }
@@ -487,11 +511,20 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     return balanceShannons !== undefined && balanceShannons < totalShannons;
   }
 
-  async function sendPrompt(prompt: string, isDocument: boolean): Promise<void> {
+  async function sendPrompt(
+    prompt: string,
+    isDocument: boolean,
+    appModel: string | undefined,
+  ): Promise<void> {
     const shown = state.quote;
     if (state.hasPending || shown.kind !== "ready" || prompt.trim() === "") return;
+    const appQuote =
+      appModel === undefined
+        ? undefined
+        : shown.appQuotes?.find((listed) => listed.model === appModel);
+    if (appModel !== undefined && appQuote === undefined) return;
     // Without a document variant the document is asked of the picked model at its usual cap.
-    const quote = (isDocument ? documentQuoteOf(shown) : undefined) ?? shown.quote;
+    const quote = appQuote ?? (isDocument ? documentQuoteOf(shown) : undefined) ?? shown.quote;
     const id = ports.newMessageId();
     const message: ChatMessage = {
       id,
@@ -604,7 +637,8 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       const quote = state.quote.quotes.find((listed) => listed.model === model);
       if (quote !== undefined) setState({ ...state, quote: { ...state.quote, model, quote } });
     },
-    send: (prompt, options) => exclusive(() => sendPrompt(prompt, options?.isDocument === true)),
+    send: (prompt, options) =>
+      exclusive(() => sendPrompt(prompt, options?.isDocument === true, options?.appModel)),
     checkAgain: () =>
       exclusive(async () => {
         const record = await store.load();

@@ -1,5 +1,6 @@
 import type { ChatMessage, ChatState, MessageStatus, Receipt } from "#src/chat/chat-session.ts";
 import { shownPrompt } from "#src/documents/document-prompt.ts";
+import { isAppModel } from "#src/chat/service-client.ts";
 
 export const CHAT_HISTORY_KEY = "payasyouask.chat-history.v1";
 export const MAX_SAVED_CHATS = 30;
@@ -199,8 +200,9 @@ export function createChatHistory(storage: () => Storage, nowMs: () => number): 
     },
     load: (chatId) => read().find((chat) => chat.id === chatId)?.messages,
     save(chatId, messages) {
+      // An app step carries a whole project and would crowd out every other chat.
       const settled = messages
-        .filter((message) => !IN_FLIGHT.has(message.status))
+        .filter((message) => !IN_FLIGHT.has(message.status) && !isAppModel(message.model))
         .slice(-MAX_SAVED_MESSAGES);
       if (settled.length === 0) return;
       const others = read().filter((chat) => chat.id !== chatId);

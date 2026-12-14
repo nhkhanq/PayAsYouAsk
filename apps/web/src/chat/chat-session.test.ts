@@ -263,6 +263,58 @@ describe("chat session: document mode", () => {
   });
 });
 
+describe("chat session: app mode", () => {
+  const APP: ChatQuote = {
+    ...QUOTE,
+    model: "fast-chat:app",
+    priceUsdMicros: 100_000n,
+    priceShannons: 9_000_000_000n,
+  };
+
+  function appHarness(quotes: readonly ChatQuote[]) {
+    const { ports, spending } = harness({
+      challenge: { ...CHALLENGE, priceShannons: APP.priceShannons },
+    });
+    const models: string[] = [];
+    const appPorts: ChatSessionPorts = {
+      ...ports,
+      fetchQuotes: () => Promise.resolve({ ok: { isSimulated: true, quotes } }),
+      requestChat: (request) => {
+        if (request.authorization === undefined) models.push(request.model);
+        return ports.requestChat(request);
+      },
+    };
+    return { ports: appPorts, spending, models };
+  }
+
+  it("lists app variants apart from the models one can pick, and sends to the one asked for", async () => {
+    const { ports, spending, models } = appHarness([QUOTE, APP]);
+    const session = await started(ports);
+    const { quote } = session.getState();
+    expect(quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : []).toEqual([
+      "fast-chat",
+    ]);
+    expect(quote.kind === "ready" ? quote.appQuotes : undefined).toEqual([APP]);
+    await session.send("Build a timer", { appModel: "fast-chat:app" });
+    expect(models).toEqual(["fast-chat:app"]);
+    // Counted against the model it was sold as.
+    expect(spending.spends.map((spend) => [spend.model, spend.totalShannons])).toEqual([
+      ["fast-chat", APP.priceShannons + PAID_FEE_SHANNONS],
+    ]);
+    const message = lastMessage(session.getState());
+    expect(message?.model).toBe("fast-chat:app");
+    expect(message?.status).toBe("done");
+  });
+
+  it("sends nothing when the app model asked for is not sold", async () => {
+    const { ports, models } = appHarness([QUOTE]);
+    const session = await started(ports);
+    await session.send("Build a timer", { appModel: "fast-chat:app" });
+    expect(models).toEqual([]);
+    expect(session.getState().messages).toEqual([]);
+  });
+});
+
 describe("chat session: price and receipt", () => {
   it("shows the quote before any message is sent", async () => {
     const { ports, calls } = harness();

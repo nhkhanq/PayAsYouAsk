@@ -21,6 +21,7 @@ const NAV: Readonly<Record<NavRouteId, { readonly key: MessageKey; readonly icon
   chat: { key: "nav.chat", icon: "chat" },
   images: { key: "nav.images", icon: "images" },
   agent: { key: "nav.agent", icon: "agent" },
+  build: { key: "nav.build", icon: "build" },
   wallet: { key: "nav.wallet", icon: "wallet" },
   help: { key: "nav.help", icon: "help" },
 };
@@ -30,6 +31,7 @@ const ROUTE_ORDER: Readonly<Record<RouteId, number>> = {
   chat: 0,
   images: 1,
   agent: 1.5,
+  build: 1.7,
   wallet: 2,
   redeem: 2.4,
   gift: 2.5,
@@ -43,6 +45,7 @@ const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
   chat: "chat",
   images: "images",
   agent: "agent",
+  build: "build",
   wallet: "wallet",
   redeem: "wallet",
   gift: "wallet",
@@ -281,7 +284,7 @@ export function AppShell({
           {lightText}
         </span>
         <main className={styles.main} id="main" ref={mainRef} tabIndex={-1}>
-          <div className={styles.content}>
+          <div className={styles.content} data-wide={route === "build" ? "" : undefined}>
             <NodeStatus status={nodeStatus} placement="main" />
             {children}
           </div>

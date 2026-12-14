@@ -21,7 +21,7 @@ import {
 } from "#src/developers/api-samples.ts";
 import type { Language } from "#src/developers/highlight.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
-import { isDocumentModel } from "#src/chat/service-client.ts";
+import { isAppModel, isDocumentModel } from "#src/chat/service-client.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import styles from "#src/screens/api-screen.module.css";
@@ -103,6 +103,7 @@ function useQuotes(): ListedQuote[] | "loading" | "unavailable" {
 
 const kindKeyOf = (kind: string, model: string): MessageKey => {
   if (kind === "image") return "api.kind.image";
+  if (isAppModel(model)) return "api.kind.app";
   return isDocumentModel(model) ? "api.kind.document" : "api.kind.chat";
 };
 
