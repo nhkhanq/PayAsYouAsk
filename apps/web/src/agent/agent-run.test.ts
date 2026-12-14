@@ -1,0 +1,228 @@
+import { PROMPT_MAX_BYTES } from "@payasyouask/core";
+import { describe, expect, it } from "vitest";
+import {
+  fitPrompt,
+  parsePlan,
+  runAgent,
+  stepPrompt,
+  type AgentAnswer,
+  type AgentState,
+} from "#src/agent/agent-run.ts";
+import { answerOf } from "#src/agent/page-agent.ts";
+import type { ChatMessage } from "#src/chat/chat-session.ts";
+
+const CKB = 100_000_000n;
+const PLAN = "1. Find options\n2. Compare them\nnot a step\n3) Pick one";
+
+function fakePorts(ceiling: bigint | undefined, answers: (prompt: string) => AgentAnswer) {
+  const prompts: string[] = [];
+  return {
+    prompts,
+    ports: {
+      ceilingShannons: () => ceiling,
+      ask: (prompt: string) => {
+        prompts.push(prompt);
+        return Promise.resolve(answers(prompt));
+      },
+    },
+  };
+}
+
+const paid = (answer: string, cost = 2n * CKB): AgentAnswer => ({
+  status: "done",
+  answer,
+  model: "claude-haiku-5.5",
+  costShannons: cost,
+});
+
+const input = (budget: bigint, cap = 10n * CKB) => ({
+  goal: "Choose a language course",
+  budgetShannons: budget * CKB,
+  stepCapShannons: cap,
+});
+
+describe("runAgent", () => {
+  it("plans, pays each step, then the final answer, and counts what was paid", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
+      paid(prompt.startsWith("You plan") ? PLAN : "result"),
+    );
+    const updates: AgentState[] = [];
+    const state = await runAgent(
+      input(100n),
+      ports,
+      (next) => updates.push(next),
+      () => false,
+    );
+    expect(state.stopReason).toBe("done");
+    expect(state.steps.map((step) => step.title)).toEqual([
+      "Plan",
+      "Find options",
+      "Compare them",
+      "Pick one",
+      "Final answer",
+    ]);
+    expect(prompts).toHaveLength(5);
+    expect(state.spentShannons).toBe(10n * CKB);
+    expect(prompts[2]).toContain("## Find options\nresult");
+    expect(updates.length).toBeGreaterThan(5);
+  });
+
+  it("never starts a step whose highest price could pass the budget", async () => {
+    // 5 CKB ceiling, 12 CKB budget: the plan (2 paid) and one step (2 paid) fit; 4 + 5 = 9 fits,
+    // so a third is asked; 6 + 5 = 11 fits; 8 + 5 = 13 does not.
+    const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
+      paid(prompt.startsWith("You plan") ? PLAN : "result"),
+    );
+    const state = await runAgent(
+      input(12n),
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(state.stopReason).toBe("budget");
+    expect(prompts).toHaveLength(4);
+    expect(state.spentShannons).toBe(8n * CKB);
+  });
+
+  it("starts nothing when one message could cost more than the per-step limit or no price shows", async () => {
+    const dear = fakePorts(11n * CKB, () => paid(PLAN));
+    expect(
+      (
+        await runAgent(
+          input(100n),
+          dear.ports,
+          () => undefined,
+          () => false,
+        )
+      ).stopReason,
+    ).toBe("step-cap");
+    expect(dear.prompts).toHaveLength(0);
+    const none = fakePorts(undefined, () => paid(PLAN));
+    expect(
+      (
+        await runAgent(
+          input(100n),
+          none.ports,
+          () => undefined,
+          () => false,
+        )
+      ).stopReason,
+    ).toBe("no-price");
+    expect(none.prompts).toHaveLength(0);
+  });
+
+  it("stops at the user's request before the next step, and after a step that was not answered", async () => {
+    let asked = 0;
+    const stopping = fakePorts(1n * CKB, () => {
+      asked += 1;
+      return paid(PLAN);
+    });
+    const stopped = await runAgent(
+      input(100n),
+      stopping.ports,
+      () => undefined,
+      () => asked >= 1,
+    );
+    expect(stopped.stopReason).toBe("user");
+    expect(stopping.prompts).toHaveLength(1);
+
+    const failing = fakePorts(1n * CKB, (prompt) =>
+      prompt.startsWith("You plan")
+        ? paid(PLAN)
+        : { status: "unknown", detail: "unknown", costShannons: 2n * CKB },
+    );
+    const failed = await runAgent(
+      input(100n),
+      failing.ports,
+      () => undefined,
+      () => false,
+    );
+    expect(failed.stopReason).toBe("step-failed");
+    expect(failed.spentShannons).toBe(4n * CKB);
+    const unconfirmed = fakePorts(3n * CKB, (prompt) =>
+      prompt.startsWith("You plan")
+        ? paid(PLAN)
+        : { status: "unknown", detail: "unknown", costShannons: 0n },
+    );
+    const counted = await runAgent(
+      input(100n),
+      unconfirmed.ports,
+      () => undefined,
+      () => false,
+    );
+    expect(counted.spentShannons).toBe(5n * CKB);
+    expect(failing.prompts).toHaveLength(2);
+  });
+
+  it("stops when the plan has no numbered steps", async () => {
+    const { ports } = fakePorts(1n * CKB, () => paid("I cannot help with that."));
+    expect(
+      (
+        await runAgent(
+          input(100n),
+          ports,
+          () => undefined,
+          () => false,
+        )
+      ).stopReason,
+    ).toBe("plan-unreadable");
+  });
+});
+
+describe("agent prompts", () => {
+  it("reads numbered steps, at most four", () => {
+    expect(parsePlan(PLAN)).toEqual(["Find options", "Compare them", "Pick one"]);
+    expect(parsePlan("1. a\n2. b\n3. c\n4. d\n5. e")).toHaveLength(4);
+    expect(parsePlan("Step 1: **Research**")).toEqual(["Research"]);
+  });
+
+  it("keeps every prompt within the service's prompt cap, cutting the oldest work", () => {
+    expect(
+      new TextEncoder().encode(fitPrompt("head ", "x".repeat(9000), " tail")).length,
+    ).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
+    const long = [
+      { title: "old", status: "done" as const, answer: "é".repeat(5000), costShannons: 0n },
+    ];
+    const prompt = stepPrompt("goal", long, "next");
+    expect(new TextEncoder().encode(prompt).length).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
+    expect(prompt.endsWith("next")).toBe(true);
+  });
+});
+
+function withoutReceipt(message: ChatMessage): ChatMessage {
+  const copy: { -readonly [K in keyof ChatMessage]?: ChatMessage[K] } = { ...message };
+  delete copy.receipt;
+  return copy as ChatMessage;
+}
+
+describe("answerOf", () => {
+  const message = (change: Partial<ChatMessage>): ChatMessage => ({
+    id: "m",
+    model: "deepseek-v4-pro",
+    prompt: "p",
+    status: "done",
+    answer: "hi",
+    isSimulated: false,
+    receipt: {
+      priceUsdMicros: 1n,
+      priceShannons: 3n,
+      feeShannons: 1n,
+      paymentHash: "0x",
+      paidAtMs: 0,
+    },
+    ...change,
+  });
+
+  it("counts a paid answer at its receipt, a refusal at nothing, an unknown at its price", () => {
+    expect(answerOf(message({}))).toMatchObject({ status: "done", costShannons: 4n });
+    expect(answerOf({ ...withoutReceipt(message({})), status: "no-funds" })).toMatchObject({
+      status: "not-charged",
+      costShannons: 0n,
+    });
+    expect(answerOf(message({ status: "unknown" }))).toMatchObject({
+      status: "unknown",
+      costShannons: 4n,
+    });
+    expect(answerOf(undefined)).toMatchObject({ status: "not-charged", detail: "BUSY" });
+  });
+});
