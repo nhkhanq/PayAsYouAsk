@@ -257,7 +257,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     updateMessage(id, { answer: text });
     for await (const line of stream) {
       if ("done" in line) {
-        await finish(id, { status: "done", isSimulated: line.isSimulated });
+        await finish(id, {
+          status: "done",
+          isSimulated: line.isSimulated,
+          ...(line.model === undefined ? {} : { model: line.model }),
+        });
         return true;
       }
       if (!("delta" in line)) return false;

@@ -613,6 +613,16 @@ With an OpenRouter key, the models offered follow OpenRouter's public lists (`GE
 | `MODEL_REFRESH_MIN` | `60`    | Minutes between reads, 10 to 1440                                                                                     |
 | `MODEL_BLOCKLIST`   | none    | Model names or OpenRouter ids never offered, separated by commas; `x-ai/grok-4.7` and `qwen/qwen3.8-flash` always are |
 
+## Auto model
+
+A chat request may name the model `auto`. The service picks the model before quoting: a short everyday prompt goes to
+the cheapest offered light model (`deepseek-v4.1-flash`, `claude-haiku-5.5`, `gpt-5.6-luna`, with the free-try model
+preferred so an Auto message can be a free try); code, maths, analysis or a prompt over 1200 characters goes to the
+cheapest offered strong model (`deepseek-v4-pro`, `gemini-3.8-flash`, `gpt-5.4-mini`). The same body always resolves
+to the same model, so a paid retry meets its token. The challenge, the payment and the cap count are those of the
+picked model, and the answer's last line names it (`"model"`). `GET /v1/quotes` lists `auto` first, priced at the
+dearest model it may pick, so the quote shown is a ceiling that a challenge never exceeds.
+
 ## Provider credit
 
 Every five minutes the service reads how much the OpenRouter account can still spend: the lower of the key's remaining

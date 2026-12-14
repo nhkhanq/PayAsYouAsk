@@ -117,7 +117,14 @@ export const en = {
   "chat.suggestion.caption": "Write a caption for my photo",
   "chat.suggestion.email": "Make my email sound polite",
   "chat.priceShort": "{cents}¢ a message",
+  "chat.auto": "Auto",
+  "chat.autoHint": "Picks the cheapest model that fits; at most {cents}¢",
   "chat.priceCompact": "{cents}¢",
+  "chat.priceAutoShort": "Up to {cents}¢ a message",
+  "chat.priceAuto":
+    "Auto sends a short question to a small fast model and code, maths or a long prompt to a " +
+    "stronger one, the cheapest that fits. You are charged that model's price: at most {cents}¢ " +
+    "({ckb}) per message, plus a reseller fee of up to {fee}.",
   "composer.tooLong": "Too long to send: shorten it by about {over} characters.",
   "chat.priceInfo": "Price details",
   "chat.price": "{model}: {cents}¢ ({ckb}) per message, plus a reseller fee of up to {fee}.",

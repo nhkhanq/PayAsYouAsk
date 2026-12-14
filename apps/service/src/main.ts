@@ -31,6 +31,7 @@ import {
   createModelCatalogUpdater,
   type ModelCatalogUpdater,
 } from "#src/live-models.ts";
+import { AUTO_MODEL, createAutoModel, withAutoQuote } from "#src/auto-model.ts";
 import { createProviderCreditGuard, type ProviderCreditGuard } from "#src/provider-credit.ts";
 import { createLogger } from "#src/logger.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
@@ -427,6 +428,12 @@ function main(): void {
     }
   }
   const chatPrices = tables.chatPrices;
+  const autoModel = createAutoModel(chatPrices);
+  // The free-try model is preferred when it fits, so an Auto message can be a free try.
+  const resolveModel = (model: string, prompt: string): string =>
+    model === AUTO_MODEL
+      ? (autoModel.resolve(prompt, config.usageLimits.freeTryModel) ?? model)
+      : model;
   const imagePrices = tables.imagePrices;
   const chatGateway = createChatGateway({ routes: tables.chatRoutes });
   const gate = createL402Gate({
@@ -483,7 +490,8 @@ function main(): void {
     gate,
     serveUse: serveFromGateway(chatGateway),
     images,
-    quotes: bookFor(tables.allPrices),
+    quotes: bookFor(withAutoQuote(tables.allPrices, autoModel)),
+    resolveModel,
     freeTries: {
       ledger,
       deviceKey: config.l402RootKey,
