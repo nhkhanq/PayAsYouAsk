@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { createFiberRpcClient } from "@payasyouask/fiber";
 import {
   ChatAnswerError,
@@ -7,15 +8,17 @@ import {
   type ChatRoute,
 } from "#src/chat-gateway.ts";
 import {
+  APP_SUFFIX,
   CHAT_MODELS,
   chatQuoteTable,
   DOCUMENT_SUFFIX,
-  withDocumentVariants,
+  withUseVariants,
   OPENROUTER_BASE_URL,
   offeredChatModels,
+  promptMaxBytesOf,
   type OfferedChatModel,
 } from "#src/chat-models.ts";
-import { createSimulatedChatProvider } from "#src/chat-provider.ts";
+import { createSimulatedAppProvider, createSimulatedChatProvider } from "#src/chat-provider.ts";
 import { loadServiceConfig, ServiceConfigError, type ServiceConfig } from "#src/config.ts";
 import { createCreditLedger, type CreditState } from "#src/credit-ledger.ts";
 import { createCreditSpender } from "#src/credit-spender.ts";
@@ -40,7 +43,7 @@ import {
   withAutoQuote,
 } from "#src/auto-model.ts";
 import { createProviderCreditGuard, type ProviderCreditGuard } from "#src/provider-credit.ts";
-import { createLogger } from "#src/logger.ts";
+import { createLogger, type Logger } from "#src/logger.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
 import { createOpenAiCompatibleModeration } from "#src/moderation.ts";
@@ -65,6 +68,14 @@ import {
 } from "#src/used-tokens.ts";
 import { createUsageWriter, type UsageWriter } from "#src/usage-writer.ts";
 import { createChannelRoutes } from "#src/channel-routes.ts";
+import {
+  createShareFiles,
+  createShareStore,
+  DEFAULT_SHARE_LIMITS,
+  MEMORY_SHARE_FILES,
+  type ShareFiles,
+  type ShareStore,
+} from "#src/share-store.ts";
 
 const NODE_PROBE_TIMEOUT_MS = 2000;
 const RATE_FETCH_TIMEOUT_MS = 5000;
@@ -85,17 +96,23 @@ const PROVIDER_CREDIT_CHECK_MS = 5 * 60_000;
 const CHAT_TIMEOUTS = {
   firstDeltaTimeoutMs: 30_000,
   idleTimeoutMs: 30_000,
-  // A document answer of 4096 tokens from a slow model can take over two minutes.
-  answerTimeoutMs: 300_000,
+  // A document answer of 4096 tokens from a slow model can take over two minutes, and an app's file
+  // of 12,288 tokens three times that.
+  answerTimeoutMs: 600_000,
 };
 
 function chatRoutes(offered: readonly OfferedChatModel[]): Map<string, ChatRoute> {
   const simulated = createSimulatedChatProvider();
+  const simulatedApp = createSimulatedAppProvider();
   return new Map(
     offered.map(({ name, connection }): [string, ChatRoute] => [
       name,
       connection === undefined
-        ? { provider: simulated, providerModelId: name, simulated: true }
+        ? {
+            provider: name.endsWith(APP_SUFFIX) ? simulatedApp : simulated,
+            providerModelId: name,
+            simulated: true,
+          }
         : {
             provider: createOpenAiCompatibleChatProvider({
               baseUrl: connection.model.baseUrl,
@@ -176,6 +193,40 @@ function readCreditState(config: ServiceConfig): CreditState | undefined {
     process.exitCode = 1;
     return undefined;
   }
+}
+
+// A folder that cannot be used only costs shared apps their life past a restart.
+function shareStoreFor(config: ServiceConfig, logger: Logger): ShareStore {
+  let files: ShareFiles = MEMORY_SHARE_FILES;
+  try {
+    mkdirSync(config.shareDir, { recursive: true });
+    const onDisk = createShareFiles(config.shareDir);
+    files = {
+      load: () => onDisk.load(),
+      save: (share) => {
+        try {
+          onDisk.save(share);
+        } catch (error) {
+          logger.error("shared app not written; kept in memory only", { error });
+        }
+      },
+      remove: (id) => {
+        try {
+          onDisk.remove(id);
+        } catch (error) {
+          logger.error("expired shared app not removed", { error });
+        }
+      },
+    };
+  } catch (error) {
+    logger.error("SHARE_DIR cannot be used; shared apps are kept in memory only", { error });
+  }
+  return createShareStore({
+    limits: DEFAULT_SHARE_LIMITS,
+    now: () => Date.now(),
+    randomId: () => randomBytes(16).toString("base64url").slice(0, 22),
+    files,
+  });
 }
 
 function main(): void {
@@ -300,9 +351,9 @@ function main(): void {
     config.providerApiKeys,
     config.priceMarkupPercent,
   );
-  // What the fixed tables sell: each model and its document variant. The catalog adds its own.
+  // What the fixed tables sell: each model, its document and app variants. The catalog adds its own.
   const offeredChatWithDocuments = offeredChatModels(
-    withDocumentVariants(CHAT_MODELS),
+    withUseVariants(CHAT_MODELS),
     config.providerApiKeys,
     config.priceMarkupPercent,
   );
@@ -519,6 +570,8 @@ function main(): void {
       ),
     ),
     resolveModel,
+    promptMaxBytesOf,
+    shares: shareStoreFor(config, logger),
     freeTries: {
       ledger,
       deviceKey: config.l402RootKey,

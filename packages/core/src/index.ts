@@ -127,8 +127,10 @@ export {
   type SpendingLimits,
 } from "#src/spending-limits.ts";
 export {
+  APP_PROMPT_MAX_BYTES,
   formatUsdMicrosAsCents,
   INPUT_CAP_TOKENS,
+  inputCapTokensFor,
   isPromptWithinCap,
   priceFromCost,
   PROMPT_MAX_BYTES,

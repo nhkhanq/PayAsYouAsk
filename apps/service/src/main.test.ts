@@ -246,6 +246,7 @@ describe("service entry point", () => {
         SERVICE_PORT: String(port),
         USAGE_FILE: join(dir, "usage.json"),
         USED_TOKENS_FILE: usedTokensFile,
+        SHARE_DIR: join(dir, "shares"),
       },
       stdio: "pipe",
     });

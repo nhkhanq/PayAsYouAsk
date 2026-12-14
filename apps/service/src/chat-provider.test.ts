@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createSimulatedChatProvider, type ChatChunk } from "#src/chat-provider.ts";
+import {
+  createSimulatedAppProvider,
+  createSimulatedChatProvider,
+  type ChatChunk,
+} from "#src/chat-provider.ts";
 
 const REQUEST = { providerModelId: "test-model", prompt: "hi", maxOutputTokens: 1024 };
 
@@ -23,5 +27,24 @@ describe("createSimulatedChatProvider", () => {
       Symbol.asyncIterator
     ]();
     await expect(iterator.next()).rejects.toThrow();
+  });
+});
+
+describe("createSimulatedAppProvider", () => {
+  it("answers with one whole index.html in the file format apps are built from", async () => {
+    let text = "";
+    const chunks: ChatChunk[] = [];
+    for await (const chunk of createSimulatedAppProvider()(
+      { ...REQUEST, providerModelId: "test-model:app" },
+      new AbortController().signal,
+    )) {
+      chunks.push(chunk);
+      if ("delta" in chunk) text += chunk.delta;
+    }
+    expect(text.startsWith("--- FILE: index.html ---\n")).toBe(true);
+    expect(text).toContain("</html>");
+    expect(text.trimEnd().endsWith("--- END FILE ---")).toBe(true);
+    expect(text).toContain("Simulated");
+    expect(chunks.at(-1)).toEqual({ finishReason: "stop" });
   });
 });

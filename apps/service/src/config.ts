@@ -12,28 +12,23 @@ export type ServiceConfig = {
   readonly fiberCurrency: FiberCurrency;
   readonly l402RootKey: Uint8Array;
   readonly imageHoldLimitMs: number;
-  /** A rate this old or older is refused with RATE_STALE. */
   readonly rateStaleAfterMs: number;
   readonly rateRefreshMs: number;
   readonly quoteValiditySec: number;
-  /** The reseller's routing fee in parts per million, shown on a quote as an estimate. */
   readonly resellerFeePpm: bigint;
-  /** Added to a provider model's cost at its caps to set its price. */
   readonly priceMarkupPercent: number;
-  /** Provider models follow OpenRouter's lists when on; `refreshMs` apart. */
   readonly modelCatalog: ModelCatalogConfig;
-  /** New uses pause while the provider account can spend less than this; 0 turns the pause off. */
   readonly providerCreditFloorUsdMicros: bigint;
-  /** In order: the primary source, then the fallback. Empty means a simulated rate. */
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
-  /** Unset: prompts are not checked before they are charged. */
   readonly moderation?: ModerationConfig;
   readonly usageFile: string;
   readonly usedTokensFile: string;
   /** Simulated: a placeholder for the price of one large voucher until voucher sizes are set. */
   readonly creditCapUsdCents: bigint;
   readonly creditFile: string;
+  /** Where shared apps are kept, one file each, until they expire. */
+  readonly shareDir: string;
   readonly topUpLimits: TopUpLimits;
   readonly usageLimits: LedgerLimits;
   readonly operatorToken?: string;
@@ -100,6 +95,7 @@ const FIBER_CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
 const DEFAULT_USAGE_FILE = "data/usage.json";
 const DEFAULT_USED_TOKENS_FILE = "data/used-tokens.json";
 const DEFAULT_CREDIT_FILE = "data/credit.json";
+const DEFAULT_SHARE_DIR = "data/shares";
 const DEFAULT_CREDIT_CAP_USD_CENTS = 1000;
 const CREDIT_CAP_USD_CENTS_RANGE = { min: 1, max: 100_000 };
 // A reseller pays a top-up within seconds; these bound top-ups asked for and never paid.
@@ -521,6 +517,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     usedTokensFile: optional(env, "USED_TOKENS_FILE") ?? DEFAULT_USED_TOKENS_FILE,
     creditCapUsdCents: readCreditCapUsdCents(env),
     creditFile: optional(env, "CREDIT_FILE") ?? DEFAULT_CREDIT_FILE,
+    shareDir: optional(env, "SHARE_DIR") ?? DEFAULT_SHARE_DIR,
     topUpLimits: {
       unpaidPerClient: readPositiveCount(
         env,

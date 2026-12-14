@@ -6,6 +6,7 @@ import {
   formatL402Challenge,
   isPromptWithinCap,
   parseCreditKey,
+  PROMPT_MAX_BYTES,
   type L402Grant,
 } from "@payasyouask/core";
 import {
@@ -30,6 +31,7 @@ import type { Logger } from "#src/logger.ts";
 import { ModerationUnavailableError, type Moderation } from "#src/moderation.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
+import { SHARE_ID_PATTERN, type ShareRefusalCode, type ShareStore } from "#src/share-store.ts";
 import { clientKeyFromHeader, clientKeyOf, isLocalAddress } from "#src/client-address.ts";
 import type { ChannelRoutesResult } from "#src/channel-routes.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
@@ -121,10 +123,19 @@ export type ServiceServerOptions = {
   readonly credit?: CreditOptions;
   /** Checks every chat and image prompt before anything is charged; without it, none is checked. */
   readonly moderation?: Moderation;
+  /**
+   * The longest chat prompt a model name is sold for; without it, every model takes
+   * `PROMPT_MAX_BYTES`. The token binds the model, so a long prompt is paid at its own price.
+   */
+  readonly promptMaxBytesOf?: (model: string) => number;
+  /** Without it, the `/v1/shares` routes do not exist. */
+  readonly shares?: ShareStore;
 };
 
 const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 3000;
-const CHAT_BODY_MAX_BYTES = 16 * 1024;
+const BODY_MAX_BYTES = 16 * 1024;
+// An app-building prompt carries a project's files; JSON escaping can more than double its bytes.
+const CHAT_BODY_MAX_BYTES = 256 * 1024;
 const RETRY_AFTER_SEC = 2;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
@@ -132,6 +143,19 @@ const OPERATOR_DAYS = { min: 1, max: 31, fallback: 7 };
 // A served free try is remembered, without its answer, for a retry with the same Idempotency-Key.
 const FREE_TRY_REPLAY_MS = 600_000;
 const MAX_FREE_TRY_REPLAYS = 10_000;
+// A page of up to 512 KiB, JSON-escaped.
+const SHARE_BODY_MAX_BYTES = 2 * 1024 * 1024;
+const SHARE_PATH_PATTERN = /^\/v1\/shares\/([^/]+)$/;
+// The page is someone's own code: it runs with no origin, so it can read nothing of this site.
+const SHARE_POLICY =
+  "sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads";
+const SHARE_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": SHARE_POLICY,
+  "referrer-policy": "no-referrer",
+  "x-robots-tag": "noindex",
+  "cache-control": "no-store",
+} as const;
 const IMAGE_PATH_PATTERN = /^\/v1\/images\/(?:0x)?([0-9a-f]{64})(\/content)?$/;
 const CONFIRM_PATH_PATTERN = /^\/v1\/credit\/topups\/(0x[0-9a-f]{64})\/confirm$/;
 const CREDIT_SCHEME = "Credit ";
@@ -346,12 +370,44 @@ function quotesReply(book: QuoteBook, model: string | null): Reply {
 
 const bodyRefusal = (code: BodyRefusalCode): Reply => ({ status: 400, body: { error: code } });
 
-async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
+const SHARE_REFUSAL_STATUS: Readonly<Record<ShareRefusalCode, number>> = {
+  SHARE_TOO_LARGE: 413,
+  SHARE_RATE_LIMITED: 429,
+  SHARE_STORE_FULL: 503,
+};
+
+// What moderation reads of a shared page: its visible text, without markup, scripts or styles.
+export function visibleTextOf(html: string): string {
+  return html
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, PROMPT_MAX_BYTES);
+}
+
+// A fixed label, so nobody takes a shared page for this site's own.
+const SHARE_LABEL =
+  '<div data-shared-app-label="" style="all:initial;position:fixed;left:8px;bottom:8px;z-index:2147483647;' +
+  "padding:4px 10px;border-radius:999px;background:rgba(17,17,16,.82);color:#fff;" +
+  'font:12px/1.4 system-ui,sans-serif">A user-made app, shared for a few days. Not PayAsYouAsk itself.</div>';
+
+export function withShareLabel(html: string): string {
+  const end = html.toLowerCase().lastIndexOf("</body>");
+  return end === -1
+    ? `${html}${SHARE_LABEL}`
+    : `${html.slice(0, end)}${SHARE_LABEL}${html.slice(end)}`;
+}
+
+async function readBody(
+  request: IncomingMessage,
+  maxBytes: number = BODY_MAX_BYTES,
+): Promise<Buffer | undefined> {
   const chunks: Buffer[] = [];
   let sizeBytes = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     sizeBytes += chunk.length;
-    if (sizeBytes > CHAT_BODY_MAX_BYTES) return undefined;
+    if (sizeBytes > maxBytes) return undefined;
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -492,8 +548,12 @@ function challengeReply(
   };
 }
 
-// A use is priced at the prompt cap, so a longer prompt is refused before anything is charged.
-function parseChatRequest(body: Buffer): ChatRequest | "BODY_INVALID" | "PROMPT_TOO_LONG" {
+// A use is priced at its model's prompt cap, so a longer prompt is refused before anything is
+// charged.
+function parseChatRequest(
+  body: Buffer,
+  promptMaxBytesOf: (model: string) => number = () => PROMPT_MAX_BYTES,
+): ChatRequest | "BODY_INVALID" | "PROMPT_TOO_LONG" {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body.toString("utf8"));
@@ -504,7 +564,7 @@ function parseChatRequest(body: Buffer): ChatRequest | "BODY_INVALID" | "PROMPT_
   if (typeof parsed !== "object" || parsed === null) return "BODY_INVALID";
   const { model, prompt } = parsed as Record<string, unknown>;
   if (typeof model !== "string" || typeof prompt !== "string") return "BODY_INVALID";
-  return isPromptWithinCap(prompt) ? { model, prompt } : "PROMPT_TOO_LONG";
+  return isPromptWithinCap(prompt, promptMaxBytesOf(model)) ? { model, prompt } : "PROMPT_TOO_LONG";
 }
 
 type CreditRefusalCode = TopUpRefusalCode | ConfirmRefusalCode | SpendRefusalCode;
@@ -1003,14 +1063,56 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     return SERVED;
   };
 
+  const createShare = async (
+    shares: ShareStore,
+    request: IncomingMessage,
+    logger: Logger,
+  ): Promise<Reply> => {
+    const body = await readBody(request, SHARE_BODY_MAX_BYTES);
+    if (body === undefined) return { status: 413, body: { error: "SHARE_TOO_LARGE" } };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body.toString("utf8"));
+    } catch {
+      // Not JSON is a client error, answered as BODY_INVALID.
+      return bodyRefusal("BODY_INVALID");
+    }
+    const html =
+      typeof parsed === "object" && parsed !== null
+        ? (parsed as Record<string, unknown>).html
+        : undefined;
+    if (typeof html !== "string" || html.trim() === "") return bodyRefusal("BODY_INVALID");
+    const text = visibleTextOf(html);
+    const refused = text === "" ? undefined : await screenPrompt(text, logger);
+    if (refused !== undefined) return refused;
+    const result = shares.put(html, clientOf(request, logger));
+    if ("refuse" in result) {
+      logger.info("share refused", { code: result.refuse });
+      return { status: SHARE_REFUSAL_STATUS[result.refuse], body: { error: result.refuse } };
+    }
+    logger.info("app shared", { shareId: result.ok.id });
+    return { status: 201, body: result.ok };
+  };
+
+  const serveShare = (shares: ShareStore, response: ServerResponse, id: string): void => {
+    const share = SHARE_ID_PATTERN.test(id) ? shares.get(id) : undefined;
+    if (share === undefined) {
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      response.end("This shared app has expired or never existed.");
+      return;
+    }
+    response.writeHead(200, SHARE_HEADERS);
+    response.end(withShareLabel(share.html));
+  };
+
   const chat = async (
     request: IncomingMessage,
     response: ServerResponse,
     logger: Logger,
   ): Promise<Reply | Sent> => {
-    const body = await readBody(request);
+    const body = await readBody(request, CHAT_BODY_MAX_BYTES);
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
-    const parsed = parseChatRequest(body);
+    const parsed = parseChatRequest(body, options.promptMaxBytesOf);
     if (typeof parsed === "string") return bodyRefusal(parsed);
     const { authorization } = request.headers;
     const chatRequest = {
@@ -1193,6 +1295,16 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (request.method === "GET" && path === "/health") {
       const node = await probeWithin(options.probeNode, healthProbeTimeoutMs);
       sendJson(response, node === "reachable" ? 200 : 503, { service: "ok", node });
+      return;
+    }
+    const { shares } = options;
+    if (shares !== undefined && request.method === "POST" && path === "/v1/shares") {
+      send(response, await createShare(shares, request, logger));
+      return;
+    }
+    const sharePath = SHARE_PATH_PATTERN.exec(path);
+    if (shares !== undefined && request.method === "GET" && sharePath?.[1] !== undefined) {
+      serveShare(shares, response, sharePath[1]);
       return;
     }
     const imagePath = IMAGE_PATH_PATTERN.exec(path);

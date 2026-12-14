@@ -17,8 +17,7 @@ const ckbLimit = Number(process.env.CKB_RATE_LIMIT ?? 300);
 const ckbWindowMs = Number(process.env.CKB_RATE_WINDOW_SEC ?? 60) * 1000;
 
 const ISOLATION = { "Document-Isolation-Policy": "isolate-and-require-corp" };
-// fiber-js runs its node in a worker made from a blob and compiles WebAssembly; peers and the
-// node's wss addresses can be on any host.
+
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
@@ -32,6 +31,13 @@ const CSP = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
+const PREVIEW_PATH = "/preview.html";
+const PREVIEW_HEADERS = {
+  "content-security-policy":
+    "sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads; frame-ancestors 'self'",
+};
+
+const SHARED_APP_PATH = /^\/service\/v1\/shares\/[A-Za-z0-9_-]+$/;
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -70,8 +76,12 @@ function proxy(req, res, prefix, target) {
   const url = new URL(base.pathname.replace(/\/+$/, "") + rest, base);
   const headers = { ...req.headers, host: url.host, "x-forwarded-for": clientAddress(req) };
   const client = url.protocol === "https:" ? https : http;
+  const isSharedApp = req.method === "GET" && SHARED_APP_PATH.test(req.url.split("?")[0]);
   const upstream = client.request(url, { method: req.method, headers }, (answer) => {
-    res.writeHead(answer.statusCode ?? 502, { ...answer.headers, ...ISOLATION });
+    res.writeHead(answer.statusCode ?? 502, {
+      ...answer.headers,
+      ...(isSharedApp ? {} : ISOLATION),
+    });
     answer.pipe(res);
   });
   upstream.on("error", () => {
@@ -91,13 +101,14 @@ async function serveFile(req, res) {
     file = join(dist, "index.html");
   }
   const immutable = file.includes(`${dist}/assets/`);
+  const isPreview = path === PREVIEW_PATH;
   res.writeHead(200, {
     "content-type": TYPES[extname(file)] ?? "application/octet-stream",
     "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
     "x-content-type-options": "nosniff",
     "content-security-policy": CSP,
     "referrer-policy": "no-referrer",
-    ...ISOLATION,
+    ...(isPreview ? PREVIEW_HEADERS : ISOLATION),
   });
   createReadStream(file).pipe(res);
 }

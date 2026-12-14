@@ -2,11 +2,22 @@ import { USD_MICROS_PER_CENT } from "#src/price-conversion.ts";
 
 /** The longest prompt a use accepts, in UTF-8 bytes. */
 export const PROMPT_MAX_BYTES = 4096;
+/**
+ * The longest prompt an app-building use accepts, since it carries the project's files. Such a use
+ * is sold under a model name of its own and priced at this cap.
+ */
+export const APP_PROMPT_MAX_BYTES = 32_768;
 // A token covers at least one byte, so a prompt has at most as many tokens as bytes. The template a
 // provider wraps around one message is an estimate, not a measured count.
 const PROMPT_TEMPLATE_TOKENS = 64;
+
+/** The most input tokens a prompt of at most `promptMaxBytes` can cost: its price is set there. */
+export function inputCapTokensFor(promptMaxBytes: number): number {
+  return promptMaxBytes + PROMPT_TEMPLATE_TOKENS;
+}
+
 /** The most input tokens one use can cost: its price is set at this cap. */
-export const INPUT_CAP_TOKENS = PROMPT_MAX_BYTES + PROMPT_TEMPLATE_TOKENS;
+export const INPUT_CAP_TOKENS = inputCapTokensFor(PROMPT_MAX_BYTES);
 
 // Prices are set in steps of a hundredth of a cent, so every price shows exactly with two decimals.
 const PRICE_STEP_USD_MICROS = 100n;
@@ -24,8 +35,8 @@ export function promptByteLength(prompt: string): number {
   return bytes;
 }
 
-export function isPromptWithinCap(prompt: string): boolean {
-  return promptByteLength(prompt) <= PROMPT_MAX_BYTES;
+export function isPromptWithinCap(prompt: string, maxBytes: number = PROMPT_MAX_BYTES): boolean {
+  return promptByteLength(prompt) <= maxBytes;
 }
 
 function ceilDiv(numerator: bigint, denominator: bigint): bigint {

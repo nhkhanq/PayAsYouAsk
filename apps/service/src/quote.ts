@@ -12,6 +12,7 @@ export type QuoteResult = { readonly ok: Quote } | { readonly refuse: QuoteRefus
 export const PLACEHOLDER_QUOTE_TABLE: QuoteTable = new Map([
   ["test-model", { priceUsdMicros: 10_000n, outputCapTokens: 1024 }],
   ["test-model:doc", { priceUsdMicros: 40_000n, outputCapTokens: 4096 }],
+  ["test-model:app", { priceUsdMicros: 100_000n, outputCapTokens: 12_288 }],
 ]);
 
 // Simulated: a placeholder image price of four cents; an image has no output tokens.

@@ -273,6 +273,13 @@ describe("loadServiceConfig", () => {
     expect(config.usedTokensFile).toBe("/var/used-tokens.json");
   });
 
+  it("keeps shared apps in data/shares unless SHARE_DIR names another folder", () => {
+    expect(loadServiceConfig(fullEnv).shareDir).toBe("data/shares");
+    expect(loadServiceConfig({ ...fullEnv, SHARE_DIR: "/var/shares" }).shareDir).toBe(
+      "/var/shares",
+    );
+  });
+
   it("defaults the credit cap to 1000 US cents and the credit file to data/credit.json", () => {
     const { creditCapUsdCents, creditFile } = loadServiceConfig(fullEnv);
     expect(creditCapUsdCents).toBe(1000n);

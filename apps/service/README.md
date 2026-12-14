@@ -22,41 +22,42 @@ enforces free tries and daily budget caps.
 
 ## Contents
 
-| Module                                   | What                                                                                    |
-| ---------------------------------------- | --------------------------------------------------------------------------------------- |
-| `src/main.ts`                            | Entry point: reads the configuration, starts the HTTP server                            |
-| `src/config.ts`                          | Reads and validates the environment; a bad value stops the start                        |
-| `src/logger.ts`                          | JSON log lines with every secret value redacted                                         |
-| `src/node-probe.ts`                      | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                  |
-| `src/server.ts`                          | HTTP server: health, chat and image routes, a request id per response                   |
-| `src/l402-gate.ts`                       | Issues the `402` challenge and serves a paid token once                                 |
-| `src/invoice-node.ts`                    | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel  |
-| `src/image-jobs.ts`                      | Image holds: watch, generate, settle on delivery, cancel otherwise                      |
-| `src/chat-provider.ts`                   | Chat provider interface, its error codes and the simulated provider                     |
-| `src/openai-compatible-chat-provider.ts` | Streams one answer from an OpenAI-format chat completions endpoint over `fetch`         |
-| `src/chat-gateway.ts`                    | Model to provider, retries before the first delta, the local output cap                 |
-| `src/chat-models.ts`                     | Chat models: provider, model id, price and output cap; which are offered                |
-| `src/moderation.ts`                      | Moderation interface and the OpenAI-format `/moderations` check over `fetch`            |
-| `src/image-generator.ts`                 | Image generator interface and the simulated generator                                   |
-| `src/channel-routes.ts`                  | Per reseller, which of its channels to the service carries chat and which carries holds |
-| `src/quote.ts`                           | Price in millionths of a US dollar and output cap per model (simulated placeholders)    |
-| `src/quote-book.ts`                      | Quotes each model from the cached rate: price, fee estimate, validity                   |
-| `src/rate-source.ts`                     | Rate source interface, fallback chain with the last good reading, a fake for tests      |
-| `src/http-rate-source.ts`                | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading  |
-| `src/usage-ledger.ts`                    | Daily uses per model, free tries per device, reservations, caps (in memory)             |
-| `src/usage-store.ts`                     | Saves and loads the usage counts as one JSON file, written atomically                   |
-| `src/usage-writer.ts`                    | Saves the counts in the background: changes within a second in one write, one at a time |
-| `src/operator-view.ts`                   | The operator's report of uses per model per day                                         |
-| `src/used-tokens.ts`                     | Tokens claimed or served; served ones saved to a JSON file until they expire            |
-| `src/pending-challenges.ts`              | Challenges already issued per `Idempotency-Key`, in memory                              |
-| `src/credit-ledger.ts`                   | Prepaid credit per account: balances, pending top-ups, held uses, history (in memory)   |
-| `src/credit-store.ts`                    | Saves and loads the credit as one JSON file, synced and written atomically              |
-| `src/credit-topups.ts`                   | Issues a top-up invoice under the cap and credits it once the node reports it `Paid`    |
-| `src/credit-spender.ts`                  | Charges one use to credit at its table price, only once it is served                    |
-| `src/smoke/l402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                               |
-| `src/smoke/image-hold-smoke.ts`          | Real-node test: holds pinned to the hold channel; delivered, failed and stuck images    |
-| `src/smoke/chat-provider-smoke.ts`       | Manual test against the real provider: a streamed answer and a cut at a small cap       |
-| `src/package-manifest.test.ts`           | Checks that dependencies are exact and stay server-side                                 |
+| Module                                   | What                                                                                         |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `src/main.ts`                            | Entry point: reads the configuration, starts the HTTP server                                 |
+| `src/config.ts`                          | Reads and validates the environment; a bad value stops the start                             |
+| `src/logger.ts`                          | JSON log lines with every secret value redacted                                              |
+| `src/node-probe.ts`                      | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                       |
+| `src/server.ts`                          | HTTP server: health, chat and image routes, a request id per response                        |
+| `src/l402-gate.ts`                       | Issues the `402` challenge and serves a paid token once                                      |
+| `src/invoice-node.ts`                    | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel       |
+| `src/image-jobs.ts`                      | Image holds: watch, generate, settle on delivery, cancel otherwise                           |
+| `src/chat-provider.ts`                   | Chat provider interface, its error codes and the simulated provider                          |
+| `src/openai-compatible-chat-provider.ts` | Streams one answer from an OpenAI-format chat completions endpoint over `fetch`              |
+| `src/chat-gateway.ts`                    | Model to provider, retries before the first delta, the local output cap                      |
+| `src/chat-models.ts`                     | Chat models: provider, model id, price and output cap; which are offered                     |
+| `src/moderation.ts`                      | Moderation interface and the OpenAI-format `/moderations` check over `fetch`                 |
+| `src/image-generator.ts`                 | Image generator interface and the simulated generator                                        |
+| `src/channel-routes.ts`                  | Per reseller, which of its channels to the service carries chat and which carries holds      |
+| `src/quote.ts`                           | Price in millionths of a US dollar and output cap per model (simulated placeholders)         |
+| `src/quote-book.ts`                      | Quotes each model from the cached rate: price, fee estimate, validity                        |
+| `src/rate-source.ts`                     | Rate source interface, fallback chain with the last good reading, a fake for tests           |
+| `src/http-rate-source.ts`                | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading       |
+| `src/usage-ledger.ts`                    | Daily uses per model, free tries per device, reservations, caps (in memory)                  |
+| `src/usage-store.ts`                     | Saves and loads the usage counts as one JSON file, written atomically                        |
+| `src/usage-writer.ts`                    | Saves the counts in the background: changes within a second in one write, one at a time      |
+| `src/operator-view.ts`                   | The operator's report of uses per model per day                                              |
+| `src/used-tokens.ts`                     | Tokens claimed or served; served ones saved to a JSON file until they expire                 |
+| `src/share-store.ts`                     | Shared apps: size cap, expiry, a limit per client per hour, one file each written atomically |
+| `src/pending-challenges.ts`              | Challenges already issued per `Idempotency-Key`, in memory                                   |
+| `src/credit-ledger.ts`                   | Prepaid credit per account: balances, pending top-ups, held uses, history (in memory)        |
+| `src/credit-store.ts`                    | Saves and loads the credit as one JSON file, synced and written atomically                   |
+| `src/credit-topups.ts`                   | Issues a top-up invoice under the cap and credits it once the node reports it `Paid`         |
+| `src/credit-spender.ts`                  | Charges one use to credit at its table price, only once it is served                         |
+| `src/smoke/l402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                                    |
+| `src/smoke/image-hold-smoke.ts`          | Real-node test: holds pinned to the hold channel; delivered, failed and stuck images         |
+| `src/smoke/chat-provider-smoke.ts`       | Manual test against the real provider: a streamed answer and a cut at a small cap            |
+| `src/package-manifest.test.ts`           | Checks that dependencies are exact and stay server-side                                      |
 
 ## Configuration
 
@@ -91,6 +92,7 @@ the variable, never its value.
 | `USED_TOKENS_FILE`                                        | No       | Where served tokens are saved until they expire, default `data/used-tokens.json`                                            |
 | `CREDIT_CAP_USD_CENTS`                                    | No       | Most credit one account may hold, 1 to 100000 US cents, default `1000` (placeholder for one large voucher)                  |
 | `CREDIT_FILE`                                             | No       | Where prepaid credit is saved, default `data/credit.json`; an unreadable file stops the start (`CREDIT_FILE_CORRUPT`)       |
+| `SHARE_DIR`                                               | No       | Where shared apps are kept, one JSON file each, default `data/shares`; each expires after 7 days                            |
 | `CREDIT_UNPAID_TOPUPS_PER_CLIENT`                         | No       | Unpaid top-ups one client address may hold at once, 1 or more, default `20`                                                 |
 | `CREDIT_UNPAID_TOPUPS_MAX`                                | No       | Unpaid top-ups held at once over all clients, 1 or more, default `10000`                                                    |
 | `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                                        |

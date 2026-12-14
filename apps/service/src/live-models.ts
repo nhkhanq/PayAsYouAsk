@@ -1,6 +1,6 @@
 import { priceFromCost } from "@payasyouask/core";
 import type { ChatRoute } from "#src/chat-gateway.ts";
-import { chatCostAtCapUsdMicros, withDocumentVariants, type ChatModel } from "#src/chat-models.ts";
+import { chatCostAtCapUsdMicros, withUseVariants, type ChatModel } from "#src/chat-models.ts";
 import type { ImageGenerator } from "#src/image-generator.ts";
 import type { ImageModel } from "#src/image-models.ts";
 import {
@@ -206,8 +206,8 @@ export function createModelCatalogUpdater(options: {
     for (const model of models) {
       if (!disabled.has(model.name) && (await hasPassedProbe(model))) usable.push(model);
     }
-    // Probed once per model; its document variant is the same model with a larger cap.
-    options.onChange("chat", applyChat(withDocumentVariants(usable)));
+    // Probed once per model; its document and app variants are the same model with larger caps.
+    options.onChange("chat", applyChat(withUseVariants(usable)));
   };
 
   const refreshImages = async (rules: CatalogRules): Promise<void> => {
@@ -246,7 +246,7 @@ export function createModelCatalogUpdater(options: {
   };
 
   applyChat(
-    withDocumentVariants(options.curatedChat.filter((model) => !options.blocked.has(model.name))),
+    withUseVariants(options.curatedChat.filter((model) => !options.blocked.has(model.name))),
   );
   applyImages(options.curatedImages.filter((model) => !options.blocked.has(model.name)));
   return { refresh, recordChatCost, recordImageCost };
