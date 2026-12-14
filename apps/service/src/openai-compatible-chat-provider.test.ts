@@ -146,6 +146,75 @@ describe("createOpenAiCompatibleChatProvider", () => {
     expect(costs).toEqual([0.0012]);
   });
 
+  it("reports a cost once, from the last usage, when every chunk repeats it", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      sse([
+        'data: {"choices":[{"delta":{"content":"Hi"}}],"usage":{"cost":0.001}}\n\n',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"cost":0.002}}\n\n',
+        "data: [DONE]\n\n",
+      ]),
+    );
+    const costs: number[] = [];
+    const answer = createOpenAiCompatibleChatProvider({
+      baseUrl: "https://provider.example/api/v1",
+      providerApiKey: PROVIDER_API_KEY,
+      fetch: fetchFn,
+      maxTokensField: "max_tokens",
+      timeouts: TIMEOUTS,
+      onCost: (costUsd) => costs.push(costUsd),
+    });
+    await collect(answer(REQUEST, new AbortController().signal));
+    expect(costs).toEqual([0.002]);
+  });
+
+  it("prices the token counts when the provider reports no cost, thinking tokens as output", async () => {
+    // Google's endpoint: `completion_tokens` leaves out thinking, which `total_tokens` includes.
+    const { fetchFn } = fakeFetch(() =>
+      sse([
+        'data: {"choices":[{"delta":{"content":"Hi"}}],"usage":{"prompt_tokens":8,"completion_tokens":2,"total_tokens":10}}\n\n',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":8,"completion_tokens":5,"total_tokens":199}}\n\n',
+        "data: [DONE]\n\n",
+      ]),
+    );
+    const costs: number[] = [];
+    const answer = createOpenAiCompatibleChatProvider({
+      baseUrl: "https://provider.example/api/v1",
+      providerApiKey: PROVIDER_API_KEY,
+      fetch: fetchFn,
+      maxTokensField: "max_tokens",
+      timeouts: TIMEOUTS,
+      tokenPrices: {
+        inputUsdMicrosPerMillionTokens: 1_000_000n,
+        outputUsdMicrosPerMillionTokens: 4_000_000n,
+      },
+      onCost: (costUsd) => costs.push(costUsd),
+    });
+    await collect(answer(REQUEST, new AbortController().signal));
+    // 8 input tokens at $1 and 191 output tokens at $4 a million.
+    expect(costs).toEqual([0.000772]);
+  });
+
+  it("reports no cost when there is neither a cost nor token prices to price the counts", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      sse([
+        finishEvent("stop"),
+        'data: {"choices":[],"usage":{"prompt_tokens":8,"total_tokens":20}}\n\n',
+        "data: [DONE]\n\n",
+      ]),
+    );
+    const costs: number[] = [];
+    const answer = createOpenAiCompatibleChatProvider({
+      baseUrl: "https://provider.example/api/v1",
+      providerApiKey: PROVIDER_API_KEY,
+      fetch: fetchFn,
+      maxTokensField: "max_tokens",
+      timeouts: TIMEOUTS,
+      onCost: (costUsd) => costs.push(costUsd),
+    });
+    await collect(answer(REQUEST, new AbortController().signal));
+    expect(costs).toEqual([]);
+  });
+
   it("yields each delta, then the finish reason stop", async () => {
     const { fetchFn } = fakeFetch(() =>
       sse([

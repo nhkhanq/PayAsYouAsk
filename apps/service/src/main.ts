@@ -16,6 +16,7 @@ import {
   OPENROUTER_BASE_URL,
   offeredChatModels,
   promptMaxBytesOf,
+  type ChatModel,
   type OfferedChatModel,
 } from "#src/chat-models.ts";
 import { createSimulatedAppProvider, createSimulatedChatProvider } from "#src/chat-provider.ts";
@@ -43,6 +44,12 @@ import {
   withAutoQuote,
 } from "#src/auto-model.ts";
 import { createProviderCreditGuard, type ProviderCreditGuard } from "#src/provider-credit.ts";
+import {
+  createPauseBook,
+  GEMINI_FIRST_DELTA_TIMEOUT_MS,
+  GEMINI_PAUSE_MS,
+  geminiRouteFor,
+} from "#src/gemini-direct.ts";
 import { createLogger, type Logger } from "#src/logger.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
@@ -386,6 +393,46 @@ function main(): void {
       creditGuard?.recordSpend(costUsd);
     },
   });
+  const geminiPauses = createPauseBook({ now: nowMs, pauseMs: GEMINI_PAUSE_MS });
+  // A Gemini model is answered by Google with the operator's keys in order, then by OpenRouter.
+  // Its cost is priced from Google's token counts and never counted against the OpenRouter credit.
+  const withGemini = (
+    model: ChatModel,
+    route: ChatRoute,
+    onCost?: (costUsd: number) => void,
+  ): ChatRoute =>
+    geminiRouteFor({
+      model,
+      fallback: route,
+      keys: config.geminiApiKeys,
+      pauses: geminiPauses,
+      createProvider: (direct, providerApiKey) =>
+        createOpenAiCompatibleChatProvider({
+          baseUrl: direct.baseUrl,
+          providerApiKey,
+          fetch,
+          maxTokensField: direct.maxTokensField,
+          extraBody: direct.extraBody,
+          timeouts: { ...CHAT_TIMEOUTS, firstDeltaTimeoutMs: GEMINI_FIRST_DELTA_TIMEOUT_MS },
+          tokenPrices: direct,
+          onCost: (costUsd) => {
+            logger.info("gemini direct use", { model: direct.name, listPriceUsd: costUsd });
+            onCost?.(costUsd);
+          },
+        }),
+      onLegFailed: (leg, error) => {
+        logger.warn("chat provider failed before answering", {
+          model: model.name,
+          provider: leg.label,
+          error,
+        });
+      },
+    }) ?? route;
+  if (config.geminiApiKeys.length > 0) {
+    logger.info("gemini models answered by Google first", {
+      keys: config.geminiApiKeys.length,
+    });
+  }
   const openRouterKey = config.providerApiKeys.openrouter;
   if (isPriceSimulated || openRouterKey === undefined) {
     for (const [name, entry] of [
@@ -397,8 +444,14 @@ function main(): void {
     for (const [name, entry] of chatQuoteTable(offeredChatWithDocuments)) {
       tables.chatPrices.set(name, entry);
     }
+    const connectedChat = new Map(
+      offeredChatWithDocuments.flatMap((offered) =>
+        offered.connection === undefined ? [] : [[offered.name, offered.connection.model] as const],
+      ),
+    );
     for (const [name, route] of chatRoutes(offeredChatWithDocuments)) {
-      tables.chatRoutes.set(name, route);
+      const model = connectedChat.get(name);
+      tables.chatRoutes.set(name, model === undefined ? route : withGemini(model, route));
     }
     for (const [name, entry] of imageQuoteTable(offeredImages)) tables.imagePrices.set(name, entry);
     for (const model of offeredImages) {
@@ -448,22 +501,27 @@ function main(): void {
       curatedChat: offeredChat.flatMap((model) => model.connection?.model ?? []),
       curatedImages: offeredImages.flatMap((model) => model.connection?.model ?? []),
       blocked: config.modelCatalog.blocked,
-      chatRouteFor: (model, onCost) => ({
-        provider: createOpenAiCompatibleChatProvider({
-          baseUrl: model.baseUrl,
-          providerApiKey: openRouterKey,
-          fetch,
-          maxTokensField: model.maxTokensField,
-          extraBody: model.extraBody,
-          timeouts: CHAT_TIMEOUTS,
-          onCost: (costUsd) => {
-            onCost(costUsd);
-            creditGuard?.recordSpend(costUsd);
+      chatRouteFor: (model, onCost) =>
+        withGemini(
+          model,
+          {
+            provider: createOpenAiCompatibleChatProvider({
+              baseUrl: model.baseUrl,
+              providerApiKey: openRouterKey,
+              fetch,
+              maxTokensField: model.maxTokensField,
+              extraBody: model.extraBody,
+              timeouts: CHAT_TIMEOUTS,
+              onCost: (costUsd) => {
+                onCost(costUsd);
+                creditGuard?.recordSpend(costUsd);
+              },
+            }),
+            providerModelId: model.providerModelId,
+            simulated: false,
           },
-        }),
-        providerModelId: model.providerModelId,
-        simulated: false,
-      }),
+          onCost,
+        ),
       imageGenerator: providerGenerator,
       fetch,
       now: nowMs,

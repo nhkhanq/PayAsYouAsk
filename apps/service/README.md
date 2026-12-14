@@ -71,6 +71,7 @@ the variable, never its value.
 | `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                                |
 | `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                                      |
 | `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models             |
+| `GEMINI_API_KEYS`                                         | No       | Google API keys, comma-separated: Gemini models are answered by Google first (Gemini direct)                                |
 | `PRICE_MARKUP_PERCENT`                                    | No       | Added to a provider model's cost at its caps to set its price, 0 to 300, default `20`                                       |
 | `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                                   |
 | `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                               |
@@ -150,15 +151,16 @@ A simulated answer carries `"simulated": true` in its last line and the header `
 
 Models, priced in US dollars and converted to CKB at the current rate:
 
-| Model                 | Answered by                                                  | Price (20% markup) | Output cap   | Offered when                         |
-| --------------------- | ------------------------------------------------------------ | ------------------ | ------------ | ------------------------------------ |
-| `test-model`          | The simulated provider (a fixed answer)                      | 1 US cent          | 1,024 tokens | No provider key is set               |
-| `claude-haiku-5.5`    | OpenRouter, `anthropic/claude-haiku-5.5`, reasoning off      | 0.12 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `deepseek-v4.1-flash` | OpenRouter, `deepseek/deepseek-v4.1-flash`, reasoning off    | 0.1 US cent        | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `gpt-5.6-luna`        | OpenRouter, `openai/gpt-5.6-luna`, reasoning off             | 0.25 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `gemini-3.8-flash`    | OpenRouter, `google/gemini-3.8-flash`, minimal reasoning     | 0.92 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `gpt-5.6-terra`       | OpenRouter, `openai/gpt-5.6-terra`, reasoning off            | 2.48 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `claude-sonnet-5.5`   | OpenRouter, `anthropic/claude-sonnet-5.5`, minimal reasoning | 2.23 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| Model                   | Answered by                                                  | Price (20% markup) | Output cap   | Offered when                         |
+| ----------------------- | ------------------------------------------------------------ | ------------------ | ------------ | ------------------------------------ |
+| `test-model`            | The simulated provider (a fixed answer)                      | 1 US cent          | 1,024 tokens | No provider key is set               |
+| `claude-haiku-5.5`      | OpenRouter, `anthropic/claude-haiku-5.5`, reasoning off      | 0.12 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `deepseek-v4.1-flash`   | OpenRouter, `deepseek/deepseek-v4.1-flash`, reasoning off    | 0.1 US cent        | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gpt-5.6-luna`          | OpenRouter, `openai/gpt-5.6-luna`, reasoning off             | 0.25 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gemini-3.8-flash`      | OpenRouter, `google/gemini-3.8-flash`, minimal reasoning     | 0.92 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gemini-3.5-flash-lite` | OpenRouter, `google/gemini-3.5-flash-lite`, reasoning unset  | 0.46 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gpt-5.6-terra`         | OpenRouter, `openai/gpt-5.6-terra`, reasoning off            | 2.48 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `claude-sonnet-5.5`     | OpenRouter, `anthropic/claude-sonnet-5.5`, minimal reasoning | 2.23 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
 
 A provider model's price is what the provider charges for the most one use can cost, a prompt of `PROMPT_MAX_BYTES`
 (4,096 UTF-8 bytes; a token covers at least one byte, and 64 tokens are allowed for the message template, an
@@ -167,6 +169,25 @@ estimate) and an answer at the output cap, plus
 use is sold below its cost. The provider prices are those OpenRouter listed on 2026-12-12; a change on their side is
 not followed until the table in `src/chat-models.ts` is updated. A prompt above the cap is refused with
 `400 PROMPT_TOO_LONG` before any invoice, hold, free try or credit.
+
+### Gemini direct
+
+With `GEMINI_API_KEYS` set, every offered Gemini model (an OpenRouter id `google/gemini-*`, Gemma excluded) is
+answered by Google's OpenAI-compatible endpoint (`https://generativelanguage.googleapis.com/v1beta/openai`) under the
+same name and price, which saves OpenRouter's fee on credit purchases. The models are still offered only with
+`PROVIDER_OPENROUTER_API_KEY`, which also serves as the fallback.
+
+- Each key is tried in order, then OpenRouter. A use moves on only while nothing has been written, so it is never
+  answered twice. A key that answers 429 (quota spent), 5xx or nothing within 10 s is left out for that model for
+  5 minutes; a refusal (400, 401, 404) is not.
+- Google reports token counts, not a cost: a use is priced at the listed price from `total_tokens - prompt_tokens`
+  as output, since `completion_tokens` leaves out thinking, and logged as `gemini direct use`. A free-tier key is
+  billed nothing. This cost is never counted against the OpenRouter credit.
+- Thinking counts against `max_tokens`, so `reasoning_effort` is kept low: `low` for `gemini-3.8-flash` (it
+  refuses `minimal`), no field for the lite models (they refuse `none`), otherwise `none` where OpenRouter's
+  setting turns reasoning off and `low` where it asks for minimal.
+- On a free-tier key, Google may use prompts to improve its products, and Pro and image models have a quota of 0.
+  Quotas are counted per Google Cloud project, not per key.
 
 The output cap is bound in the token when the price is quoted: a paid request gets the cap it paid for, even if the
 table changes. It is sent to the provider, and the service itself stops forwarding at 8 UTF-16 code units per token of
