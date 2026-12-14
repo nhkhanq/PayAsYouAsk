@@ -6,7 +6,7 @@ import {
   PROMPT_MAX_BYTES,
   promptByteLength,
 } from "@payasyouask/core";
-import { Button, Card, Dropdown, Select, Tag } from "antd";
+import { App as AntApp, Button, Card, Dropdown, Select, Tag } from "antd";
 import type { GetRef, MenuProps } from "antd";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { JSX, KeyboardEvent } from "react";
@@ -55,14 +55,19 @@ import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/chat-screen.module.css";
 import { MentionList, mentionOptions, withMention } from "#src/components/mention-list.tsx";
 import { ToolDialog, TOOL_KEYS } from "#src/components/tool-dialog.tsx";
+import { WorkspaceMark } from "#src/components/workspace-switcher.tsx";
 import { getPageToolRunner, useToolQuotes } from "#src/tools/page-tools.ts";
-import type { ToolQuote } from "#src/tools/tool-client.ts";
+import type { ToolName, ToolQuote } from "#src/tools/tool-client.ts";
 import { isToolBusy, type ToolRunner, type ToolRunState } from "#src/tools/tool-run.ts";
 import { handOff } from "#src/workspace/handoff.ts";
 import { useWorkspaces } from "#src/workspace/page-workspaces.ts";
+import { SKILL_KEYS } from "#src/workspace/skill-keys.ts";
+import { pageSwitchPorts, switchWorkspace } from "#src/workspace/switch-workspace.ts";
 import {
   isPersonal,
   mentionedAgent,
+  PERSONAL_ID,
+  skillsOf,
   workspaceContext,
   type Workspace,
   type WorkspaceAgent,
@@ -457,12 +462,97 @@ function MessageItem(props: {
   );
 }
 
+function useOpenWorkspace(): (id: string) => void {
+  const { t } = useI18n();
+  const { message } = AntApp.useApp();
+  return (id) => {
+    if (!switchWorkspace(pageSwitchPorts(), id)) void message.warning(t("workspace.busy"));
+  };
+}
+
+function ModeSelect({
+  opened,
+  own,
+}: {
+  readonly opened: Workspace;
+  readonly own: readonly Workspace[];
+}): JSX.Element | null {
+  const { t } = useI18n();
+  const open = useOpenWorkspace();
+  if (own.length === 0) return null;
+  return (
+    <Select
+      variant="borderless"
+      size="small"
+      className={classNames(styles.mode)}
+      aria-label={t("chat.mode")}
+      data-action="chat-mode"
+      value={opened.id}
+      popupMatchSelectWidth={false}
+      suffix={<Icon name="chevron" size={14} />}
+      options={[
+        {
+          value: PERSONAL_ID,
+          label: (
+            <span className={styles.modeOption}>
+              <Icon name="chat" size={14} />
+              {t("chat.modeGeneral")}
+            </span>
+          ),
+        },
+        ...own.map((workspace) => ({
+          value: workspace.id,
+          label: (
+            <span className={styles.modeOption}>
+              <WorkspaceMark workspace={workspace} />
+              {workspace.name}
+            </span>
+          ),
+        })),
+      ]}
+      onChange={(id: string) => {
+        if (id !== opened.id) open(id);
+      }}
+    />
+  );
+}
+
+function HeroModes({ own }: { readonly own: readonly Workspace[] }): JSX.Element | null {
+  const { t } = useI18n();
+  const open = useOpenWorkspace();
+  if (own.length === 0) return null;
+  return (
+    <div className={styles.heroModes} data-hero-modes="">
+      <span className={styles.heroModesLabel}>{t("chat.yourModes")}</span>
+      <ul className={styles.heroModeList}>
+        {own.map((workspace) => (
+          <li key={workspace.id}>
+            <Button
+              shape="round"
+              className={classNames(styles.heroMode)}
+              data-mode={workspace.id}
+              onClick={() => {
+                open(workspace.id);
+              }}
+            >
+              <WorkspaceMark workspace={workspace} />
+              {workspace.name}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Hero({
   onPick,
   workspace,
+  own,
 }: {
   readonly onPick: (text: string) => void;
   readonly workspace: Workspace;
+  readonly own: readonly Workspace[];
 }): JSX.Element {
   const { t } = useI18n();
   const isOwn = !isPersonal(workspace);
@@ -516,7 +606,53 @@ function Hero({
           );
         }}
       />
+      {isOwn ? null : <HeroModes own={own} />}
     </div>
+  );
+}
+
+function SkillBar({
+  skills,
+  quotes,
+  isDisabled,
+  onRun,
+}: {
+  readonly skills: readonly ToolName[];
+  readonly quotes: readonly ToolQuote[] | undefined;
+  readonly isDisabled: boolean;
+  readonly onRun: (skill: ToolName) => void;
+}): JSX.Element {
+  const { t } = useI18n();
+  return (
+    <ul className={styles.skillBar} aria-label={t("chat.skills")} data-skill-bar="">
+      {skills.map((skill) => {
+        const listed = quotes?.find((entry) => entry.name === skill);
+        const isMissing = quotes !== undefined && listed === undefined;
+        return (
+          <li key={skill}>
+            <Button
+              size="small"
+              shape="round"
+              className={classNames(styles.skillButton)}
+              data-skill={skill}
+              disabled={isDisabled || isMissing}
+              title={t(isMissing ? "chat.skillMissing" : SKILL_KEYS[skill].hint)}
+              icon={<Icon name="bolt" size={14} />}
+              onClick={() => {
+                onRun(skill);
+              }}
+            >
+              {t(SKILL_KEYS[skill].label)}
+              {listed === undefined ? null : (
+                <span className={styles.skillPrice}>
+                  {t("chat.priceShort", { cents: formatUsdMicrosAsCents(listed.priceUsdMicros) })}
+                </span>
+              )}
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -634,9 +770,34 @@ export function ChatScreen({
     }
     return undefined;
   };
+  const own = workspaces.list.filter((listed) => !isPersonal(listed));
+  const toolSkills = skillsOf(opened, mention).filter(
+    (skill): skill is ToolName => skill !== "charts",
+  );
+  const hasSkillBar =
+    !isPersonal(opened) && !isHandedOff && toolSkills.length > 0 && services.tools !== undefined;
   const [isToolsWanted, setIsToolsWanted] = useState(false);
-  const toolQuotes = useToolQuotes(isToolsWanted && services.tools !== undefined);
+  const toolQuotes = useToolQuotes((isToolsWanted || hasSkillBar) && services.tools !== undefined);
   const [pickedTool, setPickedTool] = useState<ToolQuote>();
+  const [pendingSkill, setPendingSkill] = useState<ToolName>();
+  if (pendingSkill !== undefined && toolQuotes !== undefined) {
+    setPendingSkill(undefined);
+    const found = toolQuotes.find((listed) => listed.name === pendingSkill);
+    if (found !== undefined) setPickedTool(found);
+  }
+  const runSkill = (skill: ToolName): void => {
+    const found = toolQuotes?.find((listed) => listed.name === skill);
+    if (found === undefined) {
+      setPendingSkill(skill);
+      setIsToolsWanted(true);
+      return;
+    }
+    setPickedTool(found);
+  };
+  const toolText =
+    mention === undefined
+      ? prompt
+      : prompt.replace(new RegExp(`@${escapeRegExp(mention.name)}`, "i"), "");
   const toolState = useToolState(services.tools);
   const isToolPaying = isToolBusy(toolState);
   const canSend =
@@ -770,6 +931,7 @@ export function ChatScreen({
       {state.messages.length === 0 ? (
         <Hero
           workspace={opened}
+          own={own}
           onPick={(text) => {
             setPrompt(text);
             senderRef.current?.focus();
@@ -797,6 +959,14 @@ export function ChatScreen({
       )}
       <div ref={endRef} />
       <div className={styles.dock}>
+        {hasSkillBar ? (
+          <SkillBar
+            skills={toolSkills}
+            quotes={toolQuotes}
+            isDisabled={state.hasPending || isToolPaying}
+            onRun={runSkill}
+          />
+        ) : null}
         {files.length === 0 ? null : (
           <ul className={styles.attachments} aria-label={t("chat.attachedFiles")}>
             {files.map((file) => (
@@ -861,6 +1031,7 @@ export function ChatScreen({
                       icon={<Icon name="plus" size={18} />}
                     />
                   </Dropdown>
+                  <ModeSelect opened={opened} own={own} />
                   {quote.kind === "ready" && quote.quotes.length > 1 ? (
                     <ModelSelect
                       quote={quote}
@@ -901,8 +1072,10 @@ export function ChatScreen({
         </PromptLabel>
         {services.tools === undefined ? null : (
           <ToolDialog
+            key={pickedTool?.name ?? "closed"}
             runner={services.tools}
             quote={pickedTool}
+            initialText={toolText}
             onAttach={(file) => {
               setFiles((current) => [
                 ...current.filter((listed) => listed.name !== file.name),

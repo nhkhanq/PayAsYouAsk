@@ -1,10 +1,12 @@
 import { PROMPT_MAX_BYTES, promptByteLength } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 import {
+  CHART_INSTRUCTION,
   CONTEXT_MAX_BYTES,
   mentionedAgent,
   PERSONAL,
   readWorkspace,
+  skillsOf,
   withContext,
   withoutContext,
   workspaceContext,
@@ -130,5 +132,34 @@ describe("reading workspaces back", () => {
     expect(workspaceIdOf("ws-1", [PERSONAL, WORKSPACE])).toBe("ws-1");
     expect(workspaceIdOf("gone", [PERSONAL, WORKSPACE])).toBe("personal");
     expect(workspaceIdOf(undefined, [PERSONAL, WORKSPACE])).toBe("personal");
+  });
+});
+
+describe("agent skills", () => {
+  const skilled: Workspace = {
+    ...WORKSPACE,
+    agents: [
+      { id: "a", name: "Analyst", role: "Read numbers.", skills: ["web-search", "charts"] },
+      { id: "b", name: "Writer", role: "Write.", skills: ["fetch-page"] },
+    ],
+  };
+
+  it("are the named agent's own, or every agent's when none is named", () => {
+    expect(skillsOf(skilled, skilled.agents[1])).toEqual(["fetch-page"]);
+    expect(skillsOf(skilled)).toEqual(["web-search", "fetch-page", "charts"]);
+    expect(skillsOf(WORKSPACE)).toEqual([]);
+  });
+
+  it("put the chart instruction in the context only when charts are a skill", () => {
+    expect(workspaceContext(skilled, skilled.agents[0])).toContain(CHART_INSTRUCTION);
+    expect(workspaceContext(skilled, skilled.agents[1])).not.toContain(CHART_INSTRUCTION);
+  });
+
+  it("are read back without unknown names", () => {
+    const read = readWorkspace({
+      ...skilled,
+      agents: [{ id: "a", name: "A", role: "", skills: ["charts", "hack", 3] }],
+    });
+    expect(read?.agents[0]?.skills).toEqual(["charts"]);
   });
 });

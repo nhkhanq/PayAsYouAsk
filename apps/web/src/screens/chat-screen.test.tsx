@@ -13,6 +13,7 @@ import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
 import "#src/test/ant-dom.ts";
 import { getPageWorkspaces } from "#src/workspace/page-workspaces.ts";
+import type { ToolRunner } from "#src/tools/tool-run.ts";
 import { PERSONAL, PERSONAL_ID, type Workspace } from "#src/workspace/workspace.ts";
 
 const HASH = `0x${"12".repeat(32)}`;
@@ -79,7 +80,16 @@ function fixedSession(state: ChatState, sent?: string[]): ChatSession {
   };
 }
 
-async function show(state: ChatState, sent?: string[]): Promise<void> {
+const IDLE_TOOL_STATE: ReturnType<ToolRunner["getState"]> = { status: "idle" };
+const IDLE_TOOLS: ToolRunner = {
+  getState: () => IDLE_TOOL_STATE,
+  subscribe: () => () => undefined,
+  run: () => Promise.resolve(),
+  checkAgain: () => Promise.resolve(),
+  reset: () => true,
+};
+
+async function show(state: ChatState, sent?: string[], tools?: ToolRunner): Promise<void> {
   await act(async () => {
     root.render(
       <I18nProvider>
@@ -92,6 +102,7 @@ async function show(state: ChatState, sent?: string[]): Promise<void> {
             ),
             spending: memorySpending,
             nowMs: () => 1_800_000_000_000,
+            ...(tools === undefined ? {} : { tools }),
           }}
         />
       </I18nProvider>,
@@ -246,7 +257,14 @@ describe("chat screen: workspaces", () => {
     icon: "🪙",
     domain: "Crypto",
     isFinance: true,
-    agents: [{ id: "a", name: "Market Analyst", role: "Describe moves." }],
+    agents: [
+      {
+        id: "a",
+        name: "Market Analyst",
+        role: "Describe moves.",
+        skills: ["web-search", "charts"],
+      },
+    ],
     starters: ["@Market Analyst What moved today?"],
     createdAtMs: 1,
     updatedAtMs: 1,
@@ -290,6 +308,28 @@ describe("chat screen: workspaces", () => {
       CRYPTO.id,
     );
     expect(container.textContent).toContain("@Market Analyst What moved today?");
+  });
+
+  it("shows the workspace's paid skills above the composer, without the free charts skill", async () => {
+    await show(READY, undefined, IDLE_TOOLS);
+    const bar = container.querySelector("[data-skill-bar]");
+    expect(
+      [...(bar?.querySelectorAll("[data-skill]") ?? [])].map((button) =>
+        button.getAttribute("data-skill"),
+      ),
+    ).toEqual(["web-search"]);
+  });
+
+  it("lists the workspaces in the general chat, and opens one from there", async () => {
+    getPageWorkspaces().open(PERSONAL_ID);
+    await show(READY);
+    const mode = container.querySelector<HTMLButtonElement>(`[data-mode="${CRYPTO.id}"]`);
+    expect(mode?.textContent).toContain("Crypto & DeFi");
+    await act(async () => {
+      mode?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(getPageWorkspaces().opened().id).toBe(CRYPTO.id);
   });
 
   it("offers a send-once past the workspace budget, with the budget to raise", async () => {

@@ -34,6 +34,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
       agents: [
         agent({
           name: "Market Analyst",
+          skills: ["web-search", "ckb-price", "charts"],
           role:
             "Read the attached price and pages and describe what moved and the likely reasons, " +
             "with the uncertainty stated. Never forecast a price.",
@@ -41,6 +42,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
         }),
         agent({
           name: "DeFi Explainer",
+          skills: ["web-search", "summarize-page"],
           role:
             "Explain how a protocol, pool or token works step by step, where the yield comes " +
             "from, and what can go wrong.",
@@ -48,6 +50,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
         }),
         agent({
           name: "Risk Checker",
+          skills: ["web-search", "fetch-page"],
           role:
             "List the risks of what the user describes: smart contract, custody, liquidity, " +
             "scams and regulation. Rank them and say how to check each one.",
@@ -80,6 +83,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
       agents: [
         agent({
           name: "Code Reviewer",
+          skills: ["fetch-page"],
           role:
             "Review the attached code: correctness first, then security, then clarity. Quote " +
             "the line, say why it is wrong and show the fix.",
@@ -87,6 +91,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
         }),
         agent({
           name: "Debugger",
+          skills: ["web-search"],
           role:
             "Find the cause of the error the user describes. Ask for nothing: state the most " +
             "likely cause, how to confirm it and the fix.",
@@ -123,11 +128,13 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
       agents: [
         agent({
           name: "Copywriter",
+          skills: ["fetch-page"],
           role: "Write headlines, posts, emails and ads in the brand voice, short and concrete.",
           model: "claude-sonnet-5.5",
         }),
         agent({
           name: "SEO Planner",
+          skills: ["web-search", "summarize-page", "charts"],
           role:
             "Plan articles and pages around what the audience searches for: titles, outline, " +
             "key phrases and internal links.",
@@ -165,6 +172,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
       agents: [
         agent({
           name: "Product Writer",
+          skills: ["fetch-page"],
           role:
             "Write product titles and descriptions that are accurate, scannable and searchable: " +
             "benefits, details, size and care.",
@@ -177,6 +185,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
         }),
         agent({
           name: "Customer Reply",
+          skills: ["summarize-page"],
           role:
             "Answer a customer's message politely using only the shop's policies in the notes. " +
             "Offer a next step.",
@@ -208,6 +217,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
       agents: [
         agent({
           name: "Researcher",
+          skills: ["web-search", "summarize-page", "charts"],
           role:
             "Answer the question with the main facts, the open questions and where to look " +
             "next.",
@@ -215,6 +225,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
         }),
         agent({
           name: "Summarizer",
+          skills: ["summarize-page", "fetch-page"],
           role: "Summarize the attached page or text in five bullet points and one sentence.",
           model: "claude-haiku-5.5",
         }),

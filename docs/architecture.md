@@ -66,9 +66,16 @@ a preferred model each), up to six starting prompts and an optional daily budget
 - **Agents:** a named agent's message goes to its preferred model when the service sells it, else to the model picked
   in chat. Some template agents hand the request to another screen instead: Build for an app, Images for a picture,
   Agent for a report.
-- **Paid web tools:** reading a page, summarizing a page and the CKB price are each a separate use, quoted and paid
-  like a message, then attached to the next message as a file. A refused input is never charged; a paid call that
-  could not run is retried with the same payment.
+- **Skills:** each agent lists what it can do besides answering. A tool skill shows a button above the composer
+  while that agent (or, with none named, the workspace) is in use; the charts skill adds one line to the context
+  asking for a ` ```chart ` block of JSON, which the app draws on the device as a bar or line chart, and shows as
+  plain text when it cannot be read.
+- **Paid web tools:** searching the web, reading a page, summarizing a page and the CKB price are each a separate use,
+  quoted and paid like a message, then shown and attached to the next message as a file. Web search goes through
+  OpenRouter's web plugin with the Exa engine (at most five results) and a small model that writes the answer with
+  its sources. A refused input is never charged; a paid call that could not run is retried with the same payment.
+- **Modes in general chat:** the composer's mode picker and the empty chat list the workspaces, so a workspace is one
+  choice away from general chat.
 - **Budgets:** a workspace's daily budget counts every message and tool use made in it, on top of the wallet's own
   limits, which always apply.
 

@@ -13,6 +13,21 @@ export const STARTER_MAX_CHARS = 200;
 /** The context may take at most half of a message, so the user always has the other half. */
 export const CONTEXT_MAX_BYTES = PROMPT_MAX_BYTES / 2;
 
+/** What an agent can do besides answering: run a paid web tool first, or draw charts in its answers. */
+export const SKILLS = [
+  "web-search",
+  "fetch-page",
+  "summarize-page",
+  "ckb-price",
+  "charts",
+] as const;
+export type SkillId = (typeof SKILLS)[number];
+
+/** How an answer asks for a chart; the app draws a ```chart block it can read and shows any other. */
+export const CHART_INSTRUCTION =
+  'When numbers are compared or change over time, add one ```chart block of JSON: {"type":"bar" or ' +
+  '"line","title":"...","labels":["..."],"series":[{"name":"...","values":[1,2]}]}, one value per label.';
+
 /** Where an agent's request goes: answered in chat, or handed to the screen that makes the thing. */
 export type AgentOpens = "chat" | "build" | "images" | "agent";
 
@@ -25,6 +40,7 @@ export type WorkspaceAgent = {
   readonly opens?: AgentOpens;
   /** For an agent that opens Images: the picture's shape. */
   readonly aspectRatio?: string;
+  readonly skills?: readonly SkillId[];
 };
 
 export type Workspace = {
@@ -85,13 +101,21 @@ const line = (label: string, text: string): string =>
  */
 export function workspaceContext(workspace: Workspace, agent?: WorkspaceAgent): string {
   if (isPersonal(workspace)) return "";
+  const hasCharts = skillsOf(workspace, agent).includes("charts");
   const body =
     line("Field", workspace.domain) +
     line("Instructions", workspace.instructions) +
     line("Notes", workspace.notes) +
-    (agent === undefined ? "" : line(`You are ${agent.name}`, agent.role));
+    (agent === undefined ? "" : line(`You are ${agent.name}`, agent.role)) +
+    (hasCharts ? line("Charts", CHART_INSTRUCTION) : "");
   if (body === "") return "";
   return `${CONTEXT_START}${workspace.name}]${body}${CONTEXT_END}`;
+}
+
+/** The named agent's skills; with no agent named, every skill of the workspace's agents. */
+export function skillsOf(workspace: Workspace, agent?: WorkspaceAgent): readonly SkillId[] {
+  const owned = agent === undefined ? workspace.agents : [agent];
+  return SKILLS.filter((skill) => owned.some((entry) => entry.skills?.includes(skill) === true));
 }
 
 export const contextBytes = (workspace: Workspace, agent?: WorkspaceAgent): number =>
@@ -193,7 +217,7 @@ const OPENS: ReadonlySet<string> = new Set<AgentOpens>(["chat", "build", "images
 
 function readAgent(value: unknown): WorkspaceAgent | undefined {
   if (!isRecord(value)) return undefined;
-  const { id, name, role, model, opens, aspectRatio } = value;
+  const { id, name, role, model, opens, aspectRatio, skills } = value;
   if (typeof id !== "string" || typeof name !== "string" || typeof role !== "string") {
     return undefined;
   }
@@ -204,6 +228,9 @@ function readAgent(value: unknown): WorkspaceAgent | undefined {
     ...(typeof model === "string" && model !== "" ? { model } : {}),
     ...(typeof opens === "string" && OPENS.has(opens) ? { opens: opens as AgentOpens } : {}),
     ...(typeof aspectRatio === "string" ? { aspectRatio } : {}),
+    ...(Array.isArray(skills)
+      ? { skills: SKILLS.filter((skill) => (skills as readonly unknown[]).includes(skill)) }
+      : {}),
   };
 }
 

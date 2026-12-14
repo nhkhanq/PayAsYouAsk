@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { JSX } from "react";
 import { classNames } from "#src/class-names.ts";
 import { Icon } from "#src/components/icon.tsx";
+import { MarkdownView } from "#src/components/markdown-view.tsx";
 import { ReceiptButton } from "#src/components/receipt.tsx";
 import styles from "#src/components/tool-dialog.module.css";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
@@ -14,6 +15,7 @@ import { useToolRunState } from "#src/tools/page-tools.ts";
 import type { ToolRunner, ToolStatus } from "#src/tools/tool-run.ts";
 
 export const TOOL_KEYS: Readonly<Record<ToolName, { title: MessageKey; hint: MessageKey }>> = {
+  "web-search": { title: "tools.search.title", hint: "tools.search.hint" },
   "fetch-page": { title: "tools.fetch.title", hint: "tools.fetch.hint" },
   "summarize-page": { title: "tools.summarize.title", hint: "tools.summarize.hint" },
   "ckb-price": { title: "tools.price.title", hint: "tools.price.hint" },
@@ -52,17 +54,30 @@ const TONES: Readonly<
 };
 
 const NEEDS_URL: ReadonlySet<ToolName> = new Set<ToolName>(["fetch-page", "summarize-page"]);
+const QUERY_MAX_CHARS = 500;
+const URL_IN_TEXT = /https?:\/\/[^\s<>()"']+/i;
+
+/** The first link in a message, for a tool that reads a page. */
+export const urlIn = (text: string): string => URL_IN_TEXT.exec(text)?.[0] ?? "";
+
+/** A message as a search: without its links. */
+export function queryIn(text: string): string {
+  return text.replace(URL_IN_TEXT, "").replace(/\s+/g, " ").trim().slice(0, QUERY_MAX_CHARS);
+}
 
 export function ToolDialog(props: {
   readonly runner: ToolRunner;
   readonly quote: ToolQuote | undefined;
+  /** The message being written, read for a link or a search. */
+  readonly initialText?: string;
   readonly onAttach: (file: { readonly name: string; readonly content: string }) => void;
   readonly onClose: () => void;
 }): JSX.Element {
   const { t } = useI18n();
   const state = useToolRunState(props.runner);
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(() => urlIn(props.initialText ?? ""));
   const [focus, setFocus] = useState("");
+  const [query, setQuery] = useState(() => queryIn(props.initialText ?? ""));
   const { quote } = props;
   const tool = state.status === "idle" ? quote?.name : (state.tool ?? quote?.name);
   const keys = tool === undefined ? undefined : TOOL_KEYS[tool];
@@ -70,18 +85,28 @@ export function ToolDialog(props: {
     state.status === "asking" || state.status === "paying" || state.status === "running";
   const isUnsettled = state.status === "unknown" || state.status === "run-again";
   const hasUrlInput = quote !== undefined && NEEDS_URL.has(quote.name);
+  const hasQueryInput = quote?.name === "web-search";
   const canRun =
-    quote !== undefined && state.status === "idle" && (!hasUrlInput || url.trim() !== "");
+    quote !== undefined &&
+    state.status === "idle" &&
+    (!hasUrlInput || url.trim() !== "") &&
+    (!hasQueryInput || query.trim() !== "");
+  const preview =
+    state.status === "done" && state.output !== undefined && state.tool !== undefined
+      ? toolAttachment(state.tool, state.output).content
+      : undefined;
   const close = (): void => {
     if (!isBusy) props.runner.reset();
     setUrl("");
     setFocus("");
+    setQuery("");
     props.onClose();
   };
   const run = (): void => {
     if (quote === undefined || !canRun) return;
     const input: Record<string, string> = {};
     if (hasUrlInput) input.url = url.trim();
+    if (hasQueryInput) input.query = query.trim();
     if (quote.name === "summarize-page" && focus.trim() !== "") input.focus = focus.trim();
     void props.runner.run(quote, input);
   };
@@ -123,6 +148,18 @@ export function ToolDialog(props: {
             ) : null}
           </>
         ) : null}
+        {state.status === "idle" && hasQueryInput ? (
+          <Input.TextArea
+            aria-label={t("tools.query")}
+            placeholder={t("tools.queryPlaceholder")}
+            maxLength={QUERY_MAX_CHARS}
+            autoSize={{ minRows: 2, maxRows: 5 }}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+            }}
+          />
+        ) : null}
         {state.status === "idle" && quote !== undefined ? (
           <p className={styles.price} data-tool-price="">
             {t("tools.priceLine", {
@@ -140,6 +177,11 @@ export function ToolDialog(props: {
               code: state.refusal ?? state.limit ?? "",
             })}
           />
+        )}
+        {preview === undefined ? null : (
+          <div className={styles.preview} data-tool-preview="">
+            <MarkdownView markdown={preview} />
+          </div>
         )}
         <Flex gap={8} wrap align="center">
           {state.status === "idle" && quote !== undefined ? (

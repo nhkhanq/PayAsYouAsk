@@ -1,6 +1,8 @@
 import type { JSX } from "react";
 import { classNames } from "#src/class-names.ts";
+import { ChartView } from "#src/components/chart-view.tsx";
 import styles from "#src/components/markdown-view.module.css";
+import { readChartSpec } from "#src/documents/chart-spec.ts";
 import { parseMarkdown, type Block, type Inline } from "#src/documents/markdown-blocks.ts";
 
 function Inlines({ inlines }: { readonly inlines: readonly Inline[] }): JSX.Element {
@@ -72,8 +74,14 @@ function BlockView({ block }: { readonly block: Block }): JSX.Element {
           </table>
         </div>
       );
-    case "code":
-      return <pre className={styles.pre}>{block.text}</pre>;
+    case "code": {
+      const chart = block.language === "chart" ? readChartSpec(block.text) : undefined;
+      return chart === undefined ? (
+        <pre className={styles.pre}>{block.text}</pre>
+      ) : (
+        <ChartView spec={chart} />
+      );
+    }
     case "rule":
       return <hr className={styles.rule} />;
   }

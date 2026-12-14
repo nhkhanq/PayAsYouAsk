@@ -8,6 +8,8 @@ import {
   Input,
   Progress,
   Select,
+  Tag,
+  Tooltip,
   Typography,
 } from "antd";
 import { useEffect, useState } from "react";
@@ -23,6 +25,7 @@ import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/workspace-screen.module.css";
+import { SKILL_KEYS } from "#src/workspace/skill-keys.ts";
 import { getPageWorkspaces, useWorkspaces } from "#src/workspace/page-workspaces.ts";
 import { pageSwitchPorts, switchWorkspace } from "#src/workspace/switch-workspace.ts";
 import { WORKSPACE_TEMPLATES, type WorkspaceTemplate } from "#src/workspace/templates.ts";
@@ -33,7 +36,9 @@ import {
   MAX_AGENTS,
   MAX_STARTERS,
   workspaceProblem,
+  SKILLS,
   type AgentOpens,
+  type SkillId,
   type Workspace,
   type WorkspaceAgent,
   type WorkspaceDraft,
@@ -70,6 +75,38 @@ const OPENS_KEYS: Readonly<Record<AgentOpens, MessageKey>> = {
   images: "workspace.opens.images",
   agent: "workspace.opens.agent",
 };
+
+function SkillPicker(props: {
+  readonly value: readonly SkillId[];
+  readonly onChange: (skills: readonly SkillId[]) => void;
+}): JSX.Element {
+  const { t } = useI18n();
+  return (
+    <div className={styles.skills} role="group" aria-label={t("workspace.skills")}>
+      <span className={styles.skillsLabel}>{t("workspace.skills")}</span>
+      <div className={styles.skillList}>
+        {SKILLS.map((skill) => (
+          <Tooltip key={skill} title={t(SKILL_KEYS[skill].hint)}>
+            <Tag.CheckableTag
+              className={classNames(styles.skill)}
+              checked={props.value.includes(skill)}
+              data-skill={skill}
+              onChange={(isChecked) => {
+                props.onChange(
+                  SKILLS.filter((entry) =>
+                    entry === skill ? isChecked : props.value.includes(entry),
+                  ),
+                );
+              }}
+            >
+              {t(SKILL_KEYS[skill].label)}
+            </Tag.CheckableTag>
+          </Tooltip>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const TEMPLATE_KEYS: Readonly<Record<WorkspaceTemplate["id"], MessageKey>> = {
   crypto: "workspace.template.crypto",
@@ -156,13 +193,21 @@ function AgentEditor(props: {
         }}
       />
       {opens === "chat" ? (
-        <ModelPicker
-          value={agent.model}
-          onChange={(model) => {
-            const rest = omitKey(agent, "model");
-            props.onChange(model === undefined ? rest : { ...rest, model });
-          }}
-        />
+        <>
+          <ModelPicker
+            value={agent.model}
+            onChange={(model) => {
+              const rest = omitKey(agent, "model");
+              props.onChange(model === undefined ? rest : { ...rest, model });
+            }}
+          />
+          <SkillPicker
+            value={agent.skills ?? []}
+            onChange={(skills) => {
+              props.onChange({ ...agent, skills });
+            }}
+          />
+        </>
       ) : (
         <Typography.Text type="secondary" className={classNames(styles.opens)}>
           {t(OPENS_KEYS[opens])}

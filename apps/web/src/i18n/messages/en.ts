@@ -1103,4 +1103,30 @@ export const en = {
   "tools.state.paidRefused": "Paid, but the service refused to run it ({code}).",
   "tools.state.done": "Paid. The result is ready.",
   "chat.mentionList": "Agents in this workspace",
+  "workspace.skills": "Skills",
+  "skill.webSearch": "Search the web",
+  "skill.webSearchHint":
+    "Searches the web for your question and attaches an answer with its sources before you send. Paid per search; the price is shown first.",
+  "skill.fetchPage": "Read a page",
+  "skill.fetchPageHint":
+    "Reads the link in your message and attaches its text. Paid per page; the price is shown first.",
+  "skill.summarizePage": "Summarize a page",
+  "skill.summarizePageHint":
+    "Summarizes the link in your message and attaches the summary. Paid per page; the price is shown first.",
+  "skill.ckbPrice": "CKB price",
+  "skill.ckbPriceHint":
+    "Attaches the CKB to US dollar rate read now. Paid per reading; the price is shown first.",
+  "skill.charts": "Charts",
+  "skill.chartsHint":
+    "Answers draw a bar or line chart when numbers are compared or change over time. Free: the chart is drawn on this device.",
+  "chat.mode": "Mode",
+  "chat.modeGeneral": "General",
+  "chat.yourModes": "Your workspaces",
+  "chat.skills": "Skills of this workspace",
+  "chat.skillMissing": "The service does not offer this skill right now.",
+  "tools.search.title": "Search the web",
+  "tools.search.hint":
+    "The service searches the web for your question and writes a short answer with the pages it used. You can read it, then attach it to your message.",
+  "tools.query": "What to search for",
+  "tools.queryPlaceholder": "Your question",
 } as const;

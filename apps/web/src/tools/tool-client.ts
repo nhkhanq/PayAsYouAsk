@@ -9,7 +9,7 @@ import {
 } from "#src/chat/service-client.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
 
-export const TOOL_NAMES = ["fetch-page", "summarize-page", "ckb-price"] as const;
+export const TOOL_NAMES = ["web-search", "fetch-page", "summarize-page", "ckb-price"] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 export type ToolQuote = {

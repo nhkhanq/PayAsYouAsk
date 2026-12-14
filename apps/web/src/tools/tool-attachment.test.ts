@@ -31,3 +31,23 @@ describe("tool results as attachments", () => {
     });
   });
 });
+
+describe("toolAttachment: web search", () => {
+  it("keeps the query, the answer and each source with its link, within the cut", () => {
+    const made = toolAttachment("web-search", {
+      query: "ckb news",
+      answer: "CKB rose.",
+      sources: [
+        { url: "https://coindesk.com/a", title: "CKB rises", snippet: "Up 4%." },
+        { url: "", title: "no link" },
+        "junk",
+      ],
+    });
+    expect(made.fileName).toBe("web-search.md");
+    expect(made.content).toBe(
+      "Web search: ckb news\n\nCKB rose.\n\nSources:\n1. CKB rises (https://coindesk.com/a)\n   Up 4%.",
+    );
+    const long = toolAttachment("web-search", { query: "q", answer: "x".repeat(5000) });
+    expect(long.content.endsWith(CUT_NOTE)).toBe(true);
+  });
+});

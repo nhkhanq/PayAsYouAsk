@@ -30,6 +30,29 @@ const hostOf = (url: string | undefined): string => {
   }
 };
 
+function searchAttachment(output: ToolOutput): {
+  readonly fileName: string;
+  readonly content: string;
+} {
+  const query = text(output.query) ?? "";
+  const sources = Array.isArray(output.sources) ? (output.sources as readonly unknown[]) : [];
+  const listed = sources.flatMap((source, at) => {
+    if (typeof source !== "object" || source === null) return [];
+    const entry = source as Readonly<Record<string, unknown>>;
+    const url = text(entry.url);
+    if (url === undefined) return [];
+    const snippet = text(entry.snippet);
+    return [
+      `${String(at + 1)}. ${text(entry.title) ?? hostOf(url)} (${url})` +
+        (snippet === undefined ? "" : `\n   ${snippet}`),
+    ];
+  });
+  const content =
+    `Web search: ${query}\n\n${text(output.answer) ?? ""}` +
+    (listed.length === 0 ? "" : `\n\nSources:\n${listed.join("\n")}`);
+  return { fileName: "web-search.md", content: fitted(content, PAGE_TEXT_MAX_BYTES) };
+}
+
 export function toolAttachment(
   name: ToolName,
   output: ToolOutput,
@@ -40,6 +63,7 @@ export function toolAttachment(
   const head = [title === undefined ? undefined : `Title: ${title}`, `URL: ${url ?? ""}`]
     .filter((line) => line !== undefined)
     .join("\n");
+  if (name === "web-search") return searchAttachment(output);
   if (name === "ckb-price") {
     const usd = text(output.usdPerCkb) ?? "?";
     const at = text(output.observedAt) ?? "";

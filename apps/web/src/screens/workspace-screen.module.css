@@ -137,3 +137,28 @@
   color: var(--text-subtle);
   font-size: var(--text-xs);
 }
+
+.skills {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skillsLabel {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+
+.skillList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skill {
+  margin: 0;
+  padding: 2px 10px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: 999px;
+}

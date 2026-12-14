@@ -21,7 +21,7 @@ export type Block =
       readonly header: readonly (readonly Inline[])[];
       readonly rows: readonly (readonly (readonly Inline[])[])[];
     }
-  | { readonly kind: "code"; readonly text: string }
+  | { readonly kind: "code"; readonly text: string; readonly language?: string }
   | { readonly kind: "rule" };
 
 const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
@@ -86,13 +86,18 @@ export function parseMarkdown(markdown: string): Block[] {
     }
     if (FENCE.test(line)) {
       flush();
+      const language = /^\s*(?:```|~~~)\s*([\w-]+)/.exec(line)?.[1]?.toLowerCase();
       const code: string[] = [];
       at += 1;
       while (at < lines.length && !FENCE.test(lines[at] ?? "")) {
         code.push(lines[at] ?? "");
         at += 1;
       }
-      blocks.push({ kind: "code", text: code.join("\n") });
+      blocks.push({
+        kind: "code",
+        text: code.join("\n"),
+        ...(language === undefined ? {} : { language }),
+      });
       continue;
     }
     const heading = HEADING.exec(line);
