@@ -40,6 +40,11 @@ function fakeAgent(state: AgentState | undefined) {
     reset: () => undefined,
     stop: () => undefined,
     isStopping: () => false,
+    estimate: (picked) => ({
+      messages: picked + 1,
+      typicalShannons: BigInt(picked + 1) * 10n * CKB,
+      maxShannons: BigInt(picked + 1) * 15n * CKB,
+    }),
   };
   return { agent, written };
 }
@@ -75,22 +80,22 @@ describe("AgentScreen", () => {
     expect(container.querySelector('input[type="number"], .ant-input-number-input')).toBeNull();
   });
 
-  it("offers the plan's options with the first four picked, and writes only those", async () => {
+  it("offers the plan's options all picked, with the estimate on the Write button", async () => {
     const { agent, written } = fakeAgent(CHOOSING);
     await show(agent);
     const boxes = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-    expect(boxes.map((box) => box.checked)).toEqual([true, true, true, true, false, false]);
-    expect(boxes.map((box) => box.disabled)).toEqual([false, false, false, false, true, true]);
+    expect(boxes.map((box) => box.checked)).toEqual([true, true, true, true, true, true]);
+    expect(boxes.map((box) => box.disabled)).toEqual([false, false, false, false, false, false]);
     expect(container.querySelector("[data-agent-estimate]")?.textContent).toContain(
-      "Up to 5 paid messages",
+      "7 paid messages",
     );
-    const write = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Write it",
+    const write = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent.startsWith("Write it, up to"),
     );
     act(() => {
       write?.click();
     });
-    expect(written).toEqual([["Costs", "Schedules", "Teachers", "Apps"]]);
+    expect(written).toEqual([["Costs", "Schedules", "Teachers", "Apps", "Exams", "Travel"]]);
     const results = await axe.run(container, {
       rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
     });

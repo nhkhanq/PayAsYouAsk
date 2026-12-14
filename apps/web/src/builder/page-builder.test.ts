@@ -79,8 +79,10 @@ function fakeSession(answers: string[]) {
   return { session, sent, shownModels };
 }
 
+// Says yes to whatever the run asks, as a user approving the estimate would.
 const finished = async (builder: PageBuilder): Promise<void> => {
   for (let tries = 0; tries < 200; tries += 1) {
+    if (builder.getView().offeredShannons !== undefined) builder.answer(true);
     if (builder.getView().project?.state.phase === "finished") {
       await new Promise((resolve) => setTimeout(resolve, 0));
       return;

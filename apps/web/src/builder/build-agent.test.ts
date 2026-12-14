@@ -80,9 +80,13 @@ const PLAN = [
   "PACKAGE canvas-confetti@1.9.3",
 ].join("\n");
 
-const run = (ports: BuildPorts, shouldStop: () => boolean = () => false) => {
+const run = (
+  ports: BuildPorts,
+  shouldStop: () => boolean = () => false,
+  input: typeof INPUT = INPUT,
+) => {
   const states: BuildState[] = [];
-  const result = buildApp(INPUT, ports, (state) => states.push(state), shouldStop);
+  const result = buildApp(input, ports, (state) => states.push(state), shouldStop);
   return { result, states };
 };
 
@@ -259,16 +263,58 @@ describe("buildApp", () => {
     expect(state.spentShannons).toBe(PLAN_COST + CODE_COST);
   });
 
-  it("leaves out a file the answer was cut in, and says so", async () => {
-    const { ports } = fakePorts({
+  it("pays a continue step for a file the answer stopped inside, and joins the two", async () => {
+    const { ports, asked } = fakePorts({
       answers: [
         done("FILE index.html: all", PLAN_COST),
         done(`${file("index.html", "<p>ok</p>")}--- FILE: extra.js ---\nhalf(`),
+        done("1);\n--- END FILE ---"),
       ],
     });
     const state = await run(ports).result;
-    expect(Object.keys(state.files)).toEqual(["index.html"]);
-    expect(state.steps.at(-1)?.detail).toBe("CUT");
+    expect(state.files["extra.js"]).toBe("half(1);\n");
+    expect(state.steps.map((step) => [step.kind, step.detail])).toEqual([
+      ["plan", undefined],
+      ["write", "CUT"],
+      ["continue", undefined],
+    ]);
+    expect(asked.at(-1)?.prompt).toContain("You were writing extra.js and the answer stopped");
+  });
+
+  it("asks the user after the plan, and spends only what they approved", async () => {
+    let asked: bigint | undefined;
+    const { ports } = fakePorts({
+      answers: [done("FILE index.html: all", PLAN_COST), done(file("index.html", "<p>ok</p>"))],
+    });
+    const approving = {
+      ...ports,
+      approve: (estimate: { readonly maxShannons: bigint }) => {
+        asked = estimate.maxShannons;
+        return Promise.resolve(undefined);
+      },
+    };
+    const state = await run(approving).result;
+    expect(asked).toBeGreaterThan(0n);
+    expect(state.stopReason).toBe("user");
+    expect(state.steps.map((step) => step.kind)).toEqual(["plan"]);
+  });
+
+  it("asks for more instead of stopping when the budget runs short", async () => {
+    const needs: bigint[] = [];
+    const { ports } = fakePorts({
+      answers: [done("FILE index.html: all", PLAN_COST), done(file("index.html", "<p>ok</p>"))],
+    });
+    const asking = {
+      ...ports,
+      askMore: (needed: bigint) => {
+        needs.push(needed);
+        return Promise.resolve(needed);
+      },
+    };
+    const state = await run(asking, () => false, { ...INPUT, budgetShannons: PLAN_COST + 1n })
+      .result;
+    expect(needs).toHaveLength(1);
+    expect(state.stopReason).toBe("done");
   });
 
   it("stops when the paid steps gave no file at all", async () => {

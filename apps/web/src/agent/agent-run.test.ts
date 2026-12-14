@@ -1,6 +1,8 @@
 import { PROMPT_MAX_BYTES } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_MAX_STEPS,
+  AGENT_PLAN_OPTIONS,
   agentDocument,
   fitPrompt,
   parsePlan,
@@ -182,9 +184,10 @@ describe("agent prompts", () => {
     expect(shownPrompt(reportPrompt("Write a report", [], "answer"))).toBe("Write a report");
   });
 
-  it("reads numbered steps, at most four", () => {
+  it("reads numbered steps, at most the most a run writes", () => {
     expect(parsePlan(PLAN)).toEqual(["Find options", "Compare them", "Pick one"]);
-    expect(parsePlan("1. a\n2. b\n3. c\n4. d\n5. e")).toHaveLength(4);
+    const many = Array.from({ length: 12 }, (_, at) => `${String(at + 1)}. item`).join("\n");
+    expect(parsePlan(many)).toHaveLength(AGENT_MAX_STEPS);
     expect(parsePlan("Step 1: **Research**")).toEqual(["Research"]);
   });
 
@@ -277,9 +280,13 @@ describe("document mode", () => {
 });
 
 describe("planAgent and writeAgent", () => {
-  const OPTIONS = "1. Costs\n2. Schedules\n3. Teachers\n4. Apps\n5. Exams\n6. Travel\n7. Extra";
+  const OPTIONS = Array.from(
+    { length: 12 },
+    (_, at) =>
+      `${String(at + 1)}. ${["Costs", "Schedules", "Teachers", "Apps", "Exams", "Travel"][at] ?? `Extra ${String(at)}`}`,
+  ).join("\n");
 
-  it("pays for the plan only, then waits with at most six options", async () => {
+  it("pays for the plan only, then waits with at most the options a plan offers", async () => {
     const { ports, prompts } = fakePorts(5n * CKB, () => paid(OPTIONS));
     const planned = await planAgent(
       { ...input(100n), output: "document" },
@@ -288,12 +295,48 @@ describe("planAgent and writeAgent", () => {
       () => false,
     );
     expect(planned.phase).toBe("choosing");
-    expect(planned.options).toEqual(["Costs", "Schedules", "Teachers", "Apps", "Exams", "Travel"]);
+    expect(planned.options).toHaveLength(AGENT_PLAN_OPTIONS);
+    expect(planned.options?.slice(0, 6)).toEqual([
+      "Costs",
+      "Schedules",
+      "Teachers",
+      "Apps",
+      "Exams",
+      "Travel",
+    ]);
     expect(prompts).toHaveLength(1);
     expect(planned.spentShannons).toBe(2n * CKB);
   });
 
-  it("writes only the picked items, at most four, then the closing part", async () => {
+  it("continues a section that stopped at the length one message allows, as one section", async () => {
+    const { ports, prompts } = fakePorts(5n * CKB, (prompt) => {
+      if (prompt.includes("You plan")) return paid(OPTIONS);
+      if (prompt.includes("the answer stopped")) return paid(" and the end.");
+      if (prompt.includes("Write only the section"))
+        return { ...paid("## Costs\nThe start"), isCut: true };
+      return paid("# Title\nIntro");
+    });
+    const planned = await planAgent(
+      { ...input(100n), output: "document" },
+      ports,
+      () => undefined,
+      () => false,
+    );
+    const done = await writeAgent(
+      planned,
+      ["Costs"],
+      ports,
+      () => undefined,
+      () => false,
+    );
+    expect(done.stopReason).toBe("done");
+    expect(done.steps.map((step) => step.title)).toEqual(["Plan", "Costs", "Final answer"]);
+    expect(done.steps[1]?.answer).toBe("## Costs\nThe start and the end.");
+    expect(done.steps[1]?.costShannons).toBe(4n * CKB);
+    expect(prompts).toHaveLength(4);
+  });
+
+  it("writes only the picked items, then the closing part", async () => {
     const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
       paid(prompt.includes("You plan") ? OPTIONS : "text"),
     );
@@ -318,10 +361,11 @@ describe("planAgent and writeAgent", () => {
       "Costs",
       "Apps",
       "Travel",
+      "Teachers",
       "Final answer",
     ]);
-    expect(prompts).toHaveLength(6);
-    expect(done.spentShannons).toBe(12n * CKB);
+    expect(prompts).toHaveLength(7);
+    expect(done.spentShannons).toBe(14n * CKB);
   });
 
   it("keeps the plan's cost against the budget, and stops before a step that could go over", async () => {

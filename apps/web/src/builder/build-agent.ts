@@ -23,9 +23,25 @@ export type BuildPorts = {
   readonly ask: (prompt: string, kind: BuildKind) => Promise<AgentAnswer>;
   /** Runs the app and says what went wrong; empty when it ran clean. */
   readonly check: (files: ProjectFiles) => Promise<readonly string[]>;
+  /**
+   * After the plan: the most the run may spend from here on, as the user approved it, or
+   * undefined when they did not. Left out, the budget the run was given holds.
+   */
+  readonly approve?: (estimate: BuildEstimate) => Promise<bigint | undefined>;
+  /** The budget cannot pay the next step: what more the user allows, or undefined to stop. */
+  readonly askMore?: (neededShannons: bigint) => Promise<bigint | undefined>;
 };
 
-export type BuildStepKind = "plan" | "write" | "fix" | "edit";
+/** What a planned run should cost: each step is priced at its highest price, fee included. */
+export type BuildEstimate = {
+  readonly files: number;
+  /** One paid step per file. */
+  readonly typicalShannons: bigint;
+  /** With room for the fix steps and for files that need a continue step. */
+  readonly maxShannons: bigint;
+};
+
+export type BuildStepKind = "plan" | "write" | "continue" | "fix" | "edit";
 
 export type BuildStep = {
   readonly kind: BuildStepKind;
@@ -54,28 +70,46 @@ export type BuildState = {
   /** What this run spent, counted against its own budget. */
   readonly spentShannons: bigint;
   readonly budgetShannons: bigint;
-  readonly stepCapShannons: bigint;
+  /** Undefined: no step limit of its own, only what is left of the budget. */
+  readonly stepCapShannons?: bigint;
   /** What the last check found wrong. */
   readonly problems: readonly string[];
   readonly isChecking?: boolean;
+  /** The run waits for the user: to approve the estimate, or to allow more for the next step. */
+  readonly waitingFor?:
+    | { readonly kind: "approve"; readonly estimate: BuildEstimate }
+    | { readonly kind: "more"; readonly neededShannons: bigint };
   readonly stopReason?: BuildStopReason;
 };
 
 export type BuildInput = {
   readonly request: string;
   readonly budgetShannons: bigint;
-  readonly stepCapShannons: bigint;
+  readonly stepCapShannons?: bigint;
 };
 
 export type ChangeInput = {
   readonly instruction: string;
   readonly budgetShannons: bigint;
-  readonly stepCapShannons: bigint;
+  readonly stepCapShannons?: bigint;
 };
 
 export const BUILD_REQUEST_MAX_LENGTH = 900;
 export const MAX_PLANNED_FILES = 5;
 export const MAX_FIX_STEPS = 2;
+/** Continue steps for one file that stopped at the length one step allows. */
+export const MAX_CONTINUE_STEPS = 3;
+
+/** One step per file; the most adds the fix steps and a continue step for half the files. */
+export function estimateBuild(files: number, codeCeilingShannons: bigint): BuildEstimate {
+  const typicalShannons = BigInt(files) * codeCeilingShannons;
+  const reserveSteps = MAX_FIX_STEPS + Math.ceil(files / 2);
+  return {
+    files,
+    typicalShannons,
+    maxShannons: typicalShannons + BigInt(reserveSteps) * codeCeilingShannons,
+  };
+}
 const MAX_PROBLEMS = 8;
 const PROBLEM_MAX_LENGTH = 300;
 
@@ -271,26 +305,40 @@ function createRunner(
     return state;
   };
 
-  // Checked before every paid step, never after: nothing is spent past the budget.
-  const refusal = (kind: BuildKind): BuildStopReason | undefined => {
-    if (shouldStop()) return "user";
-    const ceiling = ports.ceilingShannons(kind);
-    if (ceiling === undefined) return "no-price";
-    if (ceiling > state.stepCapShannons) return "step-cap";
-    if (state.spentShannons + ceiling > state.budgetShannons) return "budget";
-    return undefined;
+  // Checked before every paid step, never after: nothing is spent past the budget. When the budget
+  // is short, the user is asked for more, if anyone can ask; the run waits for the answer.
+  const refusal = async (kind: BuildKind): Promise<BuildStopReason | undefined> => {
+    for (;;) {
+      if (shouldStop()) return "user";
+      const ceiling = ports.ceilingShannons(kind);
+      if (ceiling === undefined) return "no-price";
+      if (state.stepCapShannons !== undefined && ceiling > state.stepCapShannons) {
+        return "step-cap";
+      }
+      const neededShannons = state.spentShannons + ceiling - state.budgetShannons;
+      if (neededShannons <= 0n) return undefined;
+      if (ports.askMore === undefined) return "budget";
+      set({ ...state, waitingFor: { kind: "more", neededShannons } });
+      const more = await ports.askMore(neededShannons);
+      const { waitingFor: answered, ...rest } = state;
+      set(rest);
+      if (answered === undefined || more === undefined || more <= 0n) return "budget";
+      set({ ...state, budgetShannons: state.budgetShannons + more });
+    }
   };
 
-  /** Pays one step and applies the files it gave; a stop reason when it was not answered. */
+  /**
+   * Pays one step and applies the files it gave; a stop reason when it was not answered. A continue
+   * step's answer is read joined onto the file it continues.
+   */
   const runStep = async (
     kind: BuildStepKind,
     title: string,
     prompt: string,
-  ): Promise<
-    { readonly answer: string; readonly changed: readonly string[] } | BuildStopReason
-  > => {
+    continued?: { readonly path: string; readonly written: string },
+  ): Promise<StepResult | BuildStopReason> => {
     const askKind: BuildKind = kind === "plan" ? "plan" : "code";
-    const refused = refusal(askKind);
+    const refused = await refusal(askKind);
     if (refused !== undefined) return refused;
     const index = state.steps.length;
     set({
@@ -319,13 +367,37 @@ function createRunner(
       update(paid);
       return { answer: answer.answer, changed: [] };
     }
-    const parsed = parseFileBlocks(answer.answer);
+    const text =
+      continued === undefined
+        ? answer.answer
+        : continuedAnswer(continued.path, continued.written, answer.answer);
+    const parsed = parseFileBlocks(text);
     const applied = applyChanges(state.files, parsed.changes);
     const changed = parsed.changes
       .map((change) => change.path)
       .filter((path) => !applied.refused.includes(path));
     update({ ...paid, changed, ...(parsed.isComplete ? {} : { detail: "CUT" }) }, applied.files);
-    return { answer: answer.answer, changed };
+    return { answer: answer.answer, changed, partial: parsed.partial };
+  };
+
+  /** A code step, then a continue step while it stopped inside a file, a few at most. */
+  const runCode = async (
+    kind: BuildStepKind,
+    title: string,
+    prompt: string,
+  ): Promise<StepResult | BuildStopReason> => {
+    let result = await runStep(kind, title, prompt);
+    for (let count = 0; count < MAX_CONTINUE_STEPS; count += 1) {
+      if (typeof result === "string" || result.partial === undefined) return result;
+      const { path, content } = result.partial;
+      result = await runStep(
+        "continue",
+        path,
+        continuePrompt(state.request, state.files, path, content),
+        { path, written: content },
+      );
+    }
+    return result;
   };
 
   // Runs the app; pays a fix step for what went wrong, at most MAX_FIX_STEPS times.
@@ -337,7 +409,7 @@ function createRunner(
       set({ ...state, isChecking: false, problems });
       if (problems.length === 0) return finish("done");
       if (fixes >= MAX_FIX_STEPS) return finish("still-broken");
-      const fixed = await runStep(
+      const fixed = await runCode(
         "fix",
         `Fix ${String(problems.length)}`,
         fixPrompt(state.request, state.files, problems),
@@ -346,8 +418,14 @@ function createRunner(
     }
   };
 
-  return { get: () => state, set, finish, refusal, runStep, checkAndFix };
+  return { get: () => state, set, finish, runStep, runCode, checkAndFix };
 }
+
+type StepResult = {
+  readonly answer: string;
+  readonly changed: readonly string[];
+  readonly partial?: { readonly path: string; readonly content: string } | undefined;
+};
 
 /** Plans the app, writes each planned file in a paid step of its own, then checks and fixes it. */
 export async function buildApp(
@@ -366,7 +444,7 @@ export async function buildApp(
       steps: [],
       spentShannons: 0n,
       budgetShannons: input.budgetShannons,
-      stepCapShannons: input.stepCapShannons,
+      ...(input.stepCapShannons === undefined ? {} : { stepCapShannons: input.stepCapShannons }),
       problems: [],
     },
     ports,
@@ -374,15 +452,18 @@ export async function buildApp(
     shouldStop,
   );
   onChange(runner.get());
-  // Refused before the plan is paid when not even the plan and one file could be paid for.
+  // Refused before the plan is paid when not even the plan and one file could be paid for; with
+  // an approval after the plan, the plan alone must fit.
   const planCeiling = ports.ceilingShannons("plan");
   const codeCeiling = ports.ceilingShannons("code");
   if (shouldStop()) return runner.finish("user");
   if (planCeiling === undefined || codeCeiling === undefined) return runner.finish("no-price");
-  if (planCeiling > input.stepCapShannons || codeCeiling > input.stepCapShannons) {
+  const cap = input.stepCapShannons;
+  if (cap !== undefined && (planCeiling > cap || codeCeiling > cap))
     return runner.finish("step-cap");
-  }
-  if (planCeiling + codeCeiling > input.budgetShannons) return runner.finish("budget");
+  const canAskLater = ports.approve !== undefined || ports.askMore !== undefined;
+  const needed = canAskLater ? planCeiling : planCeiling + codeCeiling;
+  if (needed > input.budgetShannons) return runner.finish("budget");
   const planned = await runner.runStep("plan", "Plan", planPrompt(request));
   if (typeof planned === "string") return runner.finish(planned);
   const plan = parseBuildPlan(planned.answer);
@@ -395,11 +476,22 @@ export async function buildApp(
       files: { ...state.files, "package.json": packageJsonOf(plan.packages) },
     });
   }
+  if (ports.approve !== undefined) {
+    const estimate = estimateBuild(plan.files.length, ports.ceilingShannons("code") ?? codeCeiling);
+    runner.set({ ...runner.get(), waitingFor: { kind: "approve", estimate } });
+    const approved = await ports.approve(estimate);
+    const { waitingFor: asked, ...rest } = runner.get();
+    runner.set(rest);
+    if (asked === undefined || approved === undefined || approved <= 0n) {
+      return runner.finish("user");
+    }
+    runner.set({ ...runner.get(), budgetShannons: rest.spentShannons + approved });
+  }
   for (const target of plan.files) {
     const { files } = runner.get();
     // A file an earlier step already wrote is not paid for again.
     if (files[target.path] !== undefined) continue;
-    const written = await runner.runStep(
+    const written = await runner.runCode(
       "write",
       target.path,
       writePrompt(request, plan.files, plan.packages, files, target.path),
@@ -430,7 +522,7 @@ export async function changeApp(
       steps: previous.steps,
       spentShannons: 0n,
       budgetShannons: input.budgetShannons,
-      stepCapShannons: input.stepCapShannons,
+      ...(input.stepCapShannons === undefined ? {} : { stepCapShannons: input.stepCapShannons }),
       problems: [],
     },
     ports,
@@ -438,13 +530,43 @@ export async function changeApp(
     shouldStop,
   );
   onChange(runner.get());
-  const edited = await runner.runStep(
+  const edited = await runner.runCode(
     "edit",
     instruction,
     editPrompt(previous.request, previous.files, instruction),
   );
   if (typeof edited === "string") return runner.finish(edited);
   return runner.checkAndFix();
+}
+
+const CONTINUE_TAIL_BYTES = 6000;
+
+/** Asks for the rest of a file the last answer stopped inside, from the next character on. */
+export function continuePrompt(
+  request: string,
+  files: ProjectFiles,
+  path: string,
+  written: string,
+): string {
+  let tail = written;
+  while (bytesOf(tail) > CONTINUE_TAIL_BYTES) tail = tail.slice(Math.ceil(tail.length / 10));
+  return codePrompt(
+    `${agentLabelLine(`Continue ${path}`)}${CODE_RULES}\n\nThe app was made for: ${request}\n\n` +
+      "Its other files:\n",
+    Object.fromEntries(Object.entries(files).filter(([name]) => name !== path)),
+    `\nYou were writing ${path} and the answer stopped. It ends with:\n${tail}\n\n` +
+      `Write the rest of ${path} from the next character on, repeating nothing above and ` +
+      "with no marker before it, then end it with --- END FILE ---.",
+  );
+}
+
+/** Joins the rest a continue step wrote onto the file it continues, as one answer to read. */
+export function continuedAnswer(path: string, written: string, rest: string): string {
+  const lines = rest.split(/\r?\n/);
+  // The model started the file over: its own answer stands alone.
+  if (lines.some((line) => /^\s*-{3}\s*FILE:/.test(line) && line.includes(path))) return rest;
+  const body = /^\s*```/.test(lines[0] ?? "") ? lines.slice(1).join("\n") : rest;
+  return `--- FILE: ${path} ---\n${written}${body}`;
 }
 
 /** The longest plan prompt: a plan is sold as an ordinary message. */

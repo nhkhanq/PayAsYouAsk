@@ -5,10 +5,8 @@ import {
   Button,
   Card,
   Checkbox,
-  Collapse,
   Flex,
   Input,
-  InputNumber,
   Progress,
   Space,
   Steps,
@@ -39,12 +37,6 @@ import type { MessageKey } from "#src/i18n/messages.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import styles from "#src/screens/agent-screen.module.css";
 
-const SHANNONS_PER_CKB = 100_000_000n;
-const BUDGET_DEFAULT_CKB = 30;
-const STEP_CAP_DEFAULT_CKB = 10;
-const CKB_MAX = 1000;
-const BUDGET_PANEL = "budget";
-
 const STATUS_KEYS: Readonly<Record<AgentStepStatus, MessageKey>> = {
   waiting: "agent.status.waiting",
   running: "agent.status.running",
@@ -70,11 +62,6 @@ const STOP_KEYS: Readonly<Record<AgentStopReason, MessageKey>> = {
   "step-failed": "agent.stop.stepFailed",
   "plan-unreadable": "agent.stop.planUnreadable",
 };
-
-const toShannons = (ckb: number | null): bigint | undefined =>
-  ckb === null || !Number.isInteger(ckb) || ckb < 1 || ckb > CKB_MAX
-    ? undefined
-    : BigInt(ckb) * SHANNONS_PER_CKB;
 
 export function AgentScreen({
   agent,
@@ -130,25 +117,11 @@ function GoalForm(props: {
   const { t } = useI18n();
   const hasPending = useHasPending(props.session);
   const [goal, setGoal] = useState("");
-  const [budget, setBudget] = useState<number | null>(BUDGET_DEFAULT_CKB);
-  const [stepCap, setStepCap] = useState<number | null>(STEP_CAP_DEFAULT_CKB);
-  const budgetShannons = toShannons(budget);
-  const stepCapShannons = toShannons(stepCap);
-  const canStart =
-    props.isReady &&
-    !hasPending &&
-    goal.trim() !== "" &&
-    budgetShannons !== undefined &&
-    stepCapShannons !== undefined;
+  const canStart = props.isReady && !hasPending && goal.trim() !== "";
 
   const start = (): void => {
     if (!canStart) return;
-    props.agent.plan({
-      goal: goal.trim().slice(0, AGENT_GOAL_MAX_LENGTH),
-      output: "document",
-      budgetShannons,
-      stepCapShannons,
-    });
+    props.agent.plan({ goal: goal.trim().slice(0, AGENT_GOAL_MAX_LENGTH), output: "document" });
   };
 
   return (
@@ -170,43 +143,6 @@ function GoalForm(props: {
       <Typography.Text type="secondary">
         {t(props.isReady ? "agent.planNote" : "agent.waitingForWallet")}
       </Typography.Text>
-      <Collapse
-        ghost
-        size="small"
-        items={[
-          {
-            key: BUDGET_PANEL,
-            label: t("agent.budgetTitle"),
-            children: (
-              <Flex vertical gap={12}>
-                <Flex gap={16} wrap>
-                  <label className={styles.field}>
-                    <span>{t("agent.budget")}</span>
-                    <InputNumber
-                      min={1}
-                      max={CKB_MAX}
-                      precision={0}
-                      value={budget}
-                      onChange={setBudget}
-                    />
-                  </label>
-                  <label className={styles.field}>
-                    <span>{t("agent.stepCap")}</span>
-                    <InputNumber
-                      min={1}
-                      max={CKB_MAX}
-                      precision={0}
-                      value={stepCap}
-                      onChange={setStepCap}
-                    />
-                  </label>
-                </Flex>
-                <Typography.Text type="secondary">{t("agent.rules")}</Typography.Text>
-              </Flex>
-            ),
-          },
-        ]}
-      />
     </Flex>
   );
 }
@@ -253,6 +189,7 @@ function PickOptions(props: {
   );
   const [extra, setExtra] = useState("");
   const isFull = picked.length >= AGENT_MAX_STEPS;
+  const estimate = picked.length === 0 ? undefined : agent.estimate(picked.length);
 
   const add = (): void => {
     const title = extra.trim().slice(0, 200);
@@ -295,13 +232,15 @@ function PickOptions(props: {
             {t("agent.add")}
           </Button>
         </Space.Compact>
-        <Typography.Text type="secondary" data-agent-estimate="">
-          {t("agent.estimate", {
-            count: String(picked.length + 1),
-            cap: formatCkb(state.stepCapShannons),
-            budget: formatCkb(state.budgetShannons - state.spentShannons),
-          })}
-        </Typography.Text>
+        {estimate === undefined ? null : (
+          <Typography.Text type="secondary" data-agent-estimate="">
+            {t("agent.estimate", {
+              count: String(estimate.messages),
+              typical: formatCkb(estimate.typicalShannons),
+              max: formatCkb(estimate.maxShannons),
+            })}
+          </Typography.Text>
+        )}
         <Flex gap={8} wrap>
           <Button
             type="primary"
@@ -311,7 +250,9 @@ function PickOptions(props: {
               agent.write(picked);
             }}
           >
-            {t("agent.write")}
+            {estimate === undefined
+              ? t("agent.write")
+              : t("agent.writeUpTo", { max: formatCkb(estimate.maxShannons) })}
           </Button>
           <Button size="large" onClick={agent.reset}>
             {t("agent.startOver")}

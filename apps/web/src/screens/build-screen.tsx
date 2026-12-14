@@ -6,7 +6,6 @@ import {
   Card,
   Collapse,
   Flex,
-  InputNumber,
   Progress,
   Segmented,
   Select,
@@ -19,6 +18,7 @@ import type { AgentStepStatus } from "#src/agent/agent-run.ts";
 import {
   BUILD_REQUEST_MAX_LENGTH,
   MAX_FIX_STEPS,
+  estimateBuild,
   type BuildState,
   type BuildStep,
   type BuildStopReason,
@@ -60,11 +60,7 @@ import type { MessageKey } from "#src/i18n/messages.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import styles from "#src/screens/build-screen.module.css";
 
-const SHANNONS_PER_CKB = 100_000_000n;
-const CKB_MAX = 1000;
 // A run plans, writes a few files and fixes twice: room for about eight steps by default.
-const BUDGET_STEPS = 8n;
-const BUDGET_PANEL = "budget";
 const PROBLEMS_PANEL = "problems";
 const LIVE_ERRORS_MAX = 5;
 
@@ -122,15 +118,6 @@ const STOP_KEYS: Readonly<Record<Exclude<BuildStopReason, "still-broken">, Messa
 };
 
 const totalOf = (quote: ChatQuote): bigint => quote.priceShannons + quote.feeShannons;
-
-const toShannons = (ckb: number | null): bigint | undefined =>
-  ckb === null || !Number.isInteger(ckb) || ckb < 1 || ckb > CKB_MAX
-    ? undefined
-    : BigInt(ckb) * SHANNONS_PER_CKB;
-
-/** Whole CKB, rounded up, that covers this many shannons. */
-const ckbCovering = (shannons: bigint): number =>
-  Number((shannons + SHANNONS_PER_CKB - 1n) / SHANNONS_PER_CKB);
 
 const fileNameOf = (title: string): string => {
   const slug = title
@@ -206,7 +193,7 @@ function Builder(props: BuilderProps): JSX.Element {
   return view.project === undefined ? (
     <StartView {...props} view={view} />
   ) : (
-    <Workspace builder={props.builder} view={view} project={view.project} />
+    <Workspace builder={props.builder} view={view} project={view.project} quote={props.quote} />
   );
 }
 
@@ -221,35 +208,12 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
   const appQuote = appQuotes.find((listed) => listed.model === appModel);
   const planQuote = planQuoteOf(quote, appModel);
   const planCeiling = planQuote === undefined ? undefined : totalOf(planQuote);
-  const stepDefault = ckbCovering(
-    [appQuote === undefined ? 0n : totalOf(appQuote), planCeiling ?? 0n].reduce((a, b) =>
-      a > b ? a : b,
-    ),
-  );
-  // Left undefined until the user types: the defaults then follow the model picked.
-  const [stepCap, setStepCap] = useState<number | null | undefined>(undefined);
-  const [budget, setBudget] = useState<number | null | undefined>(undefined);
-  const stepCapCkb = stepCap === undefined ? Math.max(1, stepDefault) : stepCap;
-  const budgetCkb =
-    budget === undefined
-      ? Math.min(CKB_MAX, Number(BigInt(Math.max(1, stepDefault)) * BUDGET_STEPS))
-      : budget;
-  const budgetShannons = toShannons(budgetCkb);
-  const stepCapShannons = toShannons(stepCapCkb);
   const isOffered = appQuote !== undefined;
-  const canStart =
-    isReady &&
-    isOffered &&
-    !hasPending &&
-    request.trim() !== "" &&
-    budgetShannons !== undefined &&
-    stepCapShannons !== undefined;
+  const canStart = isReady && isOffered && !hasPending && request.trim() !== "";
 
   const start = (): void => {
     if (!canStart) return;
-    if (builder.start({ request: request.trim(), budgetShannons, stepCapShannons })) {
-      setRequest("");
-    }
+    if (builder.start({ request: request.trim() })) setRequest("");
   };
 
   const note = !isReady
@@ -305,43 +269,6 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
           </Typography.Text>
         )}
       </Flex>
-      <Collapse
-        ghost
-        size="small"
-        items={[
-          {
-            key: BUDGET_PANEL,
-            label: t("build.budgetTitle"),
-            children: (
-              <Flex vertical gap={12}>
-                <Flex gap={16} wrap>
-                  <label className={styles.field}>
-                    <span>{t("build.budget")}</span>
-                    <InputNumber
-                      min={1}
-                      max={CKB_MAX}
-                      precision={0}
-                      value={budgetCkb}
-                      onChange={setBudget}
-                    />
-                  </label>
-                  <label className={styles.field}>
-                    <span>{t("build.stepCap")}</span>
-                    <InputNumber
-                      min={1}
-                      max={CKB_MAX}
-                      precision={0}
-                      value={stepCapCkb}
-                      onChange={setStepCap}
-                    />
-                  </label>
-                </Flex>
-                <Typography.Text type="secondary">{t("build.rules")}</Typography.Text>
-              </Flex>
-            ),
-          },
-        ]}
-      />
       <div className={styles.block}>
         <Typography.Title level={2} className={classNames(styles.blockTitle)}>
           {t("build.suggestions")}
@@ -416,9 +343,16 @@ function Workspace(props: {
   readonly builder: PageBuilder;
   readonly view: BuilderView;
   readonly project: SavedProject;
+  readonly quote: QuoteView;
 }): JSX.Element {
   const { t } = useI18n();
-  const { builder, view, project } = props;
+  const { builder, view, project, quote } = props;
+  const appModel = defaultAppModel(quote, view.appModel);
+  const appQuote =
+    quote.kind === "ready"
+      ? quote.appQuotes?.find((listed) => listed.model === appModel)
+      : undefined;
+  const codeCeiling = appQuote === undefined ? undefined : totalOf(appQuote);
   const { state } = project;
   const isRunning = state.phase === "running";
   const hasFiles = Object.keys(state.files).length > 0;
@@ -452,7 +386,7 @@ function Workspace(props: {
       <ShareBar builder={builder} project={project} isDisabled={isRunning || !hasFiles} />
       <div className={styles.split}>
         <div className={styles.side}>
-          <RunPanel builder={builder} view={view} state={state} />
+          <RunPanel builder={builder} view={view} state={state} codeCeiling={codeCeiling} />
         </div>
         <div className={styles.main}>
           <Segmented<PanelView>
@@ -477,6 +411,8 @@ function versionLabel(t: ReturnType<typeof useI18n>["t"], version: BuildVersion)
       return t("build.versionKind.plan");
     case "write":
       return t("build.versionKind.write", { label: version.label });
+    case "continue":
+      return t("build.versionKind.continue", { label: version.label });
     case "fix":
       return t("build.versionKind.fix");
     case "edit":
@@ -585,6 +521,8 @@ function stepTitle(t: ReturnType<typeof useI18n>["t"], step: BuildStep): string 
       return t("build.step.plan");
     case "write":
       return t("build.step.write", { file: step.title });
+    case "continue":
+      return t("build.step.continue", { file: step.title });
     case "fix":
       return t("build.step.fix");
     case "edit":
@@ -596,9 +534,11 @@ function RunPanel(props: {
   readonly builder: PageBuilder;
   readonly view: BuilderView;
   readonly state: BuildState;
+  readonly codeCeiling: bigint | undefined;
 }): JSX.Element {
   const { t } = useI18n();
-  const { builder, view, state } = props;
+  const { builder, view, state, codeCeiling } = props;
+  const changeEstimate = codeCeiling === undefined ? undefined : estimateBuild(1, codeCeiling);
   const [instruction, setInstruction] = useState("");
   const isRunning = state.phase === "running";
   const percent =
@@ -611,11 +551,7 @@ function RunPanel(props: {
   const change = (): void => {
     const text = instruction.trim();
     if (text === "" || isRunning) return;
-    const isStarted = builder.change({
-      instruction: text.slice(0, BUILD_REQUEST_MAX_LENGTH),
-      budgetShannons: state.budgetShannons,
-      stepCapShannons: state.stepCapShannons,
-    });
+    const isStarted = builder.change({ instruction: text.slice(0, BUILD_REQUEST_MAX_LENGTH) });
     if (isStarted) setInstruction("");
   };
 
@@ -658,6 +594,7 @@ function RunPanel(props: {
           content: <StepDetail step={step} />,
         }))}
       />
+      <WaitingCard builder={builder} view={view} state={state} />
       {state.isChecking === true ? (
         <Bubble
           placement="start"
@@ -725,7 +662,68 @@ function RunPanel(props: {
           )}
         />
       )}
+      {isRunning || changeEstimate === undefined ? null : (
+        <Typography.Text type="secondary" data-change-note="">
+          {t("build.changeNote", {
+            typical: formatCkb(changeEstimate.typicalShannons),
+            max: formatCkb(changeEstimate.maxShannons),
+          })}
+        </Typography.Text>
+      )}
     </Flex>
+  );
+}
+
+/** What the run waits for: the user's yes to the estimate, or to more for the next step. */
+function WaitingCard(props: {
+  readonly builder: PageBuilder;
+  readonly view: BuilderView;
+  readonly state: BuildState;
+}): JSX.Element | null {
+  const { t } = useI18n();
+  const { builder, view, state } = props;
+  const { waitingFor } = state;
+  const offered = view.offeredShannons;
+  if (waitingFor === undefined || offered === undefined) return null;
+  const isApprove = waitingFor.kind === "approve";
+  return (
+    <Card
+      size="small"
+      className={classNames(styles.card, styles.waiting)}
+      data-waiting={waitingFor.kind}
+    >
+      <Flex vertical gap={12}>
+        <Typography.Text strong>
+          {t(isApprove ? "build.approve.title" : "build.more.title")}
+        </Typography.Text>
+        <Typography.Text type="secondary">
+          {waitingFor.kind === "approve"
+            ? t("build.approve.body", {
+                files: String(waitingFor.estimate.files),
+                typical: formatCkb(waitingFor.estimate.typicalShannons),
+                max: formatCkb(waitingFor.estimate.maxShannons),
+              })
+            : t("build.more.body", { needed: formatCkb(waitingFor.neededShannons) })}
+        </Typography.Text>
+        <Flex gap={8} wrap>
+          <Button
+            type="primary"
+            onClick={() => {
+              builder.answer(true);
+            }}
+          >
+            {t(isApprove ? "build.approve.yes" : "build.more.yes", { max: formatCkb(offered) })}
+          </Button>
+          <Button
+            onClick={() => {
+              builder.answer(false);
+            }}
+          >
+            {t(isApprove ? "build.approve.no" : "build.more.no")}
+          </Button>
+        </Flex>
+      </Flex>
+    </Card>
   );
 }
 

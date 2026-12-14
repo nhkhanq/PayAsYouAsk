@@ -4,8 +4,10 @@
 import { PROMPT_MAX_BYTES } from "@payasyouask/core";
 import { agentLabelLine } from "#src/documents/document-prompt.ts";
 
-export const AGENT_MAX_STEPS = 4;
-export const AGENT_PLAN_OPTIONS = 6;
+export const AGENT_MAX_STEPS = 8;
+export const AGENT_PLAN_OPTIONS = 10;
+/** Continue steps for one section that stopped at the length one message allows. */
+export const AGENT_MAX_CONTINUES = 2;
 export const AGENT_GOAL_MAX_LENGTH = 500;
 
 export type AgentAnswer =
@@ -14,6 +16,8 @@ export type AgentAnswer =
       readonly answer: string;
       readonly model: string;
       readonly costShannons: bigint;
+      /** The answer stopped at the length one message allows. */
+      readonly isCut?: boolean;
     }
   | {
       /** Not charged (refused, no funds, a limit) or not known yet (a payment still settling). */
@@ -32,6 +36,8 @@ export type AgentStepStatus = "waiting" | "running" | "done" | "not-charged" | "
 
 export type AgentStep = {
   readonly title: string;
+  /** Only while the run is going: the answer stopped and a continue step follows. */
+  readonly isCut?: boolean;
   readonly status: AgentStepStatus;
   readonly answer: string;
   readonly model?: string;
@@ -50,7 +56,8 @@ export type AgentState = {
   readonly goal: string;
   readonly output: AgentOutput;
   readonly budgetShannons: bigint;
-  readonly stepCapShannons: bigint;
+  /** Undefined: no step limit of its own, only what is left of the budget. */
+  readonly stepCapShannons?: bigint;
   /** The plan, then each step, then the final answer, in the order they are paid. */
   readonly steps: readonly AgentStep[];
   readonly spentShannons: bigint;
@@ -63,8 +70,27 @@ export type AgentInput = {
   readonly goal: string;
   readonly output?: AgentOutput;
   readonly budgetShannons: bigint;
-  readonly stepCapShannons: bigint;
+  readonly stepCapShannons?: bigint;
 };
+
+/** What writing the picked items should cost: each message priced at its highest price. */
+export type AgentEstimate = {
+  /** The picked items and the closing part, one message each. */
+  readonly messages: number;
+  readonly typicalShannons: bigint;
+  /** With room for a continue step for half the items. */
+  readonly maxShannons: bigint;
+};
+
+export function estimateAgent(picked: number, ceilingShannons: bigint): AgentEstimate {
+  const messages = picked + 1;
+  const typicalShannons = BigInt(messages) * ceilingShannons;
+  return {
+    messages,
+    typicalShannons,
+    maxShannons: typicalShannons + BigInt(Math.ceil(picked / 2)) * ceilingShannons,
+  };
+}
 
 const encoder = new TextEncoder();
 const bytesOf = (text: string): number => encoder.encode(text).length;
@@ -131,8 +157,9 @@ export function stepPrompt(
       `${agentLabelLine(title)}The user asked for this document: ${goal}\n\nSections written so far:\n`,
       resultsOf(done),
       `\n\nWrite only the section "${title}" in Markdown: start with "## ${title}", then ` +
-        "paragraphs, lists or one table where they help. At most 350 words, in the user's " +
-        `language, without repeating earlier sections. ${STEP_RULES}`,
+        "paragraphs, lists or one table where they help. Write as much as the section needs to be " +
+        "complete and useful, usually 300 to 700 words, in the user's language, without " +
+        `repeating earlier sections. ${STEP_RULES}`,
     );
   }
   return fitPrompt(
@@ -162,6 +189,20 @@ export function reportPrompt(
     resultsOf(done),
     "\n\nWrite the final answer to the goal from these results, clearly and concisely. " +
       STEP_RULES,
+  );
+}
+
+const CONTINUE_TAIL_LENGTH = 1500;
+
+/** Asks for the rest of a section the last answer stopped inside. */
+export function continueSectionPrompt(goal: string, title: string, written: string): string {
+  const tail = written.slice(-CONTINUE_TAIL_LENGTH);
+  return fitPrompt(
+    `${agentLabelLine(`Continue: ${title}`)}The user asked for this document: ${goal}\n\n` +
+      `You were writing the section "${title}" and the answer stopped. It ends with:\n`,
+    tail,
+    "\n\nWrite the rest of the section from the next word on, repeating nothing above and " +
+      `with no heading before it, then end the section. ${STEP_RULES}`,
   );
 }
 
@@ -220,7 +261,7 @@ function createRunner(
     if (shouldStop()) return "user";
     const ceiling = ports.ceilingShannons();
     if (ceiling === undefined) return "no-price";
-    if (ceiling > state.stepCapShannons) return "step-cap";
+    if (state.stepCapShannons !== undefined && ceiling > state.stepCapShannons) return "step-cap";
     if (state.spentShannons + ceiling > state.budgetShannons) return "budget";
     return undefined;
   };
@@ -254,10 +295,46 @@ function createRunner(
       });
     }
     const step = state.steps[index];
-    return step?.status === "done" ? step : "step-failed";
+    if (step?.status !== "done") return "step-failed";
+    return answer.status === "done" && answer.isCut === true ? { ...step, isCut: true } : step;
   };
 
-  return { get: () => state, set, finish, runStep };
+  /**
+   * A section, then a continue step while it stopped at the length one message allows: each is
+   * paid on its own, and the rest is joined onto the section.
+   */
+  const runSection = async (
+    goal: string,
+    title: string,
+    prompt: string,
+  ): Promise<AgentStep | AgentStopReason> => {
+    let step = await runStep(title, prompt);
+    const index = state.steps.length - 1;
+    for (let count = 0; count < AGENT_MAX_CONTINUES; count += 1) {
+      if (typeof step === "string" || step.isCut !== true) return step;
+      const section = state.steps[index];
+      if (section === undefined) return step;
+      const rest = await runStep(title, continueSectionPrompt(goal, title, section.answer));
+      // The continue step's own row is folded into the section it continues.
+      const added = state.steps[index + 1];
+      set({
+        ...state,
+        steps: [
+          ...state.steps.slice(0, index),
+          {
+            ...section,
+            answer: typeof rest === "string" ? section.answer : `${section.answer}${rest.answer}`,
+            costShannons: section.costShannons + (added?.costShannons ?? 0n),
+          },
+        ],
+      });
+      if (typeof rest === "string") return rest;
+      step = rest;
+    }
+    return step;
+  };
+
+  return { get: () => state, set, finish, runStep, runSection };
 }
 
 function initialState(input: AgentInput): AgentState {
@@ -266,7 +343,7 @@ function initialState(input: AgentInput): AgentState {
     goal: input.goal,
     output: input.output ?? "answer",
     budgetShannons: input.budgetShannons,
-    stepCapShannons: input.stepCapShannons,
+    ...(input.stepCapShannons === undefined ? {} : { stepCapShannons: input.stepCapShannons }),
     steps: [],
     spentShannons: 0n,
   };
@@ -303,7 +380,7 @@ export async function writeAgent(
     goal: planned.goal,
     output: planned.output,
     budgetShannons: planned.budgetShannons,
-    stepCapShannons: planned.stepCapShannons,
+    ...(planned.stepCapShannons === undefined ? {} : { stepCapShannons: planned.stepCapShannons }),
     steps: planned.steps,
     spentShannons: planned.spentShannons,
   };
@@ -316,7 +393,11 @@ export async function writeAgent(
   if (titles.length === 0) return runner.finish("plan-unreadable");
   for (const title of titles) {
     const done = runner.get().steps.slice(1);
-    const step = await runner.runStep(title, stepPrompt(planned.goal, done, title, planned.output));
+    const step = await runner.runSection(
+      planned.goal,
+      title,
+      stepPrompt(planned.goal, done, title, planned.output),
+    );
     if (typeof step === "string") return runner.finish(step);
   }
   const report = await runner.runStep(

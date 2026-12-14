@@ -283,3 +283,7 @@
     flex-wrap: wrap;
   }
 }
+
+.screen .waiting {
+  border-color: var(--aqua-600);
+}

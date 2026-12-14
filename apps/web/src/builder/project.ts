@@ -11,6 +11,8 @@ export type ParsedFiles = {
   readonly changes: readonly FileChange[];
   /** False when the answer stopped inside a file: that file is left out. */
   readonly isComplete: boolean;
+  /** The file the answer stopped inside, as far as it got: a next step can continue it. */
+  readonly partial?: { readonly path: string; readonly content: string };
   /** What the model wrote outside the files. */
   readonly notes: string;
   /** Paths given that a project cannot hold. */
@@ -89,7 +91,15 @@ export function parseFileBlocks(text: string): ParsedFiles {
     }
     if (line.trim() !== "" && !FENCE.test(line)) notes.push(line.trim());
   }
-  return { changes, isComplete: open === undefined, notes: notes.join("\n"), rejected };
+  const partial =
+    open?.path === undefined ? undefined : { path: open.path, content: open.lines.join("\n") };
+  return {
+    changes,
+    isComplete: open === undefined,
+    notes: notes.join("\n"),
+    rejected,
+    ...(partial === undefined ? {} : { partial }),
+  };
 }
 
 const encoder = new TextEncoder();

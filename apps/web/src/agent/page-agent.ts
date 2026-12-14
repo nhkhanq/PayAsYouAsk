@@ -3,9 +3,12 @@
 // record and recovery as a message typed by hand, paid by the user's own node.
 import { useSyncExternalStore } from "react";
 import {
+  AGENT_MAX_STEPS,
+  estimateAgent,
   planAgent,
   writeAgent,
   type AgentAnswer,
+  type AgentEstimate,
   type AgentInput,
   type AgentPorts,
   type AgentState,
@@ -19,8 +22,12 @@ import { whenNodeReady } from "#src/node/when-ready.ts";
 export type PageAgent = {
   readonly getState: () => AgentState | undefined;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly plan: (input: AgentInput) => void;
+  /** Pays the plan only, within its own price. */
+  readonly plan: (input: Pick<AgentInput, "goal" | "output">) => void;
+  /** Writes the picked items within their estimate, which the user saw on the Write button. */
   readonly write: (picked: readonly string[]) => void;
+  /** What writing this many items should cost now; undefined while no price shows. */
+  readonly estimate: (picked: number) => AgentEstimate | undefined;
   readonly reset: () => void;
   /** The step being paid finishes; no later step starts. */
   readonly stop: () => void;
@@ -47,6 +54,7 @@ export function answerOf(message: ChatMessage | undefined): AgentAnswer {
       answer: message.answer,
       model: message.model,
       costShannons: costOf(message),
+      ...(message.isCut === true ? { isCut: true } : {}),
     };
   }
   const detail = message.refusal ?? message.limit ?? message.status;
@@ -128,20 +136,34 @@ export function createPageAgent(session: ChatSession, whenReady?: WhenWalletRead
         listeners.delete(listener);
       };
     },
-    plan(input) {
+    plan({ goal, output }) {
       if (state?.phase === "running") return;
+      const ports = chatAgentPorts(session, whenReady);
+      const planCeiling = ports.ceilingShannons();
+      if (planCeiling === undefined) return;
       // A run gets a chat of its own: the one on screen stays saved, apart from the agent's steps.
       if (session.getState().messages.length > 0 && !session.newChat()) return;
       isStopRequested = false;
-      void keepingModel(() => planAgent(input, chatAgentPorts(session, whenReady), set, isStopped));
+      const input: AgentInput = {
+        goal,
+        ...(output === undefined ? {} : { output }),
+        budgetShannons: planCeiling,
+      };
+      void keepingModel(() => planAgent(input, ports, set, isStopped));
     },
     write(picked) {
       if (state?.phase !== "choosing") return;
-      const planned = state;
+      const ports = chatAgentPorts(session, whenReady);
+      const ceiling = ports.ceilingShannons();
+      if (ceiling === undefined) return;
+      const approved = estimateAgent(Math.min(picked.length, AGENT_MAX_STEPS), ceiling);
+      const planned = { ...state, budgetShannons: state.spentShannons + approved.maxShannons };
       isStopRequested = false;
-      void keepingModel(() =>
-        writeAgent(planned, picked, chatAgentPorts(session, whenReady), set, isStopped),
-      );
+      void keepingModel(() => writeAgent(planned, picked, ports, set, isStopped));
+    },
+    estimate(picked) {
+      const ceiling = chatAgentPorts(session).ceilingShannons();
+      return ceiling === undefined ? undefined : estimateAgent(picked, ceiling);
     },
     reset() {
       if (state?.phase === "running") return;

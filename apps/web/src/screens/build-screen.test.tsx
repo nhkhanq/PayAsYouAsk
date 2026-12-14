@@ -3,7 +3,7 @@ import axe from "axe-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BuildInput, BuildState, ChangeInput } from "#src/builder/build-agent.ts";
+import type { BuildState } from "#src/builder/build-agent.ts";
 import type { SavedProject } from "#src/builder/builder-store.ts";
 import type { BuilderView, PageBuilder } from "#src/builder/page-builder.ts";
 import type { ChatSession, QuoteView } from "#src/chat/chat-session.ts";
@@ -89,8 +89,9 @@ let container: HTMLDivElement;
 let root: Root;
 
 function fakeBuilder(view: BuilderView) {
-  const started: BuildInput[] = [];
-  const changed: ChangeInput[] = [];
+  const started: { readonly request: string }[] = [];
+  const changed: { readonly instruction: string }[] = [];
+  const answers: boolean[] = [];
   const restored: number[] = [];
   const opened: string[] = [];
   const builder: PageBuilder = {
@@ -106,6 +107,9 @@ function fakeBuilder(view: BuilderView) {
       return true;
     },
     stop: () => undefined,
+    answer: (isApproved) => {
+      answers.push(isApproved);
+    },
     open: (id) => {
       opened.push(id);
       return Promise.resolve();
@@ -117,7 +121,7 @@ function fakeBuilder(view: BuilderView) {
     },
     share: () => Promise.resolve({ refuse: "SHARE_REFUSED" }),
   };
-  return { builder, started, changed, restored, opened };
+  return { builder, started, changed, restored, opened, answers };
 }
 
 async function show(
@@ -198,8 +202,9 @@ describe("BuildScreen: start", () => {
       buttonNamed("Build it")?.click();
     });
     expect(started).toHaveLength(1);
-    expect(started[0]?.stepCapShannons).toBe(3n * CKB);
-    expect(started[0]?.budgetShannons).toBe(24n * CKB);
+    expect(started[0]?.request).toContain("snake game");
+    // No budget to set: the estimate comes after the plan.
+    expect(container.querySelector('input[type="number"], .ant-input-number-input')).toBeNull();
     expect(await seriousViolations()).toEqual([]);
   });
 
@@ -273,7 +278,7 @@ describe("BuildScreen: workspace", () => {
     await show(builder);
     expect(container.textContent).toContain("Plan the files");
     expect(container.textContent).toContain("Write main.js");
-    expect(container.textContent).toContain("left out");
+    expect(container.textContent).toContain("the next step continues it");
     expect(container.querySelector('[data-stop="done"]')).not.toBeNull();
     expect(container.querySelector("[data-total-paid]")?.textContent).toContain("7");
     const frame = container.querySelector("iframe");
@@ -301,9 +306,37 @@ describe("BuildScreen: workspace", () => {
     act(() => {
       buttonNamed("Change it")?.click();
     });
-    expect(changed).toEqual([
-      { instruction: "Make it dark", budgetShannons: 24n * CKB, stepCapShannons: 3n * CKB },
-    ]);
+    expect(changed).toEqual([{ instruction: "Make it dark" }]);
+    expect(container.querySelector("[data-change-note]")?.textContent).toContain("at most");
+  });
+
+  it("shows the estimate after the plan and builds only once the user approves it", async () => {
+    const waiting: SavedProject = {
+      ...PROJECT,
+      state: {
+        ...WRITTEN,
+        files: {},
+        waitingFor: {
+          kind: "approve",
+          estimate: { files: 3, typicalShannons: 9n * CKB, maxShannons: 21n * CKB },
+        },
+      },
+    };
+    const { builder, answers } = fakeBuilder({
+      recent: [],
+      isStopping: false,
+      project: waiting,
+      offeredShannons: 21n * CKB,
+    });
+    await show(builder);
+    const card = container.querySelector('[data-waiting="approve"]');
+    expect(card?.textContent).toContain("3 files");
+    act(() => {
+      [...(card?.querySelectorAll("button") ?? [])]
+        .find((button) => button.textContent.startsWith("Build it, up to"))
+        ?.click();
+    });
+    expect(answers).toEqual([true]);
   });
 
   it("offers a stop, not a change, while a run is paying", async () => {

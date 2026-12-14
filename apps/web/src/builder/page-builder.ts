@@ -6,6 +6,7 @@ import { askSession, type WhenWalletReady } from "#src/agent/page-agent.ts";
 import {
   buildApp,
   changeApp,
+  estimateBuild,
   type BuildInput,
   type BuildKind,
   type BuildPorts,
@@ -37,15 +38,23 @@ export type BuilderView = {
   /** The app model the user picked for code steps. */
   readonly appModel?: string;
   readonly isStopping: boolean;
+  /** While the run waits for the user: what saying yes allows it to spend. */
+  readonly offeredShannons?: bigint;
 };
 
 export type PageBuilder = {
   readonly getView: () => BuilderView;
   readonly subscribe: (listener: () => void) => () => void;
   readonly selectModel: (model: string) => void;
-  /** Refused (false) while a run or another paid message is under way. */
-  readonly start: (input: BuildInput) => boolean;
-  readonly change: (input: ChangeInput) => boolean;
+  /**
+   * Plans the app, then waits for the user to approve the estimate. Refused (false) while a run or
+   * another paid message is under way.
+   */
+  readonly start: (input: { readonly request: string }) => boolean;
+  /** One edit step, within the most an edit with its fixes may cost. */
+  readonly change: (input: { readonly instruction: string }) => boolean;
+  /** Answers what the run waits for: the estimate, or more for the next step. */
+  readonly answer: (isApproved: boolean) => void;
   /** The step being paid finishes; no later step starts. */
   readonly stop: () => void;
   readonly open: (id: string) => Promise<void>;
@@ -211,6 +220,24 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
     return appModel;
   };
 
+  // What the run waits for, answered by the user through answer().
+  let waiting: ((approvedShannons: bigint | undefined) => void) | undefined;
+  const waitFor = (offeredShannons: bigint): Promise<bigint | undefined> =>
+    new Promise((resolve) => {
+      waiting = resolve;
+      setView({ ...view, offeredShannons });
+    });
+  const answerWaiting = (approvedShannons: bigint | undefined): void => {
+    const resolve = waiting;
+    waiting = undefined;
+    const { offeredShannons: answered, ...rest } = view;
+    if (answered !== undefined) setView(rest);
+    resolve?.(approvedShannons);
+  };
+
+  const basePorts = (): BuildPorts =>
+    sessionBuildPorts(session, pickedModel, deps.check, deps.whenReady);
+
   // The chat screen keeps the model the user had picked.
   const run = (work: (ports: BuildPorts) => Promise<BuildState>): void => {
     const { quote } = session.getState();
@@ -218,7 +245,14 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
     isRunning = true;
     isStopRequested = false;
     setView({ ...view, isStopping: false });
-    const ports = sessionBuildPorts(session, pickedModel, deps.check, deps.whenReady);
+    const base = basePorts();
+    const ports: BuildPorts = {
+      ...base,
+      approve: (estimate) => waitFor(estimate.maxShannons),
+      // Enough for the step that did not fit and two more, for its continue or fix steps.
+      askMore: (neededShannons) =>
+        waitFor(neededShannons + 2n * (base.ceilingShannons("code") ?? 0n)),
+    };
     void work(ports)
       .catch((error: unknown) => {
         deps.logger?.(`builder run stopped ${error instanceof Error ? error.name : "?"}`);
@@ -247,8 +281,12 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
     selectModel(model) {
       setView({ ...view, appModel: model });
     },
-    start(input) {
+    start({ request }) {
       if (!canRun()) return false;
+      // Only the plan is paid before the user approves the estimate.
+      const planCeiling = basePorts().ceilingShannons("plan");
+      if (planCeiling === undefined) return false;
+      const input: BuildInput = { request, budgetShannons: planCeiling };
       const id = deps.newId();
       const project: SavedProject = {
         id,
@@ -263,7 +301,6 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
           steps: [],
           spentShannons: 0n,
           budgetShannons: input.budgetShannons,
-          stepCapShannons: input.stepCapShannons,
           problems: [],
         },
       };
@@ -271,9 +308,15 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
       run((ports) => buildApp(input, ports, onState(id), () => isStopRequested));
       return true;
     },
-    change(input) {
+    change({ instruction }) {
       const current = view.project;
       if (current === undefined || !canRun()) return false;
+      const codeCeiling = basePorts().ceilingShannons("code");
+      if (codeCeiling === undefined) return false;
+      const input: ChangeInput = {
+        instruction,
+        budgetShannons: estimateBuild(1, codeCeiling).maxShannons,
+      };
       run((ports) =>
         changeApp(current.state, input, ports, onState(current.id), () => isStopRequested),
       );
@@ -283,6 +326,10 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
       if (!isRunning) return;
       isStopRequested = true;
       setView({ ...view, isStopping: true });
+      answerWaiting(undefined);
+    },
+    answer(isApproved) {
+      answerWaiting(isApproved ? view.offeredShannons : undefined);
     },
     async open(id) {
       if (isRunning) return;

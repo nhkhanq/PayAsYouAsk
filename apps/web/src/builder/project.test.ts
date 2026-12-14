@@ -80,6 +80,7 @@ describe("parseFileBlocks", () => {
     );
     expect(parsed.changes).toEqual([{ kind: "write", path: "a.js", content: "ok();\n" }]);
     expect(parsed.isComplete).toBe(false);
+    expect(parsed.partial).toEqual({ path: "b.js", content: "half(" });
   });
 
   it("strips a code fence wrapped around a file's content, and tolerates loose markers", () => {

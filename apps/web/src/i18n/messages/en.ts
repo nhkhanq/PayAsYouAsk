@@ -224,7 +224,9 @@ export const en = {
   "agent.write": "Write it",
   "agent.startOver": "Start over",
   "agent.newDocument": "New document",
-  "agent.estimate": "Up to {count} paid messages, each at most {cap}, within {budget}.",
+  "agent.estimate":
+    "{count} paid messages: about {typical}. At most {max} if sections need to continue. Nothing more is spent without a new run.",
+  "agent.writeUpTo": "Write it, up to {max}",
   "agent.budget": "Budget, CKB",
   "agent.stepCap": "Most per step, CKB",
   "agent.rules":
@@ -880,7 +882,7 @@ export const en = {
   "build.step.write": "Write {file}",
   "build.step.fix": "Fix what broke",
   "build.step.edit": "Change: {change}",
-  "build.detail.cut": "The answer stopped early: the file it was writing was left out.",
+  "build.detail.cut": "The answer reached the length one step allows: the next step continues it.",
   "build.checking": "Running the app to check it…",
   "build.problems": "What went wrong when it ran",
   "build.livePreviewErrors": "The preview reports errors",
@@ -889,6 +891,20 @@ export const en = {
     "Stopped after {count} fixes: it still reports problems. You can ask for a change.",
   "build.stop.nothingWritten": "Stopped: the paid steps gave no file. Try a clearer request.",
   "build.totalPaid": "Paid {total} for this app",
+  "build.versionKind.continue": "Finished {label}",
+  "build.step.continue": "Continue {file}",
+  "build.changeNote":
+    "A change is one step, about {typical}; at most {max} if it needs to continue or fix.",
+  "build.approve.title": "Ready to build",
+  "build.approve.body":
+    "The plan has {files} files: about {typical}, one step each. At most {max} if files need to continue or the app needs fixing. Nothing more is spent without asking you.",
+  "build.approve.yes": "Build it, up to {max}",
+  "build.approve.no": "Not now",
+  "build.more.title": "It needs a little more to finish",
+  "build.more.body":
+    "The next step needs about {needed} more than you approved. Everything made so far is kept.",
+  "build.more.yes": "Continue, up to {max} more",
+  "build.more.no": "Stop here",
   "pending.title": "We can't confirm an earlier message yet",
   "pending.body":
     "Nothing new starts until it is settled. Check it again: the same payment is tried, never a " +
