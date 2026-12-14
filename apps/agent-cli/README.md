@@ -1,0 +1,53 @@
+# Agent CLI
+
+`payasyouask` asks PayAsYouAsk one question from a script or an AI agent and pays for it from the caller's own Fiber
+node, over L402. No account, no API key, no card: the payment is the key. Testnet only.
+
+```sh
+export PAYASYOUASK_SERVICE_URL=https://<app name>/service
+export FIBER_RPC_URL=http://127.0.0.1:8227      # your fnn node; FIBER_RPC_TOKEN if it asks for one
+pnpm --filter @payasyouask/agent-cli ask --max-ckb 5 "Summarise the L402 protocol in two sentences"
+echo "Write a haiku about channels" | pnpm --filter @payasyouask/agent-cli ask --json --model auto
+```
+
+## How one question goes
+
+1. `POST /v1/chat` with the model and the prompt. The service answers `402` with a price, an estimated routing fee
+   and `WWW-Authenticate: L402 token="…", invoice="…"`.
+2. The CLI refuses (`ABOVE_MAX`, exit 2, nothing paid) when price plus fee is above `--max-ckb`, and
+   (`INVOICE_ABOVE_QUOTE`) when the caller's own node reads the invoice as asking more than the quoted price.
+3. It pays the invoice with `send_payment` from the caller's node, with `max_fee_rate` from `--max-fee-per-thousand`
+   (a reseller's fee is its commission, so the fnn default of 5 per thousand is too low), and polls `get_payment`:
+   Fiber pushes no events.
+4. On `Success` the node knows the preimage, the proof of payment. The CLI sends the same request again with
+   `Authorization: L402 <token>:<preimage>` and prints the streamed answer. A `503` is asked again with the same proof,
+   never a second payment.
+
+A payment still in flight after `--wait-sec` is not a failure: the CLI exits 3 with the token and says "We can't
+confirm the payment yet". Run it once more with `--resume <token>`: it only checks that payment and never pays again.
+
+## Output
+
+Without `--json`, the answer goes to stdout and one receipt line to stderr. With `--json`, stdout gets one object:
+
+| `status`      | Fields                                           | Exit |
+| ------------- | ------------------------------------------------ | ---- |
+| `answered`    | `answer`, `receipt` (model, price, fee, hash)    | 0    |
+| `refused`     | `code`, `message`; nothing was paid              | 2    |
+| `unconfirmed` | `token`, `paymentHash`; resume, do not pay again | 3    |
+| `unanswered`  | `token`, `paymentHash`; paid, resume to read     | 3    |
+
+`--model auto` (the default) lets the service pick the cheapest model fit for the prompt; `GET /v1/quotes` lists the
+others.
+
+## Files
+
+| File                 | What it does                                                            |
+| -------------------- | ----------------------------------------------------------------------- |
+| `src/pay-per-ask.ts` | The L402 flow: challenge, checks, payment, proof, answer; no I/O itself |
+| `src/fnn-payer.ts`   | Pays and polls from the caller's fnn node over JSON-RPC                 |
+| `src/cli.ts`         | Arguments, environment, output and exit codes                           |
+
+## May depend on
+
+`@payasyouask/core` (L402 headers and token) and `@payasyouask/fiber` (the fnn JSON-RPC client) only.

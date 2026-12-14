@@ -168,28 +168,31 @@ export default defineConfig([
       packages(["react", "react-dom"], "packages/fiber knows nothing of the user interface."),
     ],
   }),
-  boundary(["apps/service/**/*.{ts,tsx}", "apps/reseller/**/*.{ts,tsx}"], {
-    patterns: [
-      {
-        group: ["@payasyouask/web", "@payasyouask/web/*"],
-        message: "Server code never imports the user app.",
-      },
-      {
-        group: ["@payasyouask/*", "!@payasyouask/core", "!@payasyouask/fiber"],
-        message:
-          "apps/service and apps/reseller may depend on @payasyouask/core and @payasyouask/fiber only.",
-      },
-      packages(["react", "react-dom"], "Server code has no user interface."),
-      packages(
-        ["@nervosnetwork/fiber-js"],
-        "Servers reach their own fnn over JSON-RPC (@payasyouask/fiber), never the in-page node.",
-      ),
-      packages(
-        BROWSER_WALLET_MODULES,
-        "Server code never imports browser wallet connectors; use @ckb-ccc/shell.",
-      ),
-    ],
-  }),
+  boundary(
+    ["apps/service/**/*.{ts,tsx}", "apps/reseller/**/*.{ts,tsx}", "apps/agent-cli/**/*.{ts,tsx}"],
+    {
+      patterns: [
+        {
+          group: ["@payasyouask/web", "@payasyouask/web/*"],
+          message: "Server code never imports the user app.",
+        },
+        {
+          group: ["@payasyouask/*", "!@payasyouask/core", "!@payasyouask/fiber"],
+          message:
+            "apps/service, apps/reseller and apps/agent-cli may depend on @payasyouask/core and @payasyouask/fiber only.",
+        },
+        packages(["react", "react-dom"], "Server code has no user interface."),
+        packages(
+          ["@nervosnetwork/fiber-js"],
+          "Servers reach their own fnn over JSON-RPC (@payasyouask/fiber), never the in-page node.",
+        ),
+        packages(
+          BROWSER_WALLET_MODULES,
+          "Server code never imports browser wallet connectors; use @ckb-ccc/shell.",
+        ),
+      ],
+    },
+  ),
   boundary(["apps/web/src/**/*.{ts,tsx}"], {
     patterns: [
       {
