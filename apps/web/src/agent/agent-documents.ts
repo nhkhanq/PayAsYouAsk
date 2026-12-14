@@ -1,5 +1,6 @@
 // The documents the agent finished, kept in this browser so a new run or a reload never loses one:
 // each can be opened again and downloaded as Word or PDF.
+import type { SyncedStore } from "#src/chat/chat-history.ts";
 
 export type SavedDocument = {
   readonly id: string;
@@ -23,6 +24,8 @@ export type DocumentStore = {
   readonly open: (id: string) => void;
   readonly close: () => void;
   readonly subscribe: (listener: () => void) => () => void;
+  /** For sync: every document as stored, and documents written back with their own times. */
+  readonly sync?: SyncedStore;
 };
 
 export const MAX_SAVED_DOCUMENTS = 30;
@@ -69,6 +72,11 @@ function readDocuments(text: string | null): SavedDocument[] {
   }
 }
 
+const toStored = (saved: SavedDocument): Record<string, unknown> => ({
+  ...saved,
+  spentShannons: saved.spentShannons.toString(),
+});
+
 export function createDocumentStore(storage: () => Storage, nowMs: () => number): DocumentStore {
   const listeners = new Set<() => void>();
   let documents: readonly SavedDocument[] | undefined;
@@ -94,12 +102,7 @@ export function createDocumentStore(storage: () => Storage, nowMs: () => number)
     let kept = next;
     for (;;) {
       try {
-        storage().setItem(
-          DOCUMENTS_KEY,
-          JSON.stringify(
-            kept.map((saved) => ({ ...saved, spentShannons: saved.spentShannons.toString() })),
-          ),
-        );
+        storage().setItem(DOCUMENTS_KEY, JSON.stringify(kept.map(toStored)));
         break;
       } catch {
         if (kept.length <= 1) break;
@@ -138,6 +141,19 @@ export function createDocumentStore(storage: () => Storage, nowMs: () => number)
       return () => {
         listeners.delete(listener);
       };
+    },
+    sync: {
+      exportItems: () =>
+        read().map((saved) => ({ id: saved.id, at: saved.createdAtMs, data: toStored(saved) })),
+      importItems(put, remove) {
+        const incoming = put.flatMap((value) => readDocument(value) ?? []);
+        const gone = new Set([...remove, ...incoming.map((saved) => saved.id)]);
+        if (openedId !== undefined && remove.includes(openedId)) openedId = undefined;
+        const next = [...incoming, ...read().filter((saved) => !gone.has(saved.id))].sort(
+          (a, b) => b.createdAtMs - a.createdAtMs,
+        );
+        write(next.slice(0, MAX_SAVED_DOCUMENTS));
+      },
     },
   };
 }

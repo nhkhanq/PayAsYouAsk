@@ -23,6 +23,17 @@ export type ChatHistory = {
   readonly save: (chatId: string, messages: readonly ChatMessage[]) => void;
   readonly remove: (chatId: string) => void;
   readonly subscribe: (listener: () => void) => () => void;
+  /** For sync: every saved chat as stored, and chats written back with their own times. */
+  readonly sync?: SyncedStore;
+};
+
+export type SyncedStore = {
+  readonly exportItems: () => readonly {
+    readonly id: string;
+    readonly at: number;
+    readonly data: unknown;
+  }[];
+  readonly importItems: (put: readonly unknown[], remove: readonly string[]) => void;
 };
 
 type SavedChat = {
@@ -237,6 +248,22 @@ export function createChatHistory(storage: () => Storage, nowMs: () => number): 
       return () => {
         listeners.delete(listener);
       };
+    },
+    sync: {
+      exportItems: () => {
+        const parsed = JSON.parse(toJson(read())) as {
+          chats: { id: string; updatedAtMs: number }[];
+        };
+        return parsed.chats.map((chat) => ({ id: chat.id, at: chat.updatedAtMs, data: chat }));
+      },
+      importItems(put, remove) {
+        const incoming = readChats(JSON.stringify({ chats: put }));
+        const gone = new Set([...remove, ...incoming.map((chat) => chat.id)]);
+        const next = [...incoming, ...read().filter((chat) => !gone.has(chat.id))].sort(
+          (a, b) => b.updatedAtMs - a.updatedAtMs,
+        );
+        write(next.slice(0, MAX_SAVED_CHATS));
+      },
     },
   };
 }

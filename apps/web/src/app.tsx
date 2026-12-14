@@ -5,6 +5,7 @@ import { BackupPrompt, useBackupState } from "#src/components/backup-prompt.tsx"
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { listenForHandover, takeNodeHere } from "#src/node/node-handover.ts";
 import { getNodeRuntime, getPageNodeStore, PAGE_NODE_LOCK_NAME } from "#src/node/node-runtime.ts";
+import { startPageSync } from "#src/sync/page-sync.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import type { RouteId } from "#src/routes.ts";
 import { AgentScreen } from "#src/screens/agent-screen.tsx";
@@ -81,7 +82,8 @@ export function App(): JSX.Element {
     void runtime.start();
     // Saved redemption progress goes on wherever the app reopens, not only on the redeem screen.
     void getPageRedeemSetup().resume();
-  }, [isLanding]);
+    if (!isCreditMode) startPageSync();
+  }, [isLanding, isCreditMode]);
 
   const Screen = route === "home" ? undefined : (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
 

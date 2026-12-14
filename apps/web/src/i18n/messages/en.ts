@@ -1129,4 +1129,23 @@ export const en = {
     "The service searches the web for your question and writes a short answer with the pages it used. You can read it, then attach it to your message.",
   "tools.query": "What to search for",
   "tools.queryPlaceholder": "Your question",
+  "wallet.safety.sync": "Sync across devices",
+  "wallet.safety.syncOn": "On",
+  "wallet.safety.syncOff": "Off",
+  "sync.title": "Sync across devices",
+  "sync.lead":
+    "Your chats, workspaces, documents and apps are sealed on this device with a key made from your wallet keys, then kept by the service. Another device restored from the same backup opens them; the service cannot read them.",
+  "sync.notSynced": "Pictures, spending, limits and your channel stay on this device.",
+  "sync.toggle": "Sync this device",
+  "sync.now": "Sync now",
+  "sync.status.off": "Sync is off on this device.",
+  "sync.status.unavailable": "Sync starts once this device has a wallet.",
+  "sync.status.syncing": "Syncing…",
+  "sync.status.synced": "Synced at {time}.",
+  "sync.status.syncedCut":
+    "Synced at {time}. The oldest items did not fit and stay on this device only.",
+  "sync.error.unreachable": "We can't reach the service yet. We'll try again.",
+  "sync.error.unreadable":
+    "The synced copy can't be opened with this device's keys. Nothing here was changed.",
+  "sync.error.refused": "The service did not keep this sync. We'll try again.",
 } as const;

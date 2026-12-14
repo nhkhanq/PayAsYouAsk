@@ -87,6 +87,12 @@ import {
   type WithdrawRefusalCode,
 } from "#src/wallet/withdraw.ts";
 import { PageHeader } from "#src/components/page-header.tsx";
+import { PAGE_SYNC_CONTROLS } from "#src/sync/page-sync.ts";
+import {
+  SyncSection,
+  useSyncControlsStatus,
+  type SyncControls,
+} from "#src/screens/sync-section.tsx";
 
 export type WalletServices = {
   readonly runtime: Pick<NodeRuntime, "getStatus" | "subscribe" | "stop">;
@@ -114,6 +120,7 @@ export type WalletServices = {
   readonly intervals: WalletIntervals;
   /** Absent when the reseller's node is not configured: funding from JoyID is unavailable. */
   readonly funding?: FundFromJoyIdDeps;
+  readonly sync?: SyncControls;
 };
 
 export type WalletIntervals = { readonly resumeDelayMs: number; readonly sweep: SweepIntervals };
@@ -195,6 +202,7 @@ function createPageServices(): WalletServices {
   const session = getPageChatSession();
   return {
     ...(funding === undefined ? {} : { funding }),
+    sync: PAGE_SYNC_CONTROLS,
     limits: {
       store: getPageSpendingStore(),
       models: () => {
@@ -260,7 +268,7 @@ function Result(props: {
   );
 }
 
-type SheetId = "fund" | "withdraw" | "backup" | "restore" | "clear" | "limits";
+type SheetId = "fund" | "withdraw" | "backup" | "restore" | "clear" | "limits" | "sync";
 
 const SHEET_TITLES: Readonly<Record<SheetId, string>> = {
   fund: "fund-title",
@@ -269,6 +277,7 @@ const SHEET_TITLES: Readonly<Record<SheetId, string>> = {
   restore: "restore-title",
   clear: "clear-title",
   limits: "limits-title",
+  sync: "sync-title",
 };
 
 const NODE_ID_SHOWN_CHARS = 10;
@@ -292,6 +301,21 @@ function ActionTile(props: {
     >
       {props.label}
     </Button>
+  );
+}
+
+function SyncRow(props: {
+  readonly controls: SyncControls;
+  readonly onOpen: () => void;
+}): JSX.Element {
+  const { t } = useI18n();
+  const isOn = useSyncControlsStatus(props.controls).state !== "off";
+  return (
+    <SafetyRow
+      label={t("wallet.safety.sync")}
+      badge={{ text: t(isOn ? "wallet.safety.syncOn" : "wallet.safety.syncOff"), isDone: isOn }}
+      onOpen={props.onOpen}
+    />
   );
 }
 
@@ -440,6 +464,14 @@ export function WalletScreen({
               }}
             />
           )}
+          {services.sync === undefined ? null : (
+            <SyncRow
+              controls={services.sync}
+              onOpen={() => {
+                setSheet("sync");
+              }}
+            />
+          )}
           <SafetyRow
             label={t("wallet.safety.restore")}
             onOpen={() => {
@@ -479,6 +511,11 @@ export function WalletScreen({
             nowMs={services.nowMs}
             spendsKey={sheet ?? ""}
           />
+        </Sheet>
+      )}
+      {services.sync === undefined ? null : (
+        <Sheet {...sheetProps("sync")}>
+          <SyncSection controls={services.sync} />
         </Sheet>
       )}
       <Sheet {...sheetProps("clear")}>

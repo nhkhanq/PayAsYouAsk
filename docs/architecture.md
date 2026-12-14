@@ -79,9 +79,28 @@ a preferred model each), up to six starting prompts and an optional daily budget
 - **Budgets:** a workspace's daily budget counts every message and tool use made in it, on top of the wallet's own
   limits, which always apply.
 
-Limits of the first version: a workspace lives on one device and is never shared or synced; there is no retrieval over
+Limits of the first version: a workspace is never shared with another person (it syncs across the user's own devices,
+below); there is no retrieval over
 large documents; agents do not talk to each other or act for the user; a tool payment that is not settled is not
 resumed after a reload.
+
+## Syncing across devices
+
+Chats, workspaces, agent documents and built apps follow the user to another device restored from the same key
+backup. They are sealed on the device before they leave it:
+
+- **Keys:** two keys are derived with HKDF-SHA256 from the in-page node's key: a seal key, which never leaves the
+  device, and a token. The service stores the record under the SHA-256 of the token, so a stolen database holds no
+  token either.
+- **Seal:** the snapshot is compressed, then sealed with XChaCha20-Poly1305 under a fresh random nonce. The service
+  sees a record id, its size and when it changes; it cannot read or change the contents without the device noticing.
+- **Merge:** each item carries the time it last changed; the newer copy wins. A deletion is kept for 60 days so a
+  device that comes back later does not bring the item back. A write that crosses another device's is refused by
+  version and merged again.
+- **Size:** one record holds at most 2 MiB sealed; when it would not fit, the oldest apps, then documents, then chats
+  stay on their device only, and the app says so. Writes are rate-limited per record.
+- **Not synced:** pictures, spending history, spending limits and the channel itself stay on the device. Sync can be
+  turned off per device in the wallet. Credit mode has no node key and does not sync.
 
 ## Withdrawing and recovering
 

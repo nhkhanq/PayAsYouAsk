@@ -399,14 +399,20 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
 }
 
 let pageBuilder: PageBuilder | undefined;
+let pageBuilderStore: BuilderStore | undefined;
+
+export function getPageBuilderStore(): BuilderStore {
+  pageBuilderStore ??=
+    typeof indexedDB === "undefined"
+      ? createMemoryBuilderStore()
+      : createIndexedDbBuilderStore(indexedDB);
+  return pageBuilderStore;
+}
 
 export function getPageBuilder(): PageBuilder {
   pageBuilder ??= createPageBuilder({
     session: getPageChatSession(),
-    store:
-      typeof indexedDB === "undefined"
-        ? createMemoryBuilderStore()
-        : createIndexedDbBuilderStore(indexedDB),
+    store: getPageBuilderStore(),
     check: (files) => {
       const { html, problems } = bundleProject(files, { isPreview: true });
       return checkInPagePreview(html).then((errors) => [...problems, ...errors]);
