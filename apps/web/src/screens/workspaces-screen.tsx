@@ -5,7 +5,6 @@ import { classNames } from "#src/class-names.ts";
 import { ConfirmDelete } from "#src/components/confirm-delete.tsx";
 import { Icon } from "#src/components/icon.tsx";
 import { PageHeader } from "#src/components/page-header.tsx";
-import { WorkspaceMark } from "#src/components/workspace-switcher.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import { routeHref, type RouteId } from "#src/routes.ts";
@@ -52,7 +51,6 @@ export function WorkspacesScreen(): JSX.Element {
               }}
             >
               <span className={styles.name}>
-                <WorkspaceMark workspace={workspace} />
                 <span className={styles.nameText}>{workspace.name}</span>
               </span>
               {workspace.domain.trim() === "" ? null : (

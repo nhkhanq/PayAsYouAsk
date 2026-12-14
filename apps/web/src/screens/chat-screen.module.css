@@ -879,12 +879,6 @@
   font-weight: var(--weight-bold);
 }
 
-.heroEmoji {
-  display: inline-flex;
-  font-size: 48px;
-  line-height: 1;
-}
-
 .heroAgents {
   margin: 0;
   color: var(--text-subtle);

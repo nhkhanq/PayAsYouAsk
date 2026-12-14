@@ -55,7 +55,6 @@ import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/chat-screen.module.css";
 import { MentionList, mentionOptions, withMention } from "#src/components/mention-list.tsx";
 import { ToolDialog, TOOL_KEYS } from "#src/components/tool-dialog.tsx";
-import { WorkspaceMark } from "#src/components/workspace-switcher.tsx";
 import { getPageToolRunner, useToolQuotes } from "#src/tools/page-tools.ts";
 import type { ToolName, ToolQuote } from "#src/tools/tool-client.ts";
 import { isToolBusy, type ToolRunner, type ToolRunState } from "#src/tools/tool-run.ts";
@@ -164,9 +163,6 @@ const SUGGESTIONS: readonly MessageKey[] = [
   "chat.suggestion.email",
 ];
 
-const workspaceLabel = (workspace: Workspace): string =>
-  workspace.icon === "" ? workspace.name : `${workspace.icon} ${workspace.name}`;
-
 const escapeRegExp = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 let pageChatServices: ChatServices | undefined;
@@ -272,7 +268,7 @@ function PromptTags({
     <>
       {workspace === undefined ? null : (
         <Tag className={classNames(styles.bubbleTag)} data-workspace-tag={workspace.id}>
-          {workspaceLabel(workspace)}
+          {workspace.name}
         </Tag>
       )}
       {isDocumentPrompt(prompt) ? (
@@ -505,12 +501,7 @@ function ModeSelect({
         },
         ...own.map((workspace) => ({
           value: workspace.id,
-          label: (
-            <span className={styles.modeOption}>
-              <WorkspaceMark workspace={workspace} />
-              {workspace.name}
-            </span>
-          ),
+          label: <span className={styles.modeOption}>{workspace.name}</span>,
         })),
       ]}
       onChange={(id: string) => {
@@ -538,7 +529,6 @@ function HeroModes({ own }: { readonly own: readonly Workspace[] }): JSX.Element
                 open(workspace.id);
               }}
             >
-              <WorkspaceMark workspace={workspace} />
               {workspace.name}
             </Button>
           </li>
@@ -565,15 +555,7 @@ function Hero({
       <Welcome
         variant="borderless"
         className={classNames(styles.welcomeCard)}
-        icon={
-          isOwn && workspace.icon !== "" ? (
-            <span className={styles.heroEmoji} aria-hidden="true">
-              {workspace.icon}
-            </span>
-          ) : (
-            <LogoMark size={56} mood="blink" />
-          )
-        }
+        icon={<LogoMark size={56} mood="blink" />}
         title={isOwn ? workspace.name : t("chat.hero")}
         description={
           isOwn

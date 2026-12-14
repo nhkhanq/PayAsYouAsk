@@ -7,17 +7,7 @@ import { useI18n } from "#src/i18n/i18n-context.tsx";
 import { routeHref } from "#src/routes.ts";
 import { useWorkspaces } from "#src/workspace/page-workspaces.ts";
 import { pageSwitchPorts, switchWorkspace } from "#src/workspace/switch-workspace.ts";
-import { isPersonal, PERSONAL_ID, type Workspace } from "#src/workspace/workspace.ts";
-
-export function WorkspaceMark({ workspace }: { readonly workspace: Workspace }): JSX.Element {
-  return workspace.icon === "" ? (
-    <Icon name="folder" size={16} />
-  ) : (
-    <span className={styles.emoji} aria-hidden="true">
-      {workspace.icon}
-    </span>
-  );
-}
+import { isPersonal, PERSONAL_ID } from "#src/workspace/workspace.ts";
 
 export function useLeaveWorkspace(): () => boolean {
   const { t } = useI18n();
@@ -48,7 +38,6 @@ export function OpenWorkspace({
         aria-current={isCurrent ? "true" : undefined}
         onClick={onPick}
       >
-        <WorkspaceMark workspace={opened} />
         <span className={styles.name}>{opened.name}</span>
       </a>
       <Button

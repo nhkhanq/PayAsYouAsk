@@ -275,16 +275,6 @@ function Editor(props: {
     <div className={styles.editor}>
       <Card className={classNames(styles.section)}>
         <div className={styles.row}>
-          <label className={styles.iconField}>
-            <span>{t("workspace.icon")}</span>
-            <Input
-              value={draft.icon}
-              maxLength={4}
-              onChange={(event) => {
-                change({ icon: event.target.value });
-              }}
-            />
-          </label>
           <label className={styles.grow}>
             <span>{t("workspace.name")}</span>
             <Input

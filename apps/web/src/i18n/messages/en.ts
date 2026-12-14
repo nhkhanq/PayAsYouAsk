@@ -999,7 +999,6 @@ export const en = {
   "workspace.template.marketing": "Copy, SEO plans and social pictures in your brand voice.",
   "workspace.template.selling": "Product pages, shop designs and replies to customers.",
   "workspace.template.research": "Research, summaries and reports that name their sources.",
-  "workspace.icon": "Icon",
   "workspace.name": "Name",
   "workspace.namePlaceholder": "Crypto research",
   "workspace.domain": "Field",
