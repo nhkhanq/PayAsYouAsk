@@ -36,6 +36,7 @@ import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
 import { createPageFetcher } from "#src/safe-fetch.ts";
 import { createTools, toolQuoteTable, type Summarizer } from "#src/tools.ts";
+import { createSyncFiles, createSyncStore, DEFAULT_SYNC_LIMITS } from "#src/sync-store.ts";
 import { createOpenRouterWebSearcher, type WebSearcher } from "#src/web-search.ts";
 import {
   createChatProbe,
@@ -74,6 +75,7 @@ import {
   serveFromGateway,
   type ServeFreeTry,
   type ToolsOptions,
+  type SyncOptions,
 } from "#src/server.ts";
 import { createUsageLedger, type UsageState } from "#src/usage-ledger.ts";
 import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
@@ -276,6 +278,21 @@ function readCreditState(config: ServiceConfig): CreditState | undefined {
         `Check or move CREDIT_FILE ${config.creditFile}\n`,
     );
     process.exitCode = 1;
+    return undefined;
+  }
+}
+
+// Without a usable folder, sync is not offered: snapshots kept only in memory would vanish on a
+// restart while the devices believed them saved.
+function syncFor(config: ServiceConfig, logger: Logger): SyncOptions | undefined {
+  try {
+    mkdirSync(config.syncDir, { recursive: true, mode: 0o700 });
+    return {
+      store: createSyncStore({ files: createSyncFiles(config.syncDir) }),
+      maxBytes: DEFAULT_SYNC_LIMITS.maxBytes,
+    };
+  } catch (error) {
+    logger.error("sync folder unusable; sync not offered", { error });
     return undefined;
   }
 }
@@ -755,6 +772,7 @@ function main(): void {
       now: nowMs,
       randomBytes: randomUint8,
     });
+  const sync = syncFor(config, logger);
   const server = createServiceServer({
     logger,
     probeNode,
@@ -771,6 +789,7 @@ function main(): void {
     resolveModel,
     promptMaxBytesOf,
     shares: shareStoreFor(config, logger),
+    ...(sync === undefined ? {} : { sync }),
     ...(tools === undefined ? {} : { tools }),
     freeTries: {
       ledger,

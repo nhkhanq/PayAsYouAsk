@@ -7,6 +7,7 @@ import {
   isPromptWithinCap,
   parseCreditKey,
   PROMPT_MAX_BYTES,
+  syncIdOfToken,
   type L402Grant,
 } from "@payasyouask/core";
 import {
@@ -37,6 +38,7 @@ import { ModerationUnavailableError, type Moderation } from "#src/moderation.ts"
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
 import { SHARE_ID_PATTERN, type ShareRefusalCode, type ShareStore } from "#src/share-store.ts";
+import type { SyncStore } from "#src/sync-store.ts";
 import type { Tool, ToolOutput } from "#src/tools.ts";
 import { clientKeyFromHeader, clientKeyOf, isLocalAddress } from "#src/client-address.ts";
 import type { ChannelRoutesResult } from "#src/channel-routes.ts";
@@ -136,9 +138,13 @@ export type ServiceServerOptions = {
   readonly promptMaxBytesOf?: (model: string) => number;
   /** Without it, the `/v1/shares` routes do not exist. */
   readonly shares?: ShareStore;
+  /** Without it, `/v1/sync` does not exist. */
+  readonly sync?: SyncOptions;
   /** Without it, the `/v1/tools` routes do not exist. */
   readonly tools?: ToolsOptions;
 };
+
+export type SyncOptions = { readonly store: SyncStore; readonly maxBytes: number };
 
 /** Paid tools for agents: a gate and a quote book of their own, priced by tool name. */
 export type ToolsOptions = {
@@ -221,6 +227,64 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
     "cache-control": "no-store",
   });
   response.end(JSON.stringify(body));
+}
+
+const SYNC_AUTH_PATTERN = /^Sync ([A-Za-z0-9_-]{43})$/;
+const SYNC_VERSION_PATTERN = /^\d{1,9}$/;
+const SYNC_REFUSAL_STATUS = {
+  SYNC_VERSION_CONFLICT: 409,
+  SYNC_RATE_LIMITED: 429,
+  SYNC_FULL: 507,
+} as const;
+
+// A sealed snapshot is opaque bytes: the service checks the token's form, the size and the version.
+async function syncRoute(
+  sync: SyncOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+  logger: Logger,
+): Promise<void> {
+  const token = SYNC_AUTH_PATTERN.exec(request.headers.authorization ?? "")?.[1];
+  const id = token === undefined ? undefined : syncIdOfToken(token);
+  if (id === undefined) {
+    sendJson(response, 401, { error: "SYNC_TOKEN_INVALID" });
+    return;
+  }
+  if (request.method === "GET") {
+    const record = sync.store.get(id);
+    response.writeHead(record === undefined ? 204 : 200, {
+      "content-type": "application/octet-stream",
+      "cache-control": "no-store",
+      "x-sync-version": String(record?.version ?? 0),
+    });
+    response.end(record === undefined ? undefined : Buffer.from(record.bytes));
+    return;
+  }
+  const base = request.headers["x-sync-base-version"];
+  if (typeof base !== "string" || !SYNC_VERSION_PATTERN.test(base)) {
+    sendJson(response, 400, { error: "SYNC_VERSION_INVALID" });
+    return;
+  }
+  const body = await readBody(request, sync.maxBytes);
+  if (body === undefined) {
+    sendJson(response, 413, { error: "SYNC_TOO_LARGE" });
+    return;
+  }
+  if (body.length === 0) {
+    sendJson(response, 400, { error: "SYNC_EMPTY" });
+    return;
+  }
+  const result = sync.store.put(id, Number(base), new Uint8Array(body), Date.now());
+  if ("refuse" in result) {
+    logger.info("sync refused", { code: result.refuse, record: id.slice(0, 8) });
+    sendJson(response, SYNC_REFUSAL_STATUS[result.refuse], {
+      error: result.refuse,
+      ...("version" in result ? { version: result.version } : {}),
+    });
+    return;
+  }
+  logger.info("synced", { record: id.slice(0, 8), version: result.ok.version, bytes: body.length });
+  sendJson(response, 200, { version: result.ok.version });
 }
 
 type Reply = {
@@ -1440,6 +1504,13 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       const node = await probeWithin(options.probeNode, healthProbeTimeoutMs);
       sendJson(response, node === "reachable" ? 200 : 503, { service: "ok", node });
       return;
+    }
+    const { sync } = options;
+    if (sync !== undefined && path === "/v1/sync") {
+      if (request.method === "GET" || request.method === "PUT") {
+        await syncRoute(sync, request, response, logger);
+        return;
+      }
     }
     const { shares } = options;
     if (shares !== undefined && request.method === "POST" && path === "/v1/shares") {

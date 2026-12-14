@@ -137,3 +137,14 @@ export {
   promptByteLength,
   tokenCostUsdMicros,
 } from "#src/use-pricing.ts";
+export {
+  openSnapshot,
+  sealSnapshot,
+  SYNC_ID_PATTERN,
+  SYNC_NONCE_BYTES,
+  SYNC_TOKEN_PATTERN,
+  SyncInputError,
+  syncIdOfToken,
+  syncKeysOf,
+  type SyncKeys,
+} from "#src/sync-seal.ts";

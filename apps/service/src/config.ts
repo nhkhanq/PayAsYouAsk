@@ -33,6 +33,8 @@ export type ServiceConfig = {
   readonly creditFile: string;
   /** Where shared apps are kept, one file each, until they expire. */
   readonly shareDir: string;
+  /** Where sealed sync snapshots are kept. */
+  readonly syncDir: string;
   readonly topUpLimits: TopUpLimits;
   readonly usageLimits: LedgerLimits;
   /** Paid calls per tool per UTC day; 0 takes the tools off sale. Counted in memory only. */
@@ -102,6 +104,7 @@ const DEFAULT_USAGE_FILE = "data/usage.json";
 const DEFAULT_USED_TOKENS_FILE = "data/used-tokens.json";
 const DEFAULT_CREDIT_FILE = "data/credit.json";
 const DEFAULT_SHARE_DIR = "data/shares";
+const DEFAULT_SYNC_DIR = "data/sync";
 const DEFAULT_CREDIT_CAP_USD_CENTS = 1000;
 const CREDIT_CAP_USD_CENTS_RANGE = { min: 1, max: 100_000 };
 // A reseller pays a top-up within seconds; these bound top-ups asked for and never paid.
@@ -558,6 +561,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     creditCapUsdCents: readCreditCapUsdCents(env),
     creditFile: optional(env, "CREDIT_FILE") ?? DEFAULT_CREDIT_FILE,
     shareDir: optional(env, "SHARE_DIR") ?? DEFAULT_SHARE_DIR,
+    syncDir: optional(env, "SYNC_DIR") ?? DEFAULT_SYNC_DIR,
     topUpLimits: {
       unpaidPerClient: readPositiveCount(
         env,
