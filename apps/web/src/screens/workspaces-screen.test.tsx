@@ -68,6 +68,39 @@ describe("workspaces screen", () => {
     expect(getPageWorkspaces().opened().id).toBe(SHOP.id);
     expect(window.location.hash).toBe("#/chat");
   });
+
+  it("asks before deleting a workspace, and keeps it when the user cancels", async () => {
+    render(<WorkspacesScreen />);
+    const remove = (): void => {
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-action="workspace-delete"]')?.click();
+      });
+    };
+    remove();
+    const dialog = document.querySelector(".ant-modal");
+    expect(dialog?.textContent).toContain("Shop");
+    act(() => {
+      [...document.querySelectorAll<HTMLButtonElement>(".ant-modal button")]
+        .find((button) => button.textContent === "Keep it")
+        ?.click();
+    });
+    expect(
+      getPageWorkspaces()
+        .list()
+        .some((listed) => listed.id === SHOP.id),
+    ).toBe(true);
+
+    remove();
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-action="confirm-delete"]')?.click();
+      await Promise.resolve();
+    });
+    expect(
+      getPageWorkspaces()
+        .list()
+        .some((listed) => listed.id === SHOP.id),
+    ).toBe(false);
+  });
 });
 
 describe("open workspace in the menu", () => {

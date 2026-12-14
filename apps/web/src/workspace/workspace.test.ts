@@ -140,14 +140,22 @@ describe("agent skills", () => {
     ...WORKSPACE,
     agents: [
       { id: "a", name: "Analyst", role: "Read numbers.", skills: ["web-search", "charts"] },
-      { id: "b", name: "Writer", role: "Write.", skills: ["fetch-page"] },
+      { id: "b", name: "Writer", role: "Write.", skills: ["summarize-page"] },
     ],
   };
 
   it("are the named agent's own, or every agent's when none is named", () => {
-    expect(skillsOf(skilled, skilled.agents[1])).toEqual(["fetch-page"]);
-    expect(skillsOf(skilled)).toEqual(["web-search", "fetch-page", "charts"]);
+    expect(skillsOf(skilled, skilled.agents[1])).toEqual(["summarize-page"]);
+    expect(skillsOf(skilled)).toEqual(["web-search", "summarize-page", "charts"]);
     expect(skillsOf(WORKSPACE)).toEqual([]);
+  });
+
+  it("read a saved page reader as the page summarizer", () => {
+    const saved = readWorkspace({
+      ...WORKSPACE,
+      agents: [{ id: "c", name: "Old", role: "Read.", skills: ["fetch-page", "unknown"] }],
+    });
+    expect(saved?.agents[0]?.skills).toEqual(["summarize-page"]);
   });
 
   it("put the chart instruction in the context only when charts are a skill", () => {

@@ -68,6 +68,7 @@ import {
   mentionedAgent,
   PERSONAL_ID,
   skillsOf,
+  type SkillId,
   workspaceContext,
   type Workspace,
   type WorkspaceAgent,
@@ -84,6 +85,8 @@ export type ChatServices = {
 
 const IDLE_TOOL: ToolRunState = { status: "idle" };
 const noToolSubscribe = (): (() => void) => () => undefined;
+
+const MENU_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>(["web-search", "summarize-page"]);
 
 function useToolState(runner: ToolRunner | undefined): ToolRunState {
   const read = (): ToolRunState => runner?.getState() ?? IDLE_TOOL;
@@ -617,7 +620,7 @@ function SkillBar({
   isDisabled,
   onRun,
 }: {
-  readonly skills: readonly ToolName[];
+  readonly skills: readonly Exclude<SkillId, "charts">[];
   readonly quotes: readonly ToolQuote[] | undefined;
   readonly isDisabled: boolean;
   readonly onRun: (skill: ToolName) => void;
@@ -637,7 +640,6 @@ function SkillBar({
               data-skill={skill}
               disabled={isDisabled || isMissing}
               title={t(isMissing ? "chat.skillMissing" : SKILL_KEYS[skill].hint)}
-              icon={<Icon name="bolt" size={14} />}
               onClick={() => {
                 onRun(skill);
               }}
@@ -772,12 +774,13 @@ export function ChatScreen({
   };
   const own = workspaces.list.filter((listed) => !isPersonal(listed));
   const toolSkills = skillsOf(opened, mention).filter(
-    (skill): skill is ToolName => skill !== "charts",
+    (skill): skill is Exclude<SkillId, "charts"> => skill !== "charts",
   );
   const hasSkillBar =
     !isPersonal(opened) && !isHandedOff && toolSkills.length > 0 && services.tools !== undefined;
   const [isToolsWanted, setIsToolsWanted] = useState(false);
   const toolQuotes = useToolQuotes((isToolsWanted || hasSkillBar) && services.tools !== undefined);
+  const menuTools = (toolQuotes ?? []).filter((listed) => MENU_TOOLS.has(listed.name));
   const [pickedTool, setPickedTool] = useState<ToolQuote>();
   const [pendingSkill, setPendingSkill] = useState<ToolName>();
   if (pendingSkill !== undefined && toolQuotes !== undefined) {
@@ -896,16 +899,15 @@ export function ChatScreen({
         setIsDocumentMode(!isDocumentMode);
       },
     },
-    ...(toolQuotes === undefined || toolQuotes.length === 0
+    ...(menuTools.length === 0
       ? []
       : [
           { type: "divider" as const },
           {
             type: "group" as const,
             label: t("tools.menu"),
-            children: toolQuotes.map((listed) => ({
+            children: menuTools.map((listed) => ({
               key: `tool-${listed.name}`,
-              icon: <Icon name="bolt" size={18} />,
               disabled: state.hasPending || isToolPaying,
               label: (
                 <span className={styles.toolLabel}>

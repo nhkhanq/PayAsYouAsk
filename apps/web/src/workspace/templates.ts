@@ -23,7 +23,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
     id: "crypto",
     draft: {
       name: "Crypto & DeFi",
-      icon: "🪙",
+      icon: "",
       domain: "Crypto and decentralised finance",
       instructions:
         "You explain crypto markets, tokens and DeFi protocols in plain words, with the risks " +
@@ -50,7 +50,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
         }),
         agent({
           name: "Risk Checker",
-          skills: ["web-search", "fetch-page"],
+          skills: ["web-search", "summarize-page"],
           role:
             "List the risks of what the user describes: smart contract, custody, liquidity, " +
             "scams and regulation. Rank them and say how to check each one.",
@@ -73,7 +73,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
     id: "programming",
     draft: {
       name: "Programming",
-      icon: "💻",
+      icon: "",
       domain: "Software development",
       instructions:
         "You are a senior engineer. Read any attached code as the context of the question. " +
@@ -83,7 +83,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
       agents: [
         agent({
           name: "Code Reviewer",
-          skills: ["fetch-page"],
+          skills: ["summarize-page"],
           role:
             "Review the attached code: correctness first, then security, then clarity. Quote " +
             "the line, say why it is wrong and show the fix.",
@@ -118,7 +118,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
     id: "marketing",
     draft: {
       name: "Marketing & Content",
-      icon: "📣",
+      icon: "",
       domain: "Marketing, copywriting and social media",
       instructions:
         "You write marketing that sounds like the brand in the notes and speaks to its audience. " +
@@ -128,7 +128,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
       agents: [
         agent({
           name: "Copywriter",
-          skills: ["fetch-page"],
+          skills: ["summarize-page"],
           role: "Write headlines, posts, emails and ads in the brand voice, short and concrete.",
           model: "claude-sonnet-5.5",
         }),
@@ -162,7 +162,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
     id: "selling",
     draft: {
       name: "Online selling",
-      icon: "🛍️",
+      icon: "",
       domain: "Online shop and e-commerce",
       instructions:
         "You help run a small online shop. Use the products and policies in the notes as the " +
@@ -172,7 +172,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
       agents: [
         agent({
           name: "Product Writer",
-          skills: ["fetch-page"],
+          skills: ["summarize-page"],
           role:
             "Write product titles and descriptions that are accurate, scannable and searchable: " +
             "benefits, details, size and care.",
@@ -207,7 +207,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
     id: "research",
     draft: {
       name: "Research & News",
-      icon: "🔎",
+      icon: "",
       domain: "Research, news and reports",
       instructions:
         "You research carefully. Separate what is known from what is claimed, say how recent " +
@@ -225,7 +225,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
         }),
         agent({
           name: "Summarizer",
-          skills: ["summarize-page", "fetch-page"],
+          skills: ["summarize-page"],
           role: "Summarize the attached page or text in five bullet points and one sentence.",
           model: "claude-haiku-5.5",
         }),

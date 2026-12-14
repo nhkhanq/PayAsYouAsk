@@ -1107,9 +1107,6 @@ export const en = {
   "skill.webSearch": "Search the web",
   "skill.webSearchHint":
     "Searches the web for your question and attaches an answer with its sources before you send. Paid per search; the price is shown first.",
-  "skill.fetchPage": "Read a page",
-  "skill.fetchPageHint":
-    "Reads the link in your message and attaches its text. Paid per page; the price is shown first.",
   "skill.summarizePage": "Summarize a page",
   "skill.summarizePageHint":
     "Summarizes the link in your message and attaches the summary. Paid per page; the price is shown first.",
@@ -1148,4 +1145,5 @@ export const en = {
   "sync.error.unreadable":
     "The synced copy can't be opened with this device's keys. Nothing here was changed.",
   "sync.error.refused": "The service did not keep this sync. We'll try again.",
+  "workspaces.delete": "Delete {name}",
 } as const;

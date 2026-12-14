@@ -501,10 +501,7 @@ function TemplatePicker({
                 onPick(template.draft);
               }}
             >
-              <span className={styles.templateName}>
-                <span aria-hidden="true">{template.draft.icon}</span>
-                {template.draft.name}
-              </span>
+              <span className={styles.templateName}>{template.draft.name}</span>
               <span className={styles.templateText}>{t(TEMPLATE_KEYS[template.id])}</span>
               <span className={styles.templateAgents}>
                 {template.draft.agents.map((agent) => agent.name).join(" · ")}
@@ -521,10 +518,7 @@ function TemplatePicker({
               onPick(BLANK);
             }}
           >
-            <span className={styles.templateName}>
-              <Icon name="plus" size={16} />
-              {t("workspace.blank")}
-            </span>
+            <span className={styles.templateName}>{t("workspace.blank")}</span>
             <span className={styles.templateText}>{t("workspace.blankText")}</span>
           </button>
         </li>
