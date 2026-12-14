@@ -20,12 +20,13 @@ function fakeSession(outcomes: ChatMessage["status"][]) {
   };
   let checks = 0;
   const setStatus = (status: ChatMessage["status"]): void => {
-    const [first] = state.messages;
+    const first = state.messages.at(-1);
     if (first === undefined) return;
     const isDone = status === "done";
     state = {
       ...state,
       messages: [
+        ...state.messages.slice(0, -1),
         {
           ...first,
           status,
@@ -44,7 +45,15 @@ function fakeSession(outcomes: ChatMessage["status"][]) {
       state = {
         ...state,
         messages: [
-          { id: "m1", model: "auto", prompt, status: "paying", answer: "", isSimulated: false },
+          ...state.messages,
+          {
+            id: `m${String(state.messages.length + 1)}`,
+            model: "auto",
+            prompt,
+            status: "paying",
+            answer: "",
+            isSimulated: false,
+          },
         ],
       };
       setStatus(outcomes.shift() ?? "not-yet");
@@ -99,6 +108,21 @@ describe("askSession", () => {
     );
     expect(checks()).toBe(0);
     expect(answer.status).toBe("unknown");
+  });
+
+  it("asks a step again once when its payment failed and nothing was charged", async () => {
+    const { session } = fakeSession(["not-paid", "done"]);
+    let sends = 0;
+    const answer = await askSession(
+      session,
+      () => {
+        sends += 1;
+        return session.send("hello");
+      },
+      () => Promise.resolve(true),
+    );
+    expect(sends).toBe(2);
+    expect(answer.status).toBe("done");
   });
 
   it("never sends again a payment that may have gone out", async () => {

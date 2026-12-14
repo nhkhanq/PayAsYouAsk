@@ -24,7 +24,12 @@ import type {
   CreditWaitCode,
   TopUpRefusalCode,
 } from "#src/credit-topups.ts";
-import type { GeneratedImage, ImageGenerator } from "#src/image-generator.ts";
+import {
+  isImageAspectRatio,
+  type GeneratedImage,
+  type ImageAspectRatio,
+  type ImageGenerator,
+} from "#src/image-generator.ts";
 import type { ImageContentRefusal, ImageJobs } from "#src/image-jobs.ts";
 import type { AuthorizeResult, ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
@@ -586,6 +591,17 @@ function parseChatRequest(
   return isPromptWithinCap(prompt, promptMaxBytesOf(model)) ? { model, prompt } : "PROMPT_TOO_LONG";
 }
 
+/** The image's shape, if the body names one; part of the body, so bound to its request hash. */
+function aspectRatioOf(body: Buffer): ImageAspectRatio | undefined | "BODY_INVALID" {
+  const parsed: unknown = JSON.parse(body.toString("utf8"));
+  const value =
+    typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>).aspectRatio
+      : undefined;
+  if (value === undefined) return undefined;
+  return isImageAspectRatio(value) ? value : "BODY_INVALID";
+}
+
 type CreditRefusalCode = TopUpRefusalCode | ConfirmRefusalCode | SpendRefusalCode;
 
 const CREDIT_REFUSAL_STATUS: Readonly<
@@ -1017,6 +1033,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
     const imageRequest = parseChatRequest(body);
     if (typeof imageRequest === "string") return bodyRefusal(imageRequest);
+    const aspectRatio = aspectRatioOf(body);
+    if (aspectRatio === "BODY_INVALID") return bodyRefusal(aspectRatio);
     const refused = await screenPrompt(imageRequest.prompt, logger);
     if (refused !== undefined) return refused;
     const client = clientOf(request, logger);
@@ -1035,7 +1053,11 @@ export function createServiceServer(options: ServiceServerOptions): Server {
         { creditKey, model: imageRequest.model, ...(client === undefined ? {} : { client }) },
         async (use) => {
           const generated = await images.generate(
-            { model: use.model, prompt: imageRequest.prompt },
+            {
+              model: use.model,
+              prompt: imageRequest.prompt,
+              ...(aspectRatio === undefined ? {} : { aspectRatio }),
+            },
             controller.signal,
           );
           // The caller left or the time ran out: an image nobody receives is not charged.
@@ -1226,6 +1248,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
     const imageRequest = parseChatRequest(body);
     if (typeof imageRequest === "string") return bodyRefusal(imageRequest);
+    const aspectRatio = aspectRatioOf(body);
+    if (aspectRatio === "BODY_INVALID") return bodyRefusal(aspectRatio);
     const header = request.headers["idempotency-key"];
     const idempotencyKey = header === undefined ? undefined : String(header);
     if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
@@ -1236,6 +1260,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const client = clientOf(request, logger);
     const result = await images.challenge({
       ...imageRequest,
+      ...(aspectRatio === undefined ? {} : { aspectRatio }),
       bodyHash: createHash("sha256").update(body).digest("hex"),
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       ...(client === undefined ? {} : { client }),

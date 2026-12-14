@@ -46,7 +46,14 @@ export type AgentStep = {
 };
 
 export type AgentStopReason =
-  "done" | "user" | "budget" | "step-cap" | "no-price" | "step-failed" | "plan-unreadable";
+  | "done"
+  | "user"
+  | "budget"
+  | "step-cap"
+  | "no-price"
+  | "step-failed"
+  | "step-not-charged"
+  | "plan-unreadable";
 
 /** "document": each step writes one section, and the run ends as a Word or PDF file. */
 export type AgentOutput = "answer" | "document";
@@ -295,6 +302,8 @@ function createRunner(
       });
     }
     const step = state.steps[index];
+    // Not charged is final and costs nothing: only a step that may have been paid is checked in Chat.
+    if (step?.status === "not-charged") return "step-not-charged";
     if (step?.status !== "done") return "step-failed";
     return answer.status === "done" && answer.isCut === true ? { ...step, isCut: true } : step;
   };

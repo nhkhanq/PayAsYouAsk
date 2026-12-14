@@ -10,6 +10,11 @@ import { Button, Card, Select } from "antd";
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import type { QuoteView } from "#src/chat/chat-session.ts";
+import {
+  IMAGE_ASPECT_RATIOS,
+  ratioFromPrompt,
+  type ImageAspectRatio,
+} from "#src/images/aspect-ratio.ts";
 import type { ImageItem, ImageSession, ImageStatus } from "#src/images/image-session.ts";
 import { getPageImageSession, useImageSessionState } from "#src/images/use-image-session.ts";
 import { classNames } from "#src/class-names.ts";
@@ -89,6 +94,16 @@ function statusKey(item: ImageItem): MessageKey {
   }
   return STATUS_VIEW[item.status].key;
 }
+
+const AUTO_RATIO = "auto";
+
+const RATIO_KEYS: Readonly<Record<ImageAspectRatio, MessageKey>> = {
+  "1:1": "images.ratio.square",
+  "16:9": "images.ratio.landscape",
+  "9:16": "images.ratio.portrait",
+  "4:3": "images.ratio.wide",
+  "3:4": "images.ratio.tall",
+};
 
 function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
   const { t } = useI18n();
@@ -206,7 +221,12 @@ export function ImagesScreen({
   const { session } = services;
   const state = useImageSessionState(session);
   const [prompt, setPrompt] = useState("");
+  // Auto takes the shape a size in the prompt asks for, else square.
+  const [ratio, setRatio] = useState<ImageAspectRatio | typeof AUTO_RATIO>(AUTO_RATIO);
   const { quote, funds } = state;
+  const isVideo = quote.kind === "ready" && quote.quote.videoSeconds !== undefined;
+  const detected = ratioFromPrompt(prompt) ?? "1:1";
+  const aspectRatio = ratio === AUTO_RATIO ? detected : ratio;
   const isTooLong = !isPromptWithinCap(prompt);
   const canSend = quote.kind === "ready" && !state.hasPending && prompt.trim() !== "" && !isTooLong;
 
@@ -217,7 +237,7 @@ export function ImagesScreen({
   const send = (): void => {
     if (!canSend) return;
     setPrompt("");
-    void session.send(prompt);
+    void session.send(prompt, isVideo ? {} : { aspectRatio });
   };
 
   return (
@@ -297,6 +317,27 @@ export function ImagesScreen({
                       }}
                     />
                   ) : null}
+                  {isVideo ? null : (
+                    <Select
+                      variant="borderless"
+                      size="small"
+                      className={classNames(styles.model)}
+                      aria-label={t("images.ratio")}
+                      value={ratio}
+                      popupMatchSelectWidth={false}
+                      suffix={<Icon name="chevron" size={14} />}
+                      options={[
+                        { value: AUTO_RATIO, label: t("images.ratio.auto", { ratio: detected }) },
+                        ...IMAGE_ASPECT_RATIOS.map((listed) => ({
+                          value: listed,
+                          label: t(RATIO_KEYS[listed], { ratio: listed }),
+                        })),
+                      ]}
+                      onChange={(picked: ImageAspectRatio | typeof AUTO_RATIO) => {
+                        setRatio(picked);
+                      }}
+                    />
+                  )}
                   <PriceChip quote={quote} />
                 </div>
                 <components.SendButton

@@ -261,6 +261,8 @@ export const en = {
   "agent.stop.noPrice": "Stopped: no price shows right now. Nothing more was charged.",
   "agent.stop.stepFailed":
     "Stopped: a step was not answered. Check it in Chat, where its payment can be checked again.",
+  "agent.stop.stepNotCharged":
+    "Stopped: a step's payment did not go through, and nothing was charged for it. Ask again to retry.",
   "agent.stop.planUnreadable": "Stopped: the plan could not be read. Try a clearer goal.",
   "nav.agent": "Agent",
   "chat.auto": "Auto",
@@ -919,6 +921,13 @@ export const en = {
   "pending.openChat": "Open it in Chat",
   "confirmDelete.title": 'Delete "{title}"?',
   "chat.attach": "Attach a text file",
+  "images.ratio": "Shape",
+  "images.ratio.auto": "Auto · {ratio}",
+  "images.ratio.square": "Square · {ratio}",
+  "images.ratio.landscape": "Landscape · {ratio}",
+  "images.ratio.portrait": "Portrait · {ratio}",
+  "images.ratio.wide": "Wide · {ratio}",
+  "images.ratio.tall": "Tall · {ratio}",
   "chat.attachedFiles": "Attached files",
   "chat.removeFile": "Remove {name}",
   "nav.collapse": "Close sidebar",

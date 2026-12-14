@@ -360,7 +360,7 @@ function createRunner(
     };
     if (answer.status !== "done") {
       update({ status: answer.status, detail: answer.detail, costShannons: cost });
-      return "step-failed";
+      return answer.status === "not-charged" ? "step-not-charged" : "step-failed";
     }
     const paid = { status: "done" as const, model: answer.model, costShannons: cost };
     if (kind === "plan") {

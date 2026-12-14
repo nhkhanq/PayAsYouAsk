@@ -70,6 +70,8 @@ export type WhenWalletReady = () => Promise<boolean>;
 
 /** How many times a payment that never left the wallet is sent again before the step stops. */
 export const NOT_SENT_RETRIES = 3;
+/** How many times a step whose payment failed, with nothing charged, is asked again. */
+export const FAILED_PAYMENT_RETRIES = 1;
 
 /**
  * Sends one step and reads its answer. A payment that never left the wallet (its tab was hidden,
@@ -81,7 +83,7 @@ export async function askSession(
   send: () => Promise<void>,
   whenReady?: WhenWalletReady,
 ): Promise<AgentAnswer> {
-  const before = session.getState().messages.length;
+  let before = session.getState().messages.length;
   const sent = (): ChatMessage | undefined => {
     const { messages } = session.getState();
     return messages.length > before ? messages[before] : undefined;
@@ -91,6 +93,14 @@ export async function askSession(
     if (whenReady === undefined || sent()?.status !== "not-yet") break;
     if (!(await whenReady())) break;
     await session.checkAgain();
+  }
+  // The node reported the payment Failed: nothing was charged, so the step is asked again as a
+  // new message, with a new invoice. A payment that may have gone out is never asked again.
+  for (let retry = 0; retry < FAILED_PAYMENT_RETRIES; retry += 1) {
+    if (sent()?.status !== "not-paid" || session.getState().hasPending) break;
+    if (whenReady !== undefined && !(await whenReady())) break;
+    before = session.getState().messages.length;
+    await send();
   }
   return answerOf(sent());
 }

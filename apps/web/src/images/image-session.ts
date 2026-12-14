@@ -23,6 +23,10 @@ import type {
   ImageRequest,
   NotChargedReason,
 } from "#src/images/image-client.ts";
+import type { ImageAspectRatio } from "#src/images/aspect-ratio.ts";
+
+/** Downloads of a paid image tried before it waits for Check again. */
+const FETCH_ATTEMPTS = 4;
 
 export type ImageStatus =
   | "paying"
@@ -96,7 +100,10 @@ export type ImageSession = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly start: () => Promise<void>;
   readonly selectModel: (model: string) => void;
-  readonly send: (prompt: string) => Promise<void>;
+  readonly send: (
+    prompt: string,
+    options?: { readonly aspectRatio?: ImageAspectRatio },
+  ) => Promise<void>;
   readonly checkAgain: () => Promise<void>;
   readonly stop: () => void;
 };
@@ -199,7 +206,18 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
     const { preimageHex, receipt } = record;
     if (preimageHex === undefined || receipt === undefined) return;
     const authorization = formatL402Authorization({ token: record.token, preimageHex });
-    const content = await ports.fetchImage(record.paymentHash, authorization);
+    let content = await ports.fetchImage(record.paymentHash, authorization);
+    // Paid, and the service may still be confirming its own settle: asked again shortly, and
+    // never shown as lost, since downloads with the preimage can be repeated.
+    for (let attempt = 1; attempt < FETCH_ATTEMPTS; attempt += 1) {
+      if (!("refuse" in content) || content.refuse !== "IMAGE_NOT_DELIVERED") break;
+      await ports.sleep(intervals.statusPollMs);
+      content = await ports.fetchImage(record.paymentHash, authorization);
+    }
+    if ("refuse" in content && content.refuse === "IMAGE_NOT_DELIVERED") {
+      updateItem(record.id, { status: "fetch-again", receipt });
+      return;
+    }
     if ("ok" in content) {
       const imageUrl = ports.showImage(content.ok);
       end(record.id, {
@@ -323,7 +341,7 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
     await settle(record, result);
   }
 
-  async function sendPrompt(prompt: string): Promise<void> {
+  async function sendPrompt(prompt: string, aspectRatio?: ImageAspectRatio): Promise<void> {
     const shown = state.quote;
     if (state.hasPending || shown.kind !== "ready" || prompt.trim() === "") return;
     const { quote } = shown;
@@ -331,7 +349,13 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
     const { model } = quote;
     const item: ImageItem = { id, model, prompt, status: "paying", isSimulated: false };
     setState({ ...state, items: [...state.items, item], hasPending: true });
-    const reply = await ports.requestImage({ model: quote.model, prompt, idempotencyKey: id });
+    const isVideo = quote.videoSeconds !== undefined;
+    const reply = await ports.requestImage({
+      model: quote.model,
+      prompt,
+      idempotencyKey: id,
+      ...(aspectRatio === undefined || isVideo ? {} : { aspectRatio }),
+    });
     if (!("challenge" in reply)) {
       const refusal = "refuse" in reply ? reply.refuse : reply.unavailable;
       end(id, { status: "refused", refusal });
@@ -410,7 +434,7 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
       const quote = state.quote.quotes.find((listed) => listed.model === model);
       if (quote !== undefined) setState({ ...state, quote: { ...state.quote, model, quote } });
     },
-    send: (prompt) => exclusive(() => sendPrompt(prompt)),
+    send: (prompt, options) => exclusive(() => sendPrompt(prompt, options?.aspectRatio)),
     checkAgain: () =>
       exclusive(async () => {
         if (pending !== undefined) await resume(pending);

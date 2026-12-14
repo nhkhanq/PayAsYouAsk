@@ -898,6 +898,21 @@ describe("image routes", () => {
     expect(images.preimages).toHaveLength(0);
   });
 
+  it("takes a known aspect ratio for an image, and refuses any other", async () => {
+    const images = await startImages();
+    const wide = await images.create(
+      {},
+      JSON.stringify({ model: "test-image-model", prompt: "sky", aspectRatio: "16:9" }),
+    );
+    expect(wide.response.status).toBe(402);
+    const odd = await images.create(
+      {},
+      JSON.stringify({ model: "test-image-model", prompt: "sky", aspectRatio: "7:5" }),
+    );
+    expect(odd.response.status).toBe(400);
+    expect(odd.body.error).toBe("BODY_INVALID");
+  });
+
   it("answers an image request with 402, a challenge, the price and the payment hash", async () => {
     const images = await startImages();
     const { response, body, hash, token } = await images.create();

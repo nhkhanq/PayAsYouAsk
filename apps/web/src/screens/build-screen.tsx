@@ -114,6 +114,7 @@ const STOP_KEYS: Readonly<Record<Exclude<BuildStopReason, "still-broken">, Messa
   "step-cap": "agent.stop.stepCap",
   "no-price": "agent.stop.noPrice",
   "step-failed": "agent.stop.stepFailed",
+  "step-not-charged": "agent.stop.stepNotCharged",
   "plan-unreadable": "agent.stop.planUnreadable",
 };
 
