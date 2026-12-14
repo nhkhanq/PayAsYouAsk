@@ -56,6 +56,14 @@
 
 .resultText {
   composes: resultText from "../styles/ui.module.css";
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.address {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .made {

@@ -1,4 +1,4 @@
-import { Button, Input } from "antd";
+import { Button, Input, Modal, Typography } from "antd";
 import type { ccc } from "@ckb-ccc/core";
 import { formatCkb, ONE_WAY_CHANNEL_RESERVE_SHANNONS, SHANNONS_PER_CKB } from "@payasyouask/core";
 import type {
@@ -944,6 +944,15 @@ function WithdrawSection(props: {
   const formRef = useRef<HTMLFormElement>(null);
   const [withdraw, setWithdraw] = useState<WithdrawState>({ kind: "idle" });
   const [sweep, setSweep] = useState<SweepState>({ kind: "idle" });
+  // Asked before a channel is closed: a close cannot be undone, and it takes the whole balance.
+  const [toConfirm, setToConfirm] = useState<{
+    readonly script: Script;
+    readonly address: string;
+  }>();
+  const inChannelShannons =
+    "phase" in status && status.phase !== "starting" && status.channels.length > 0
+      ? channelFunds(status.channels).inChannelShannons
+      : undefined;
   const onChainShannons = useOnChainShannons(services, withdraw, sweep);
 
   // A timeout is polled again, never closed or sent a second time.
@@ -1001,17 +1010,34 @@ function WithdrawSection(props: {
     (withdraw.kind === "result" && withdraw.result.outcome === "timeout") ||
     (sweep.kind === "outcome" && sweep.outcome.outcome === "timeout");
   const isBusy = withdraw.kind === "closing" || sweep.kind === "sending" || isPolling;
+  // Read by the confirm dialog's handler, which can outlive the render it was made in.
+  const isBusyRef = useRef(isBusy);
+  useEffect(() => {
+    isBusyRef.current = isBusy;
+  }, [isBusy]);
   const canSweep = onChainShannons !== undefined && onChainShannons > 0n;
 
-  async function startWithdraw(): Promise<void> {
+  // The address is checked first; the channel is closed only once the user confirms.
+  async function askWithdraw(): Promise<void> {
     if (isBusy) return;
+    const parsed = await readAddress();
+    if ("refuse" in parsed) {
+      setWithdraw({ kind: "refused", code: parsed.refuse });
+      return;
+    }
+    setWithdraw({ kind: "idle" });
+    setToConfirm({ script: parsed.ok, address: parsed.address });
+  }
+
+  async function startWithdraw(confirmed: {
+    readonly script: Script;
+    readonly address: string;
+  }): Promise<void> {
+    if (isBusyRef.current) return;
+    isBusyRef.current = true;
     setWithdraw({ kind: "closing" });
     try {
-      const parsed = await readAddress();
-      if ("refuse" in parsed) {
-        setWithdraw({ kind: "refused", code: parsed.refuse });
-        return;
-      }
+      const parsed = { ok: confirmed.script, address: confirmed.address };
       const ops = services.channelOps();
       if (ops === undefined) {
         setWithdraw({ kind: "refused", code: "WITHDRAW_NO_CHANNEL" });
@@ -1073,12 +1099,17 @@ function WithdrawSection(props: {
         {t("withdraw.title")}
       </h2>
       <p className={styles.note}>{t("withdraw.lead")}</p>
+      {inChannelShannons === undefined ? null : (
+        <p className={styles.note} data-withdraw-amount="">
+          {t("withdraw.amount", { amount: formatCkb(inChannelShannons) })}
+        </p>
+      )}
       <form
         ref={formRef}
         className={styles.form}
         onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
           event.preventDefault();
-          void startWithdraw();
+          void askWithdraw();
         }}
       >
         <label className={styles.label} htmlFor="withdraw-address">
@@ -1114,9 +1145,37 @@ function WithdrawSection(props: {
       </form>
       <WithdrawResult state={withdraw} />
       <SweepResult state={sweep} />
+      <Modal
+        open={toConfirm !== undefined}
+        title={t("withdraw.confirmTitle")}
+        okText={t("withdraw.confirmYes")}
+        cancelText={t("withdraw.confirmNo")}
+        okButtonProps={WITHDRAW_CONFIRM_BUTTON}
+        centered
+        destroyOnHidden
+        onOk={() => {
+          const confirmed = toConfirm;
+          setToConfirm(undefined);
+          if (confirmed !== undefined) void startWithdraw(confirmed);
+        }}
+        onCancel={() => {
+          setToConfirm(undefined);
+        }}
+      >
+        <Typography.Paragraph>
+          {t("withdraw.confirmBody", {
+            amount: inChannelShannons === undefined ? "" : formatCkb(inChannelShannons),
+          })}
+        </Typography.Paragraph>
+        <Typography.Paragraph className={classNames(styles.address)} copyable>
+          {toConfirm?.address ?? ""}
+        </Typography.Paragraph>
+      </Modal>
     </section>
   );
 }
+
+const WITHDRAW_CONFIRM_BUTTON = { danger: true, "data-action": "confirm-withdraw" } as const;
 
 const WITHDRAW_TONES: Readonly<Record<WithdrawalResult["outcome"], Tone>> = {
   reached: "paid",

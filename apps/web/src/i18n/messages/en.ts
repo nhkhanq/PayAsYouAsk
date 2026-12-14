@@ -439,6 +439,13 @@ export const en = {
   "withdraw.address": "Send to address",
   "withdraw.addressPlaceholder": "ckt1…",
   "withdraw.submit": "Withdraw",
+  "withdraw.amount":
+    "You receive everything in your channel, {amount}, minus a small closing fee. A channel is closed whole: Fiber cannot take out only part of it. To keep using AI afterwards, add funds again.",
+  "withdraw.confirmTitle": "Close your channel and withdraw?",
+  "withdraw.confirmBody":
+    "{amount} in your channel goes to this address, minus a small closing fee. This cannot be undone.",
+  "withdraw.confirmYes": "Withdraw everything",
+  "withdraw.confirmNo": "Cancel",
   "withdraw.closing": "Closing your channel…",
   "withdraw.ADDRESS_INVALID": "That's not a CKB address.",
   "withdraw.ADDRESS_NETWORK_MISMATCH": "Wrong network: use a testnet address (starts with ckt1).",
