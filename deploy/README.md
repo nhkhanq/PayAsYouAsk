@@ -78,6 +78,11 @@ bound the spending before turning it on.
 - The model catalog adds OpenRouter's newest models on its own, some at up to 11 US cents a use: `MODEL_DAILY_CAP`
   bounds each model per day, `MODEL_BLOCKLIST` keeps one off, and `MODEL_AUTO_UPDATE=off` keeps the curated list only
   (`apps/service/README.md`, Model catalog). Run `smoke:catalog` (free) to see what it would offer.
+- Videos (`grok-video-lite`, `veo-3.1-lite`, `veo-3.1-fast`, 9.6 to 48 US cents a clip) are offered with the same key;
+  `VIDEO_DAILY_CAP` (default 10 per model a day) bounds them, and `MODEL_BLOCKLIST` does not apply to them.
+- Paid tools for agents (`/v1/tools`: `fetch-page`, `summarize-page`, `ckb-price`) are on by default; the service
+  then fetches public web pages that callers name. `TOOL_DAILY_CAP=0` turns them off. An agent reaches them through
+  `payasyouask-mcp` (`apps/agent-cli/README.md`).
 - Run `smoke:chat` and `smoke:image` once with the key (`apps/service/README.md`), then `pm2 restart service`.
 
 ## nginx

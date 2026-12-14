@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { readChatLines, requestChat, type ChatLine } from "#src/chat/service-client.ts";
+import {
+  fetchQuotes,
+  readChatLines,
+  requestChat,
+  type ChatLine,
+} from "#src/chat/service-client.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
 
 const TOKEN = "ab".repeat(40);
@@ -117,5 +122,38 @@ describe("readChatLines", () => {
       { delta: "Hi" },
       { interrupted: true },
     ]);
+  });
+});
+
+describe("fetchQuotes", () => {
+  it("reads a video's length, sold on the image path, and gives none to other models", async () => {
+    const quote = (fields: Record<string, unknown>) => ({
+      priceUsdMicros: "1000",
+      priceShannons: "10",
+      feeShannons: "1",
+      validUntilMs: 1_800_000_060_000,
+      ...fields,
+    });
+    const fetchFn: FetchFn = () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            simulated: false,
+            quotes: [
+              quote({ model: "flux", kind: "image" }),
+              quote({ model: "veo-3.1-lite", kind: "image", media: "video", videoSeconds: 4 }),
+              quote({ model: "odd", kind: "image", media: "video", videoSeconds: "4" }),
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+    const result = await fetchQuotes(fetchFn, "https://service.example");
+    if (!("ok" in result)) throw new Error("expected quotes");
+    const [image, video, odd] = result.ok.quotes;
+    expect(image).not.toHaveProperty("videoSeconds");
+    expect(video).toMatchObject({ model: "veo-3.1-lite", kind: "image", videoSeconds: 4 });
+    // A length that is not a whole number of seconds is not shown as one.
+    expect(odd).not.toHaveProperty("videoSeconds");
   });
 });

@@ -110,6 +110,13 @@ describe("getCreditQuotes", () => {
         quotes: [
           { model: "fast-chat", kind: "chat", priceUsdMicros: "1200" },
           { model: "fast-image", kind: "image", priceUsdMicros: "10800" },
+          {
+            model: "clip",
+            kind: "image",
+            media: "video",
+            videoSeconds: 4,
+            priceUsdMicros: "96000",
+          },
           { model: "old", priceUsdMicros: "10000" },
         ],
       }),
@@ -118,6 +125,8 @@ describe("getCreditQuotes", () => {
       ok: [
         { model: "fast-chat", kind: "chat", priceUsdMicros: 1_200n },
         { model: "fast-image", kind: "image", priceUsdMicros: 10_800n },
+        // Credit images are pictures only: a video is told apart so it is never taken for one.
+        { model: "clip", kind: "video", priceUsdMicros: 96_000n },
         { model: "old", kind: "chat" },
       ],
     });

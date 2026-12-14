@@ -32,6 +32,7 @@ import { ModerationUnavailableError, type Moderation } from "#src/moderation.ts"
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
 import { SHARE_ID_PATTERN, type ShareRefusalCode, type ShareStore } from "#src/share-store.ts";
+import type { Tool, ToolOutput } from "#src/tools.ts";
 import { clientKeyFromHeader, clientKeyOf, isLocalAddress } from "#src/client-address.ts";
 import type { ChannelRoutesResult } from "#src/channel-routes.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
@@ -130,6 +131,17 @@ export type ServiceServerOptions = {
   readonly promptMaxBytesOf?: (model: string) => number;
   /** Without it, the `/v1/shares` routes do not exist. */
   readonly shares?: ShareStore;
+  /** Without it, the `/v1/tools` routes do not exist. */
+  readonly tools?: ToolsOptions;
+};
+
+/** Paid tools for agents: a gate and a quote book of their own, priced by tool name. */
+export type ToolsOptions = {
+  readonly gate: L402Gate;
+  readonly book: QuoteBook;
+  readonly list: readonly Tool[];
+  /** The longest a paid call may run before it is answered as not served yet. */
+  readonly runTimeoutMs?: number;
 };
 
 const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 3000;
@@ -157,6 +169,11 @@ const SHARE_HEADERS = {
   "cache-control": "no-store",
 } as const;
 const IMAGE_PATH_PATTERN = /^\/v1\/images\/(?:0x)?([0-9a-f]{64})(\/content)?$/;
+const TOOL_PATH_PATTERN = /^\/v1\/tools\/([a-z0-9-]{1,64})$/;
+const DEFAULT_TOOL_RUN_TIMEOUT_MS = 60_000;
+const TOOL_UNAVAILABLE_MESSAGE =
+  "Paid, but the tool could not run. Send the same request with the same Authorization again; " +
+  "it is not charged twice.";
 const CONFIRM_PATH_PATTERN = /^\/v1\/credit\/topups\/(0x[0-9a-f]{64})\/confirm$/;
 const CREDIT_SCHEME = "Credit ";
 const USD_CENTS_PATTERN = /^\d{1,7}$/;
@@ -346,6 +363,8 @@ const quoteView = (quote: Quote) => ({
   model: quote.model,
   // An image has no output tokens, so a model capped at none is an image model.
   kind: quote.outputCapTokens === 0 ? "image" : "chat",
+  // A video is sold on the image path; a client that knows videos shows it as one.
+  ...(quote.videoSeconds === undefined ? {} : { media: "video", videoSeconds: quote.videoSeconds }),
   priceUsdMicros: String(quote.priceUsdMicros),
   priceShannons: String(quote.priceShannons),
   // An estimate of the reseller's routing fee, paid on top of the invoice by the payer's node.
@@ -1245,6 +1264,106 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     response.end(result.ok.bytes);
   };
 
+  const toolsList = (tools: ToolsOptions): Reply => {
+    const listed = tools.book.list();
+    if ("refuse" in listed) return rateReply(listed.refuse);
+    const quoteOf = new Map(listed.ok.map((quote) => [quote.model, quote]));
+    return {
+      status: 200,
+      body: {
+        simulated: tools.book.isSimulated,
+        tools: tools.list.flatMap((tool) => {
+          const quote = quoteOf.get(tool.name);
+          if (quote === undefined) return [];
+          // `model` is the name the payment token is bound to, as in a chat quote.
+          return [
+            {
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
+              ...quoteView(quote),
+              kind: "tool",
+            },
+          ];
+        }),
+      },
+    };
+  };
+
+  const callTool = async (
+    tools: ToolsOptions,
+    name: string,
+    request: IncomingMessage,
+    response: ServerResponse,
+    logger: Logger,
+  ): Promise<Reply> => {
+    const tool = tools.list.find((candidate) => candidate.name === name);
+    if (tool === undefined || !tools.book.has(name)) {
+      return { status: 404, body: { error: "TOOL_UNKNOWN" } };
+    }
+    const body = await readBody(request);
+    if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
+    let input: unknown;
+    try {
+      input = body.length === 0 ? {} : JSON.parse(body.toString("utf8"));
+    } catch {
+      // Not JSON is a client error, answered as BODY_INVALID.
+      return bodyRefusal("BODY_INVALID");
+    }
+    const { authorization } = request.headers;
+    // Before any invoice: a refused input is never charged.
+    const prepared = await tool.prepare(input, authorization === undefined ? "quote" : "paid");
+    if ("refuse" in prepared) {
+      logger.info("tool input refused", { tool: name, code: prepared.refuse });
+      return { status: 400, body: { error: prepared.refuse, message: prepared.message } };
+    }
+    if (authorization !== undefined) {
+      const controller = new AbortController();
+      response.on("close", () => {
+        if (!response.writableFinished) controller.abort();
+      });
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(tools.runTimeoutMs ?? DEFAULT_TOOL_RUN_TIMEOUT_MS),
+      ]);
+      let result: AuthorizeResult<ToolOutput>;
+      try {
+        result = await tools.gate.authorize({ authorization, model: name }, () =>
+          prepared.ok.run(signal),
+        );
+      } catch (error) {
+        // The gate has released the token: the same Authorization is served on a retry.
+        logger.warn("tool call not served", { tool: name, error });
+        return {
+          status: 503,
+          body: { error: "TOOL_UNAVAILABLE", message: TOOL_UNAVAILABLE_MESSAGE },
+          headers: { "retry-after": String(RETRY_AFTER_SEC) },
+        };
+      }
+      if ("wait" in result) return waitReply(result.wait);
+      if ("refuse" in result) {
+        logger.info("payment refused", { tool: name, code: result.refuse });
+        return { status: 401, body: { error: result.refuse } };
+      }
+      const paymentHash = Buffer.from(result.grant.paymentHash).toString("hex");
+      logger.info("tool call served", { tool: name, paymentHash });
+      return { status: 200, body: { tool: name, paymentHash, output: result.ok } };
+    }
+    const keyHeader = request.headers["idempotency-key"];
+    const idempotencyKey = keyHeader === undefined ? undefined : String(keyHeader);
+    if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+      return bodyRefusal("IDEMPOTENCY_KEY_INVALID");
+    }
+    const client = clientOf(request, logger);
+    const result = await tools.gate.challenge({
+      model: name,
+      bodyHash: createHash("sha256").update(body).digest("hex"),
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      ...(client === undefined ? {} : { client }),
+    });
+    return challengeReply(result, logger, false, now());
+  };
+
   const creditRoute = async (
     credit: CreditOptions,
     request: IncomingMessage,
@@ -1315,6 +1434,16 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       }
       const view = images.status(imagePath[1]);
       sendJson(response, view === undefined ? 404 : 200, view ?? { error: "JOB_UNKNOWN" });
+      return;
+    }
+    const { tools } = options;
+    if (tools !== undefined && request.method === "GET" && path === "/v1/tools") {
+      send(response, toolsList(tools));
+      return;
+    }
+    const toolName = TOOL_PATH_PATTERN.exec(path)?.[1];
+    if (tools !== undefined && request.method === "POST" && toolName !== undefined) {
+      send(response, await callTool(tools, toolName, request, response, logger));
       return;
     }
     const { credit } = options;

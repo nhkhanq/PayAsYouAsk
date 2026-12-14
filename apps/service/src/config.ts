@@ -3,6 +3,7 @@ import { CHAT_MODELS, offeredChatModels } from "#src/chat-models.ts";
 import type { TopUpLimits } from "#src/credit-ledger.ts";
 import { DEFAULT_BLOCKED } from "#src/model-catalog.ts";
 import type { LedgerLimits } from "#src/usage-ledger.ts";
+import { VIDEO_MODELS } from "#src/video-models.ts";
 
 export type ServiceConfig = {
   readonly host: string;
@@ -31,6 +32,8 @@ export type ServiceConfig = {
   readonly shareDir: string;
   readonly topUpLimits: TopUpLimits;
   readonly usageLimits: LedgerLimits;
+  /** Paid calls per tool per UTC day; 0 takes the tools off sale. Counted in memory only. */
+  readonly toolDailyCap: number;
   readonly operatorToken?: string;
   /**
    * Header a trusted proxy in front of the service sets to the caller's address, lowercase. Unset:
@@ -108,6 +111,9 @@ const MAX_CAP = 1_000_000;
 const DEFAULT_FREE_TRIES_PER_DEVICE_PER_DAY = 5;
 const DEFAULT_FREE_TRY_DAILY_CAP = 200;
 const DEFAULT_MODEL_DAILY_CAP = 500;
+// A video costs the provider up to 40 cents, so each is capped far below the other models.
+const DEFAULT_VIDEO_DAILY_CAP = 10;
+const DEFAULT_TOOL_DAILY_CAP = 1000;
 const DEFAULT_GLOBAL_DAILY_CAP = 1000;
 // Enough for a person retrying or opening a few tabs; low enough that one client cannot fill a cap.
 const DEFAULT_UNPAID_CHALLENGES_PER_CLIENT = 10;
@@ -273,6 +279,13 @@ function readCount(env: Env, variable: string, fallback: number): number {
 }
 
 function readModelCaps(env: Env): Map<string, number> {
+  const caps = readNamedModelCaps(env);
+  const videoCap = readCount(env, "VIDEO_DAILY_CAP", DEFAULT_VIDEO_DAILY_CAP);
+  for (const { name } of VIDEO_MODELS) if (!caps.has(name)) caps.set(name, videoCap);
+  return caps;
+}
+
+function readNamedModelCaps(env: Env): Map<string, number> {
   const caps = new Map<string, number>();
   const value = optional(env, "MODEL_DAILY_CAPS");
   if (value === undefined) return caps;
@@ -527,6 +540,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
       unpaidMax: readPositiveCount(env, "CREDIT_UNPAID_TOPUPS_MAX", DEFAULT_UNPAID_TOPUPS_MAX),
     },
     usageLimits,
+    toolDailyCap: readCount(env, "TOOL_DAILY_CAP", DEFAULT_TOOL_DAILY_CAP),
     ...(operatorToken === undefined ? {} : { operatorToken }),
     ...(clientAddressHeader === undefined ? {} : { clientAddressHeader }),
     secretValues,

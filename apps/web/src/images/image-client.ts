@@ -40,7 +40,13 @@ export type ImageContent =
 const UNAVAILABLE = { unavailable: "SERVICE_UNAVAILABLE" } as const;
 const CODE_PATTERN = /^[A-Z_]{1,64}$/;
 const OUTPOINT_PATTERN = /^0x[0-9a-f]{72}$/;
-const IMAGE_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/webp"]);
+// A video is delivered on the same paid-on-delivery path as an image.
+const IMAGE_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "video/mp4",
+]);
 const OPEN_STATUSES: readonly OpenStatus[] = [
   "awaiting_payment",
   "generating",

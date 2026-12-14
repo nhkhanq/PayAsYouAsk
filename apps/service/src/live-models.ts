@@ -64,6 +64,8 @@ export function createModelCatalogUpdater(options: {
   readonly curatedChat: readonly ChatModel[];
   readonly curatedImages: readonly ImageModel[];
   readonly blocked: ReadonlySet<string>;
+  /** Sold on the image path but from no image list, such as videos: never taken off sale here. */
+  readonly keptImageNames?: ReadonlySet<string>;
   readonly chatRouteFor: (model: ChatModel, onCost: (costUsd: number) => void) => ChatRoute;
   readonly imageGenerator: ImageGenerator;
   readonly fetch: typeof fetch;
@@ -166,7 +168,9 @@ export function createModelCatalogUpdater(options: {
     );
     const added: string[] = [];
     const repriced: string[] = [];
-    const removed = [...tables.imagePrices.keys()].filter((name) => !next.has(name));
+    const removed = [...tables.imagePrices.keys()].filter(
+      (name) => !next.has(name) && options.keptImageNames?.has(name) !== true,
+    );
     for (const name of removed) {
       tables.imagePrices.delete(name);
       tables.allPrices.delete(name);

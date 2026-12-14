@@ -4,6 +4,8 @@ import type { FetchFn } from "#src/reseller-client.ts";
 export type ChatQuote = {
   readonly model: string;
   readonly kind: "chat" | "image";
+  /** Set for a video, sold on the image path: the length of the clip the price buys. */
+  readonly videoSeconds?: number;
   readonly priceUsdMicros: bigint;
   readonly priceShannons: bigint;
   readonly feeShannons: bigint;
@@ -115,9 +117,16 @@ function readQuote(value: unknown): ChatQuote | undefined {
   if (priceUsdMicros === undefined || priceShannons === undefined || feeShannons === undefined) {
     return undefined;
   }
+  const { media, videoSeconds } = value;
+  const isVideo =
+    media === "video" &&
+    typeof videoSeconds === "number" &&
+    Number.isSafeInteger(videoSeconds) &&
+    videoSeconds > 0;
   return {
     model: value.model,
     kind: value.kind === "image" ? "image" : "chat",
+    ...(isVideo ? { videoSeconds } : {}),
     priceUsdMicros,
     priceShannons,
     feeShannons,

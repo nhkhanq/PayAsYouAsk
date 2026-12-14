@@ -268,9 +268,37 @@ describe("loadServiceConfig", () => {
     expect([...config.usageLimits.modelDailyCaps]).toEqual([
       ["a", 1],
       ["b/c", 2],
+      ["grok-video-lite", 10],
+      ["veo-3.1-lite", 10],
+      ["veo-3.1-fast", 10],
     ]);
     expect(config.usageFile).toBe("/var/usage.json");
     expect(config.usedTokensFile).toBe("/var/used-tokens.json");
+  });
+
+  it("caps each video model at VIDEO_DAILY_CAP a day unless MODEL_DAILY_CAPS names it", () => {
+    const caps = loadServiceConfig({
+      ...fullEnv,
+      VIDEO_DAILY_CAP: "3",
+      MODEL_DAILY_CAPS: "veo-3.1-fast:1",
+    }).usageLimits.modelDailyCaps;
+    expect(caps.get("veo-3.1-fast")).toBe(1);
+    expect(caps.get("veo-3.1-lite")).toBe(3);
+    expect(caps.get("grok-video-lite")).toBe(3);
+    expect(loadServiceConfig(fullEnv).usageLimits.modelDailyCaps.get("veo-3.1-lite")).toBe(10);
+    expect(configErrorOf({ ...fullEnv, VIDEO_DAILY_CAP: "x" })).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "VIDEO_DAILY_CAP",
+    });
+  });
+
+  it("caps each tool at TOOL_DAILY_CAP paid calls a day, 1000 unless set", () => {
+    expect(loadServiceConfig(fullEnv).toolDailyCap).toBe(1000);
+    expect(loadServiceConfig({ ...fullEnv, TOOL_DAILY_CAP: "0" }).toolDailyCap).toBe(0);
+    expect(configErrorOf({ ...fullEnv, TOOL_DAILY_CAP: "-1" })).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "TOOL_DAILY_CAP",
+    });
   });
 
   it("keeps shared apps in data/shares unless SHARE_DIR names another folder", () => {

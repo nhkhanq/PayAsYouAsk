@@ -1032,7 +1032,11 @@ describe("image routes", () => {
 });
 
 describe("GET /v1/quotes", () => {
-  const prices = new Map([...PLACEHOLDER_QUOTE_TABLE, ...PLACEHOLDER_IMAGE_QUOTE_TABLE]);
+  const prices = new Map([
+    ...PLACEHOLDER_QUOTE_TABLE,
+    ...PLACEHOLDER_IMAGE_QUOTE_TABLE,
+    ["test-video", { priceUsdMicros: 240_000n, outputCapTokens: 0, videoSeconds: 4 }],
+  ]);
   const NOW_MS = 1_800_000_000_000;
 
   // Assumption of the fake: the clock moves only when a test moves it; the rate is a plain value.
@@ -1114,6 +1118,20 @@ describe("GET /v1/quotes", () => {
           priceShannons: "400000000",
           feeShannons: "40000000",
           totalShannons: "440000000",
+          rate: "1000000",
+          quotedAtMs: NOW_MS,
+          validUntilMs: NOW_MS + 60_000,
+        },
+        {
+          // A video is sold on the image path, and says it is a video of so many seconds.
+          model: "test-video",
+          kind: "image",
+          media: "video",
+          videoSeconds: 4,
+          priceUsdMicros: "240000",
+          priceShannons: "2400000000",
+          feeShannons: "240000000",
+          totalShannons: "2640000000",
           rate: "1000000",
           quotedAtMs: NOW_MS,
           validUntilMs: NOW_MS + 60_000,

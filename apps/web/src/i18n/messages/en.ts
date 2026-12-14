@@ -337,6 +337,8 @@ export const en = {
   "select.noMatch": "No match",
   "images.placeholder": "Describe your image…",
   "images.priceShort": "{cents}¢ an image",
+  "images.priceShortVideo": "{cents}¢ a video",
+  "images.videoModel": "{model} · video, {seconds} s",
   "images.priceInfo": "Price details",
   "images.price":
     "{model}: {cents}¢ ({ckb}) per image, plus a reseller fee of up to {fee}. Held in your " +
@@ -367,7 +369,9 @@ export const en = {
   "images.state.priceChanged": "The price changed. Nothing was paid. Check it and try again.",
   "images.simulated": "Simulated image",
   "images.alt": "Image for: {prompt}",
+  "images.videoAlt": "Video for: {prompt}",
   "images.save": "Save image",
+  "images.saveVideo": "Save video",
   "wallet.title": "Wallet",
   "wallet.balanceLabel": "In your channel",
   "wallet.noBalance": "No balance yet",
