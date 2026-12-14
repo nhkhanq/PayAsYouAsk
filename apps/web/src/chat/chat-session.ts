@@ -1,10 +1,12 @@
 // One paid message at a time: quote, 402 challenge, check, save, pay, poll, answer, receipt.
 import {
+  APP_PROMPT_MAX_BYTES,
   checkSpendingLimits,
   formatL402Authorization,
   hasSpendingLimit,
+  PROMPT_MAX_BYTES,
   readL402TokenPaymentHash,
-  type Spend,
+  spentTodayShannons,
   type SpendingLimitRefusalCode,
 } from "@payasyouask/core";
 import type { Channel, LifecyclePayResult, PaymentOutcome, PayInput } from "@payasyouask/fiber";
@@ -24,7 +26,15 @@ import {
   isAppModel,
   isDocumentModel,
 } from "#src/chat/service-client.ts";
-import type { SpendingStore } from "#src/chat/spending-store.ts";
+import type { SpendingStore, TaggedSpend } from "#src/chat/spending-store.ts";
+import {
+  isPersonal,
+  withContext,
+  withoutContext,
+  workspaceContext,
+  type Workspace,
+  type WorkspaceAgent,
+} from "#src/workspace/workspace.ts";
 
 // The reseller's fee is a commission above Fiber's default cap of 5 per thousand.
 export const MAX_FEE_RATE_PER_THOUSAND = 150n;
@@ -53,7 +63,8 @@ export type Receipt = {
   readonly paidAtMs: number;
 };
 
-export type SpendingRefusal = SpendingLimitRefusalCode | "SPENDING_UNREADABLE";
+export type SpendingRefusal =
+  SpendingLimitRefusalCode | "SPENDING_UNREADABLE" | "WORKSPACE_BUDGET_REACHED";
 
 export type ChatMessage = {
   readonly id: string;
@@ -68,6 +79,19 @@ export type ChatMessage = {
   readonly contentCategory?: ContentCategory;
   /** The answer reached the length one message allows and stops there. */
   readonly isCut?: true;
+  /** The workspace it was sent in; absent in Personal. */
+  readonly workspaceId?: string;
+  /** The workspace agent the message named, whose role went with it. */
+  readonly agentName?: string;
+};
+
+export type SendOptions = {
+  readonly isDocument?: boolean;
+  readonly appModel?: string;
+  /** A workspace agent the message names: its role goes along, and its model when sold. */
+  readonly agent?: WorkspaceAgent;
+  /** Sent once past the workspace's daily budget; the global limits still apply. */
+  readonly isBudgetWaived?: boolean;
 };
 
 export type QuoteView =
@@ -142,6 +166,8 @@ export type ChatSessionPorts = {
   readonly scheduleQuoteRefresh: (run: () => void, delayMs: number) => () => void;
   readonly intervals: ChatIntervals;
   readonly logger?: (line: string) => void;
+  /** The open workspace, whose context goes in front of every message; Personal adds none. */
+  readonly workspace?: () => Workspace;
 };
 
 export type ChatSession = {
@@ -153,10 +179,7 @@ export type ChatSession = {
    * A document is sent as the picked model's document variant, when the service sells one. An app
    * step names the app variant it is sent to; it is not sent when that variant is not sold.
    */
-  readonly send: (
-    prompt: string,
-    options?: { readonly isDocument?: boolean; readonly appModel?: string },
-  ) => Promise<void>;
+  readonly send: (prompt: string, options?: SendOptions) => Promise<void>;
   readonly checkAgain: () => Promise<void>;
   /** Starts an empty chat; refused (false) while a message is not settled. */
   readonly newChat: () => boolean;
@@ -228,7 +251,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     return "refuse" in check ? check.refuse : undefined;
   }
 
-  function keepSpend(spend: Spend): void {
+  function keepSpend(spend: TaggedSpend): void {
     if (!spending.recordSpend(spend)) logger?.(`spend not saved ${spend.id}`);
   }
 
@@ -405,6 +428,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       totalShannons: record.priceShannons + observed.fee,
       atMs: record.askedAtMs,
       isConfirmed: true,
+      ...(record.workspaceId === undefined ? {} : { workspaceId: record.workspaceId }),
     });
     logger?.(`chat payment ${result.paymentHash} reached`);
     const receipt = receiptOf(paid);
@@ -507,11 +531,13 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     return {
       id: record.messageId,
       model: record.model,
-      prompt: record.prompt,
+      prompt: withoutContext(record.prompt),
       status: "paying",
       answer: "",
       isSimulated: false,
       ...(receipt === undefined ? {} : { receipt }),
+      ...(record.workspaceId === undefined ? {} : { workspaceId: record.workspaceId }),
+      ...(record.agentName === undefined ? {} : { agentName: record.agentName }),
     };
   }
 
@@ -520,21 +546,46 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     return balanceShannons !== undefined && balanceShannons < totalShannons;
   }
 
-  async function sendPrompt(
-    prompt: string,
-    isDocument: boolean,
-    appModel: string | undefined,
-  ): Promise<void> {
+  // Past the workspace's own daily budget: every use made in it today, paid or maybe paid, counts.
+  function budgetReached(workspace: Workspace | undefined, nextShannons: bigint): boolean {
+    const budget = workspace?.dailyBudgetShannons;
+    if (workspace === undefined || budget === undefined) return false;
+    const spends = (spending.load()?.spends ?? []).filter(
+      (spend) => spend.workspaceId === workspace.id,
+    );
+    return spentTodayShannons(spends, ports.nowMs()) + nextShannons > budget;
+  }
+
+  async function sendPrompt(prompt: string, options: SendOptions): Promise<void> {
     const shown = state.quote;
     if (state.hasPending || shown.kind !== "ready" || prompt.trim() === "") return;
+    const { appModel, isDocument = false } = options;
     const appQuote =
       appModel === undefined
         ? undefined
         : shown.appQuotes?.find((listed) => listed.model === appModel);
     if (appModel !== undefined && appQuote === undefined) return;
+    const opened = ports.workspace?.();
+    const workspace = opened === undefined || isPersonal(opened) ? undefined : opened;
+    const agent = workspace === undefined ? undefined : options.agent;
+    // The agent's model when the service sells it; a document or app step keeps its own variant.
+    const agentQuote =
+      agent?.model === undefined || isDocument || appQuote !== undefined
+        ? undefined
+        : shown.quotes.find((listed) => listed.model === agent.model);
     // Without a document variant the document is asked of the picked model at its usual cap.
-    const quote = appQuote ?? (isDocument ? documentQuoteOf(shown) : undefined) ?? shown.quote;
+    const quote =
+      appQuote ?? (isDocument ? documentQuoteOf(shown) : undefined) ?? agentQuote ?? shown.quote;
+    const maxBytes = isAppModel(quote.model) ? APP_PROMPT_MAX_BYTES : PROMPT_MAX_BYTES;
+    const outgoing =
+      workspace === undefined
+        ? prompt
+        : withContext(workspaceContext(workspace, agent), prompt, maxBytes);
     const id = ports.newMessageId();
+    const tags = {
+      ...(workspace === undefined ? {} : { workspaceId: workspace.id }),
+      ...(agent === undefined ? {} : { agentName: agent.name }),
+    };
     const message: ChatMessage = {
       id,
       model: quote.model,
@@ -542,8 +593,14 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       status: "paying",
       answer: "",
       isSimulated: false,
+      ...tags,
     };
-    const limit = limitReached(baseModelOf(quote.model), quote.priceShannons + quote.feeShannons);
+    const nextShannons = quote.priceShannons + quote.feeShannons;
+    const limit =
+      limitReached(baseModelOf(quote.model), nextShannons) ??
+      (options.isBudgetWaived !== true && budgetReached(workspace, nextShannons)
+        ? "WORKSPACE_BUDGET_REACHED"
+        : undefined);
     if (limit !== undefined) {
       setState({
         ...state,
@@ -556,7 +613,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       return;
     }
     setState({ ...state, messages: [...state.messages, message], hasPending: true });
-    const reply = await ports.requestChat({ model: quote.model, prompt, idempotencyKey: id });
+    const reply = await ports.requestChat({
+      model: quote.model,
+      prompt: outgoing,
+      idempotencyKey: id,
+    });
     if ("contentRefused" in reply) {
       updateMessage(id, { status: "content-refused", contentCategory: reply.contentRefused });
       setState({ ...state, hasPending: false });
@@ -584,7 +645,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     const record: PendingChat = {
       messageId: id,
       model: quote.model,
-      prompt,
+      prompt: outgoing,
       invoice: challenge.invoice,
       token: challenge.token,
       priceUsdMicros: quote.priceUsdMicros,
@@ -592,13 +653,15 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       quotedFeeShannons: challenge.feeShannons,
       askedAtMs: ports.nowMs(),
       paymentHash,
+      ...tags,
     };
-    const spend: Spend = {
+    const spend: TaggedSpend = {
       id,
       model: baseModelOf(quote.model),
       totalShannons: challenge.priceShannons + challenge.feeShannons,
       atMs: record.askedAtMs,
       isConfirmed: false,
+      ...(workspace === undefined ? {} : { workspaceId: workspace.id }),
     };
     // Counted as spent before paying, so an unconfirmed payment still counts against a limit.
     const limits = spending.load()?.limits;
@@ -646,8 +709,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       const quote = state.quote.quotes.find((listed) => listed.model === model);
       if (quote !== undefined) setState({ ...state, quote: { ...state.quote, model, quote } });
     },
-    send: (prompt, options) =>
-      exclusive(() => sendPrompt(prompt, options?.isDocument === true, options?.appModel)),
+    send: (prompt, options) => exclusive(() => sendPrompt(prompt, options ?? {})),
     checkAgain: () =>
       exclusive(async () => {
         const record = await store.load();

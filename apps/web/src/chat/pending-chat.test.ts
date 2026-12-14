@@ -19,6 +19,11 @@ const PAID: PendingChat = {
 };
 
 describe("pending chat record", () => {
+  it("keeps the workspace and the agent a message was sent with", () => {
+    const tagged = { ...PAID, workspaceId: "ws-1", agentName: "Market Analyst" };
+    expect(readPendingChat(toStoredPendingChat(tagged))).toEqual(tagged);
+  });
+
   it("reads back what it stored", () => {
     expect(readPendingChat(toStoredPendingChat(PAID))).toEqual(PAID);
   });

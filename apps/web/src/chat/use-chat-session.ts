@@ -17,6 +17,7 @@ import { fetchServiceChannel } from "#src/images/image-client.ts";
 import { getNodeRuntime, getPageNodeStore } from "#src/node/node-runtime.ts";
 import { configuredResellerNode } from "#src/redeem/reseller-node.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
+import { getPageWorkspaces } from "#src/workspace/page-workspaces.ts";
 
 const PAGE_INTERVALS: ChatIntervals = {
   balancePollMs: 1000,
@@ -128,6 +129,7 @@ function createPagePorts(): ChatSessionPorts {
       };
     },
     intervals: PAGE_INTERVALS,
+    workspace: () => getPageWorkspaces().opened(),
   };
 }
 
@@ -146,9 +148,17 @@ export function startWhenNodeReady(session: { readonly start: () => Promise<void
   });
 }
 
+let pagePorts: ChatSessionPorts | undefined;
+
+/** The page's payment ports: the node, the service and the spending store the chat pays through. */
+export function getPagePayPorts(): ChatSessionPorts {
+  pagePorts ??= createPagePorts();
+  return pagePorts;
+}
+
 export function getPageChatSession(): ChatSession {
   if (pageSession === undefined) {
-    pageSession = createChatSession(createPagePorts());
+    pageSession = createChatSession(getPagePayPorts());
     keepChatsIn(getPageChatHistory(), pageSession);
     startWhenNodeReady(pageSession);
   }

@@ -2,7 +2,15 @@ export const NAV_ROUTES = ["chat", "images", "agent", "build", "wallet", "help"]
 export type NavRouteId = (typeof NAV_ROUTES)[number];
 
 // Reached by a link (a gift link, the wallet, credit mode, the landing page), never from the navigation.
-export const ROUTES = [...NAV_ROUTES, "gift", "redeem", "credit", "api", "home"] as const;
+export const ROUTES = [
+  ...NAV_ROUTES,
+  "gift",
+  "redeem",
+  "credit",
+  "api",
+  "workspace",
+  "home",
+] as const;
 export type RouteId = (typeof ROUTES)[number];
 
 export const DEFAULT_ROUTE: RouteId = "chat";

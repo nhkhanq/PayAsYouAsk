@@ -11,6 +11,7 @@ import { ConfirmDelete } from "#src/components/confirm-delete.tsx";
 import { Icon } from "#src/components/icon.tsx";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import { routeHref } from "#src/routes.ts";
+import { inWorkspace, useWorkspaces } from "#src/workspace/page-workspaces.ts";
 
 const goToChat = (): void => {
   if (window.location.hash !== routeHref("chat")) window.location.hash = routeHref("chat");
@@ -25,7 +26,9 @@ export function ChatSidebar(props: {
   const session = props.session ?? getPageChatSession();
   const history = props.history ?? getPageChatHistory();
   const state = useChatSessionState(session);
-  const chats = useSyncExternalStore(history.subscribe, history.list, history.list);
+  const saved = useSyncExternalStore(history.subscribe, history.list, history.list);
+  const workspaces = useWorkspaces();
+  const chats = inWorkspace(saved, workspaces.opened, workspaces.list);
   const isBusy = state.hasPending;
   const [toRemove, setToRemove] = useState<{ readonly id: string; readonly title: string }>();
 

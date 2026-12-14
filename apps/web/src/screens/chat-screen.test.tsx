@@ -12,6 +12,8 @@ import type { Spending, SpendingStore } from "#src/chat/spending-store.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
 import "#src/test/ant-dom.ts";
+import { getPageWorkspaces } from "#src/workspace/page-workspaces.ts";
+import { PERSONAL, PERSONAL_ID, type Workspace } from "#src/workspace/workspace.ts";
 
 const HASH = `0x${"12".repeat(32)}`;
 const QUOTE: ChatQuote = {
@@ -233,5 +235,75 @@ describe("ChatScreen", () => {
     });
     expect(sent).toEqual(["Hello"]);
     expect(await seriousViolations()).toEqual([]);
+  });
+});
+
+describe("chat screen: workspaces", () => {
+  const CRYPTO: Workspace = {
+    ...PERSONAL,
+    id: "ws-crypto",
+    name: "Crypto & DeFi",
+    icon: "🪙",
+    domain: "Crypto",
+    isFinance: true,
+    agents: [{ id: "a", name: "Market Analyst", role: "Describe moves." }],
+    starters: ["@Market Analyst What moved today?"],
+    createdAtMs: 1,
+    updatedAtMs: 1,
+  };
+
+  beforeEach(async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    spending = { limits: { perModelShannons: new Map() }, spends: [] };
+    await getPageWorkspaces().save(CRYPTO);
+    getPageWorkspaces().open(CRYPTO.id);
+  });
+
+  afterEach(async () => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    getPageWorkspaces().open(PERSONAL_ID);
+    await getPageWorkspaces().remove(CRYPTO.id);
+  });
+
+  it("names the workspace on the message, the agent on the answer, and adds the advice note", async () => {
+    const message: ChatMessage = {
+      ...MESSAGE,
+      workspaceId: CRYPTO.id,
+      agentName: "Market Analyst",
+    };
+    await show({ ...READY, messages: [message] });
+    expect(container.querySelector("[data-workspace-tag]")?.textContent).toContain("Crypto & DeFi");
+    expect(container.querySelector("[data-agent-name]")?.textContent).toBe("Market Analyst");
+    expect(container.querySelector("[data-not-advice]")?.textContent).toContain(
+      "Not investment advice",
+    );
+  });
+
+  it("opens on the workspace's own name and starting prompts", async () => {
+    await show(READY);
+    expect(container.querySelector("[data-workspace]")?.getAttribute("data-workspace")).toBe(
+      CRYPTO.id,
+    );
+    expect(container.textContent).toContain("@Market Analyst What moved today?");
+  });
+
+  it("offers a send-once past the workspace budget, with the budget to raise", async () => {
+    const message: ChatMessage = {
+      ...MESSAGE,
+      status: "limit-reached",
+      limit: "WORKSPACE_BUDGET_REACHED",
+      answer: "",
+      workspaceId: CRYPTO.id,
+    };
+    await show({ ...READY, messages: [message] });
+    const actions = container.querySelector("[data-limit-actions]");
+    expect(actions?.textContent).toContain("Raise the budget");
+    expect(actions?.textContent).toContain("Send once");
+    expect(actions?.querySelector("a")?.getAttribute("href")).toBe("#/workspace");
   });
 });

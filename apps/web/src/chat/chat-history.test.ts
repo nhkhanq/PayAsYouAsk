@@ -44,6 +44,21 @@ const PAID: ChatMessage = {
 };
 
 describe("chat history", () => {
+  it("keeps the workspace and agent a chat was sent with, and lists the chat under it", () => {
+    const storage = memoryStorage();
+    const tagged: ChatMessage = { ...PAID, workspaceId: "ws-1", agentName: "Researcher" };
+    createChatHistory(
+      () => storage,
+      () => 10,
+    ).save("c1", [tagged]);
+    const reloaded = createChatHistory(
+      () => storage,
+      () => 20,
+    );
+    expect(reloaded.load("c1")).toEqual([tagged]);
+    expect(reloaded.list()[0]?.workspaceId).toBe("ws-1");
+  });
+
   it("keeps a paid chat with its receipt across a reload", () => {
     const storage = memoryStorage();
     createChatHistory(

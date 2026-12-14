@@ -21,6 +21,10 @@ import { getNodeRuntime } from "#src/node/node-runtime.ts";
 import { configuredResellerNode } from "#src/redeem/reseller-node.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
 import { getPageImageGallery } from "#src/images/image-gallery.ts";
+import { openWorkspaceTag } from "#src/workspace/page-workspaces.ts";
+
+const workspaceTagOf = (workspaceId: string | undefined): { workspaceId?: string } =>
+  workspaceId === undefined ? {} : { workspaceId };
 
 const PAGE_INTERVALS: ImageIntervals = {
   statusPollMs: 2000,
@@ -60,6 +64,7 @@ function createPagePorts(): ImageSessionPorts {
           blob: image,
           imageType: item.imageType ?? image.type,
           ...(item.receipt === undefined ? {} : { receipt: item.receipt }),
+          ...workspaceTagOf(openWorkspaceTag()),
         })
         .catch(() => undefined);
     },

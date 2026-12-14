@@ -43,6 +43,35 @@ An image is paid with a hold invoice. The payment reaches the service but is not
 image, then settles the payment once the image is delivered, or cancels it if generation fails or the request is
 refused. A cancelled payment leaves the money in the user's channel.
 
+## Workspaces
+
+A workspace keeps one field of work apart: crypto, programming, marketing, an online shop, research, or one the user
+writes. It holds a name and an icon, the field, expert instructions, short notes, up to five agents (a name, a role and
+a preferred model each), up to six starting prompts and an optional daily budget. Five templates create a ready one.
+
+- **Where it is kept:** in the browser, in IndexedDB, with the open workspace's id in local storage. A default
+  "Personal" workspace always exists and is not stored. Nothing about a workspace is sent to the service on its own.
+- **What it groups:** every chat, Agent document, Build app and picture is tagged with the workspace it was made in,
+  and each list shows only the open workspace's items. Deleting a workspace leaves its items, which move to Personal.
+  Switching is refused while a paid use is not settled, so a use always counts in the workspace it was asked in.
+- **How its context reaches a paid message:** the app puts the instructions, notes and, when the message names an
+  agent with `@Name`, that agent's role in front of the message, inside the one prompt the payment buys. The service
+  sees one ordinary prompt; the price is set by the use's cap, so a longer context does not raise it. The editor keeps
+  the context to at most half of a message, the composer counts it, and it is cut if a message would pass the cap. The
+  screen and the saved history show only what the user typed, with a tag naming the workspace.
+- **Agents:** a named agent's message goes to its preferred model when the service sells it, else to the model picked
+  in chat. Some template agents hand the request to another screen instead: Build for an app, Images for a picture,
+  Agent for a report.
+- **Paid web tools:** reading a page, summarizing a page and the CKB price are each a separate use, quoted and paid
+  like a message, then attached to the next message as a file. A refused input is never charged; a paid call that
+  could not run is retried with the same payment.
+- **Budgets:** a workspace's daily budget counts every message and tool use made in it, on top of the wallet's own
+  limits, which always apply.
+
+Limits of the first version: a workspace lives on one device and is never shared or synced; there is no retrieval over
+large documents; agents do not talk to each other or act for the user; a tool payment that is not settled is not
+resumed after a reload.
+
 ## Withdrawing and recovering
 
 - **Withdraw:** a cooperative close of the channel pays the unspent balance to an address the user names.

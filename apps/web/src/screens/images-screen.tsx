@@ -35,6 +35,8 @@ import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import styles from "#src/screens/chat-screen.module.css";
 import own from "#src/screens/images-screen.module.css";
+import { inWorkspace, useWorkspaces } from "#src/workspace/page-workspaces.ts";
+import { takeHandoff } from "#src/workspace/handoff.ts";
 
 export type ImageServices = {
   readonly session: ImageSession;
@@ -109,7 +111,12 @@ function useKeptImages(
   shown: readonly ImageItem[],
 ): readonly ImageItem[] {
   const read = (): readonly SavedImage[] => gallery?.list() ?? NO_SAVED;
-  const kept = useSyncExternalStore(gallery?.subscribe ?? noSubscribe, read, read);
+  const saved = useSyncExternalStore(gallery?.subscribe ?? noSubscribe, read, read);
+  const workspaces = useWorkspaces();
+  const kept = useMemo(
+    () => inWorkspace(saved, workspaces.opened, workspaces.list),
+    [saved, workspaces.opened, workspaces.list],
+  );
   const urls = useMemo(
     () => new Map(kept.map((image) => [image.id, URL.createObjectURL(image.blob)])),
     [kept],
@@ -274,9 +281,12 @@ export function ImagesScreen({
   const saved = useKeptImages(services.gallery, state.items);
   // Kept pictures from earlier first, oldest at the top, then this visit's, as they were asked.
   const items = [...saved, ...state.items];
-  const [prompt, setPrompt] = useState("");
+  const [handed] = useState(() => takeHandoff("images"));
+  const [prompt, setPrompt] = useState(handed?.text ?? "");
   // Auto takes the shape a size in the prompt asks for, else square.
-  const [ratio, setRatio] = useState<ImageAspectRatio | typeof AUTO_RATIO>(AUTO_RATIO);
+  const [ratio, setRatio] = useState<ImageAspectRatio | typeof AUTO_RATIO>(
+    IMAGE_ASPECT_RATIOS.find((offered) => offered === handed?.aspectRatio) ?? AUTO_RATIO,
+  );
   const { quote, funds } = state;
   const isVideo = quote.kind === "ready" && quote.quote.videoSeconds !== undefined;
   const detected = ratioFromPrompt(prompt) ?? "1:1";

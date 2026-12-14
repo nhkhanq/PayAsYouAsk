@@ -20,6 +20,8 @@ export type SavedProject = {
   /** Oldest first. */
   readonly versions: readonly BuildVersion[];
   readonly share?: { readonly url: string; readonly expiresAtMs: number };
+  /** The workspace the app was made in; absent in Personal. */
+  readonly workspaceId?: string;
 };
 
 export type ProjectSummary = {
@@ -27,6 +29,7 @@ export type ProjectSummary = {
   readonly title: string;
   readonly updatedAtMs: number;
   readonly fileCount: number;
+  readonly workspaceId?: string;
 };
 
 export type BuilderStore = {
@@ -92,6 +95,7 @@ const summaryOf = (project: SavedProject): ProjectSummary => ({
   title: project.title,
   updatedAtMs: project.updatedAtMs,
   fileCount: Object.keys(project.state.files).length,
+  ...(project.workspaceId === undefined ? {} : { workspaceId: project.workspaceId }),
 });
 
 const newestFirst = (a: { updatedAtMs: number }, b: { updatedAtMs: number }): number =>

@@ -12,7 +12,7 @@ import {
   Steps,
   Typography,
 } from "antd";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import {
   AGENT_GOAL_MAX_LENGTH,
@@ -45,6 +45,8 @@ import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import styles from "#src/screens/agent-screen.module.css";
+import { inWorkspace, useWorkspaces } from "#src/workspace/page-workspaces.ts";
+import { hasHandoff, takeHandoff } from "#src/workspace/handoff.ts";
 
 const STATUS_KEYS: Readonly<Record<AgentStepStatus, MessageKey>> = {
   waiting: "agent.status.waiting",
@@ -88,6 +90,13 @@ export function AgentScreen({
   useEffect(() => {
     document.title = t("app.documentTitle", { screen: t("agent.title"), brand: BRAND_NAME });
   }, [t]);
+
+  // A workspace agent handed a request here: it starts on an empty goal form.
+  useEffect(() => {
+    if (!hasHandoff("agent")) return;
+    (documents ?? getPageDocumentStore()).close();
+    (agent ?? getPageAgent()).reset();
+  }, [agent, documents]);
 
   if ("unsupported" in status) {
     return (
@@ -149,7 +158,12 @@ const noSubscribe = (): (() => void) => () => undefined;
 
 function useDocuments(documents: DocumentStore | undefined): readonly SavedDocument[] {
   const read = (): readonly SavedDocument[] => documents?.list() ?? NO_DOCUMENTS;
-  return useSyncExternalStore(documents?.subscribe ?? noSubscribe, read, read);
+  const workspaces = useWorkspaces();
+  const saved = useSyncExternalStore(documents?.subscribe ?? noSubscribe, read, read);
+  return useMemo(
+    () => inWorkspace(saved, workspaces.opened, workspaces.list),
+    [saved, workspaces.opened, workspaces.list],
+  );
 }
 
 function useOpenedDocument(documents: DocumentStore | undefined): SavedDocument | undefined {
@@ -260,7 +274,9 @@ function GoalForm(props: {
 }): JSX.Element {
   const { t } = useI18n();
   const hasPending = useHasPending(props.session);
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState(
+    () => takeHandoff("agent")?.text.slice(0, AGENT_GOAL_MAX_LENGTH) ?? "",
+  );
   const canStart = props.isReady && !hasPending && goal.trim() !== "";
 
   const start = (): void => {

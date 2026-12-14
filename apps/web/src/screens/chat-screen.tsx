@@ -8,8 +8,8 @@ import {
 } from "@payasyouask/core";
 import { Button, Card, Dropdown, Select, Tag } from "antd";
 import type { GetRef, MenuProps } from "antd";
-import { useEffect, useRef, useState } from "react";
-import type { JSX } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { JSX, KeyboardEvent } from "react";
 import {
   documentQuoteOf,
   type ChatMessage,
@@ -53,13 +53,37 @@ import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/chat-screen.module.css";
+import { MentionList, mentionOptions, withMention } from "#src/components/mention-list.tsx";
+import { ToolDialog, TOOL_KEYS } from "#src/components/tool-dialog.tsx";
+import { getPageToolRunner, useToolQuotes } from "#src/tools/page-tools.ts";
+import type { ToolQuote } from "#src/tools/tool-client.ts";
+import { isToolBusy, type ToolRunner, type ToolRunState } from "#src/tools/tool-run.ts";
+import { handOff } from "#src/workspace/handoff.ts";
+import { useWorkspaces } from "#src/workspace/page-workspaces.ts";
+import {
+  isPersonal,
+  mentionedAgent,
+  workspaceContext,
+  type Workspace,
+  type WorkspaceAgent,
+} from "#src/workspace/workspace.ts";
 
 export type ChatServices = {
   readonly session: ChatSession;
   readonly history: ChatHistory;
   readonly spending: SpendingStore;
   readonly nowMs: () => number;
+  /** The paid web tools; left out, the composer offers none. */
+  readonly tools?: ToolRunner;
 };
+
+const IDLE_TOOL: ToolRunState = { status: "idle" };
+const noToolSubscribe = (): (() => void) => () => undefined;
+
+function useToolState(runner: ToolRunner | undefined): ToolRunState {
+  const read = (): ToolRunState => runner?.getState() ?? IDLE_TOOL;
+  return useSyncExternalStore(runner?.subscribe ?? noToolSubscribe, read, read);
+}
 
 type Tone = "paid" | "pending" | "unknown" | "refused";
 
@@ -84,6 +108,7 @@ const LIMIT_KEYS: Readonly<Record<SpendingRefusal, MessageKey>> = {
   DAILY_LIMIT_REACHED: "chat.limit.DAILY_LIMIT_REACHED",
   MODEL_LIMIT_REACHED: "chat.limit.MODEL_LIMIT_REACHED",
   SPENDING_UNREADABLE: "chat.limit.SPENDING_UNREADABLE",
+  WORKSPACE_BUDGET_REACHED: "chat.limit.WORKSPACE_BUDGET_REACHED",
 };
 
 const CATEGORY_KEYS: Readonly<Record<ContentCategory, MessageKey>> = {
@@ -117,12 +142,24 @@ const QUOTE_KEYS: Readonly<Record<Exclude<QuoteView["kind"], "ready">, MessageKe
   "not-configured": "chat.notConfigured",
 };
 
+const OPENS_HINTS: Readonly<Record<NonNullable<WorkspaceAgent["opens"]>, MessageKey>> = {
+  chat: "workspace.opens.chat",
+  build: "workspace.opens.build",
+  images: "workspace.opens.images",
+  agent: "workspace.opens.agent",
+};
+
 const SUGGESTIONS: readonly MessageKey[] = [
   "chat.suggestion.trip",
   "chat.suggestion.explain",
   "chat.suggestion.caption",
   "chat.suggestion.email",
 ];
+
+const workspaceLabel = (workspace: Workspace): string =>
+  workspace.icon === "" ? workspace.name : `${workspace.icon} ${workspace.name}`;
+
+const escapeRegExp = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 let pageChatServices: ChatServices | undefined;
 
@@ -132,6 +169,7 @@ function pageServices(): ChatServices {
     history: getPageChatHistory(),
     spending: getPageSpendingStore(),
     nowMs: Date.now,
+    tools: getPageToolRunner(),
   };
   return pageChatServices;
 }
@@ -213,11 +251,22 @@ function CopyButton({ text }: { readonly text: string }): JSX.Element {
   );
 }
 
-function PromptTags({ prompt }: { readonly prompt: string }): JSX.Element {
+function PromptTags({
+  prompt,
+  workspace,
+}: {
+  readonly prompt: string;
+  readonly workspace: Workspace | undefined;
+}): JSX.Element {
   const { t } = useI18n();
   const attached = splitAttachments(shownPrompt(prompt));
   return (
     <>
+      {workspace === undefined ? null : (
+        <Tag className={classNames(styles.bubbleTag)} data-workspace-tag={workspace.id}>
+          {workspaceLabel(workspace)}
+        </Tag>
+      )}
       {isDocumentPrompt(prompt) ? (
         <Tag className={classNames(styles.bubbleTag)} icon={<Icon name="file" size={12} />}>
           {t("chat.documentTag")}
@@ -275,9 +324,12 @@ function MessageItem(props: {
   readonly onSendAgain?: () => void;
   /** What sending it again costs at most, price and fee; undefined while no price shows. */
   readonly priceShannons?: bigint | undefined;
+  /** The workspace it was sent in, when that is not Personal and still exists. */
+  readonly workspace?: Workspace | undefined;
 }): JSX.Element {
   const { t } = useI18n();
-  const { message } = props;
+  const { message, workspace } = props;
+  const isBudget = message.limit === "WORKSPACE_BUDGET_REACHED";
   const view = STATUS_VIEW[message.status];
   const key = message.limit === undefined ? view.key : LIMIT_KEYS[message.limit];
   const isAlert = view.tone === "refused" || view.tone === "unknown";
@@ -295,13 +347,22 @@ function MessageItem(props: {
         shape="corner"
         className={classNames(styles.userBubble)}
         content={message.prompt}
-        contentRender={(prompt: string) => <PromptTags prompt={prompt} />}
+        contentRender={(prompt: string) => <PromptTags prompt={prompt} workspace={workspace} />}
       />
       <Bubble
         placement="start"
         variant="borderless"
         className={classNames(styles.aiBubble)}
         avatar={<LogoMark size={30} mood={isWorking ? "think" : "idle"} />}
+        {...(message.agentName === undefined
+          ? {}
+          : {
+              header: (
+                <span className={styles.agentName} data-agent-name={message.agentName}>
+                  {message.agentName}
+                </span>
+              ),
+            })}
         loading={isWorking && message.answer === ""}
         loadingRender={() => <TypingDots />}
         content={message.answer}
@@ -316,6 +377,12 @@ function MessageItem(props: {
                 <span>
                   {t("chat.cut")} <a href={routeHref("agent")}>{t("chat.cutAgent")}</a>
                 </span>
+              </p>
+            ) : null}
+            {workspace?.isFinance === true && hasAnswer ? (
+              <p className={styles.notAdvice} data-not-advice="">
+                <Icon name="info" size={14} />
+                {t("chat.notAdvice")}
               </p>
             ) : null}
             {isDocument && hasAnswer ? (
@@ -357,8 +424,12 @@ function MessageItem(props: {
                     {props.priceShannons === undefined ? null : (
                       <span>{t("chat.limitPrice", { price: formatCkb(props.priceShannons) })}</span>
                     )}
-                    <Button size="small" shape="round" href={routeHref("wallet")}>
-                      {t("chat.raiseLimit")}
+                    <Button
+                      size="small"
+                      shape="round"
+                      href={routeHref(isBudget ? "workspace" : "wallet")}
+                    >
+                      {t(isBudget ? "chat.raiseBudget" : "chat.raiseLimit")}
                     </Button>
                     {props.onSendAgain === undefined ? null : (
                       <Button
@@ -367,7 +438,7 @@ function MessageItem(props: {
                         icon={<Icon name="refresh" size={14} />}
                         onClick={props.onSendAgain}
                       >
-                        {t("chat.sendAgain")}
+                        {t(isBudget ? "chat.sendOnce" : "chat.sendAgain")}
                       </Button>
                     )}
                   </div>
@@ -386,27 +457,63 @@ function MessageItem(props: {
   );
 }
 
-function Hero({ onPick }: { readonly onPick: (text: string) => void }): JSX.Element {
+function Hero({
+  onPick,
+  workspace,
+}: {
+  readonly onPick: (text: string) => void;
+  readonly workspace: Workspace;
+}): JSX.Element {
   const { t } = useI18n();
+  const isOwn = !isPersonal(workspace);
+  const starters = isOwn && workspace.starters.length > 0 ? workspace.starters : undefined;
   return (
-    <div className={styles.welcome}>
+    <div className={styles.welcome} data-workspace={workspace.id}>
       <Welcome
         variant="borderless"
         className={classNames(styles.welcomeCard)}
-        icon={<LogoMark size={56} mood="blink" />}
-        title={t("chat.hero")}
-        description={t("chat.empty")}
+        icon={
+          isOwn && workspace.icon !== "" ? (
+            <span className={styles.heroEmoji} aria-hidden="true">
+              {workspace.icon}
+            </span>
+          ) : (
+            <LogoMark size={56} mood="blink" />
+          )
+        }
+        title={isOwn ? workspace.name : t("chat.hero")}
+        description={
+          isOwn
+            ? t("chat.workspaceLead", { field: workspace.domain || workspace.name })
+            : t("chat.empty")
+        }
       />
+      {isOwn && workspace.agents.length > 0 ? (
+        <p className={styles.heroAgents}>
+          {t("chat.workspaceAgents", {
+            agents: workspace.agents.map((agent) => `@${agent.name}`).join(", "),
+          })}
+        </p>
+      ) : null}
       <Prompts
         wrap
         className={classNames(styles.prompts)}
         aria-label={t("chat.suggestionsLabel")}
-        items={SUGGESTIONS.map((key) => ({
-          key,
-          label: t(key),
-        }))}
+        items={
+          starters === undefined
+            ? SUGGESTIONS.map((key) => ({ key, label: t(key) }))
+            : starters.map((starter, index) => ({
+                key: `starter-${String(index)}`,
+                label: starter,
+              }))
+        }
         onItemClick={({ data }) => {
-          onPick(t(data.key as MessageKey));
+          const key = data.key;
+          onPick(
+            starters === undefined
+              ? t(key as MessageKey)
+              : (starters[Number(key.replace("starter-", ""))] ?? ""),
+          );
         }}
       />
     </div>
@@ -483,14 +590,62 @@ export function ChatScreen({
   };
   const endRef = useRef<HTMLDivElement>(null);
   const { quote } = state;
+  const workspaces = useWorkspaces();
+  const { opened } = workspaces;
+  const workspaceOf = (id: string | undefined): Workspace | undefined =>
+    id === undefined ? undefined : workspaces.list.find((listed) => listed.id === id);
   // The files go into the message only when it is sent; the composer shows them as chips.
   const outgoing = files.reduce(
     (text, file) => withAttachedFile(text, file.name, file.content),
     prompt,
   );
-  const isTooLong = !isPromptWithinCap(outgoing);
+  const mention = mentionedAgent(prompt, opened.agents);
+  const isHandedOff = mention?.opens !== undefined && mention.opens !== "chat";
+  // The workspace's context goes in front of the message, inside the same cap.
+  const counted = isHandedOff ? outgoing : workspaceContext(opened, mention) + outgoing;
+  const isTooLong = !isPromptWithinCap(counted);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [isMentionDismissed, setIsMentionDismissed] = useState(false);
+  const mentions = isMentionDismissed ? undefined : mentionOptions(prompt, opened.agents);
+  const pickMention = (agent: WorkspaceAgent): void => {
+    setPrompt(withMention(prompt, agent));
+    setMentionIndex(0);
+    senderRef.current?.focus();
+  };
+  // While the agent list is open, arrows move in it, Enter or Tab picks, Escape closes it.
+  const onMentionKey = (event: KeyboardEvent): false | undefined => {
+    if (mentions === undefined) return undefined;
+    const count = mentions.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setMentionIndex((mentionIndex + (event.key === "ArrowDown" ? 1 : count - 1)) % count);
+      return false;
+    }
+    if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault();
+      const agent = mentions[mentionIndex] ?? mentions[0];
+      if (agent !== undefined) pickMention(agent);
+      return false;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setIsMentionDismissed(true);
+      return false;
+    }
+    return undefined;
+  };
+  const [isToolsWanted, setIsToolsWanted] = useState(false);
+  const toolQuotes = useToolQuotes(isToolsWanted && services.tools !== undefined);
+  const [pickedTool, setPickedTool] = useState<ToolQuote>();
+  const toolState = useToolState(services.tools);
+  const isToolPaying = isToolBusy(toolState);
   const canSend =
-    quote.kind === "ready" && !state.hasPending && outgoing.trim() !== "" && !isTooLong;
+    quote.kind === "ready" &&
+    !state.hasPending &&
+    !isToolPaying &&
+    outgoing.trim() !== "" &&
+    !isTooLong;
+  const canHandOff = isHandedOff && !state.hasPending && !isToolPaying && prompt.trim() !== "";
   const lastMessage = state.messages.at(-1);
   // A message a limit stopped says what it costs, so the user knows how far to raise the limit.
   const priceOf = (model: string): bigint | undefined => {
@@ -510,17 +665,46 @@ export function ChatScreen({
     if (end !== null && "scrollIntoView" in end) end.scrollIntoView({ block: "end" });
   }, [state.messages.length, lastMessage?.answer, lastMessage?.status]);
 
+  const handOver = (agent: WorkspaceAgent): void => {
+    const route = agent.opens;
+    if (route === undefined || route === "chat") return;
+    const text = prompt.replace(new RegExp(`@${escapeRegExp(agent.name)}`, "i"), "").trim();
+    const role = agent.role.trim() === "" ? "" : `\n\n${agent.role.trim()}`;
+    handOff({
+      route,
+      text: route === "agent" ? `${text}${role}` : text,
+      ...(agent.aspectRatio === undefined ? {} : { aspectRatio: agent.aspectRatio }),
+    });
+    setPrompt("");
+    setFiles([]);
+    window.location.hash = routeHref(route);
+  };
+
   const send = (): void => {
+    if (canHandOff) {
+      handOver(mention);
+      return;
+    }
     if (!canSend) return;
     setPrompt("");
     setFiles([]);
     setAttachRefusal(undefined);
+    const agent = mention === undefined ? {} : { agent: mention };
     if (!isDocumentMode) {
-      void session.send(outgoing);
+      void session.send(outgoing, agent);
       return;
     }
     const isLong = documentQuoteOf(quote) !== undefined;
-    void session.send(documentPrompt(outgoing, isLong), { isDocument: true });
+    void session.send(documentPrompt(outgoing, isLong), { isDocument: true, ...agent });
+  };
+
+  const sendAgain = (message: ChatMessage): void => {
+    if (state.hasPending) return;
+    const agent = opened.agents.find((listed) => listed.name === message.agentName);
+    void session.send(message.prompt, {
+      ...(agent === undefined ? {} : { agent }),
+      ...(message.limit === "WORKSPACE_BUDGET_REACHED" ? { isBudgetWaived: true } : {}),
+    });
   };
 
   const tools: MenuProps["items"] = [
@@ -551,6 +735,31 @@ export function ChatScreen({
         setIsDocumentMode(!isDocumentMode);
       },
     },
+    ...(toolQuotes === undefined || toolQuotes.length === 0
+      ? []
+      : [
+          { type: "divider" as const },
+          {
+            type: "group" as const,
+            label: t("tools.menu"),
+            children: toolQuotes.map((listed) => ({
+              key: `tool-${listed.name}`,
+              icon: <Icon name="bolt" size={18} />,
+              disabled: state.hasPending || isToolPaying,
+              label: (
+                <span className={styles.toolLabel}>
+                  <strong>{t(TOOL_KEYS[listed.name].title)}</strong>
+                  <small>
+                    {t("tools.menuHint", { cents: formatUsdMicrosAsCents(listed.priceUsdMicros) })}
+                  </small>
+                </span>
+              ),
+              onClick: () => {
+                setPickedTool(listed);
+              },
+            })),
+          },
+        ]),
   ];
 
   return (
@@ -560,6 +769,7 @@ export function ChatScreen({
       </h1>
       {state.messages.length === 0 ? (
         <Hero
+          workspace={opened}
           onPick={(text) => {
             setPrompt(text);
             senderRef.current?.focus();
@@ -572,11 +782,12 @@ export function ChatScreen({
               key={message.id}
               message={message}
               onCheckAgain={() => void session.checkAgain()}
+              workspace={workspaceOf(message.workspaceId)}
               {...(message.status === "limit-reached"
                 ? {
                     priceShannons: priceOf(message.model),
                     onSendAgain: () => {
-                      if (!state.hasPending) void session.send(message.prompt);
+                      sendAgain(message);
                     },
                   }
                 : {})}
@@ -606,21 +817,44 @@ export function ChatScreen({
             ...(isTooLong ? { describedBy: "composer-too-long" } : {}),
           }}
         >
+          {mentions === undefined ? null : (
+            <MentionList
+              id="mention-list"
+              options={mentions}
+              activeIndex={mentionIndex}
+              hint={(agent) =>
+                agent.opens === undefined ? agent.model : t(OPENS_HINTS[agent.opens])
+              }
+              onPick={pickMention}
+            />
+          )}
           <Sender
             ref={senderRef}
             className={classNames(styles.sender)}
             components={SENDER_COMPONENTS}
             value={prompt}
-            placeholder={t("chat.placeholder")}
+            placeholder={t(isPersonal(opened) ? "chat.placeholder" : "chat.placeholderWorkspace")}
             submitType={submitTypeOf()}
             autoSize={{ minRows: 1, maxRows: 8 }}
-            onChange={setPrompt}
+            onKeyDown={onMentionKey}
+            onChange={(value) => {
+              setPrompt(value);
+              setMentionIndex(0);
+              setIsMentionDismissed(false);
+            }}
             onSubmit={send}
             suffix={false}
             footer={(_, { components }) => (
               <div className={styles.senderFoot}>
                 <div className={styles.senderTools}>
-                  <Dropdown menu={{ items: tools }} trigger={["click"]} placement="topLeft">
+                  <Dropdown
+                    menu={{ items: tools }}
+                    trigger={["click"]}
+                    placement="topLeft"
+                    onOpenChange={(isOpen) => {
+                      if (isOpen) setIsToolsWanted(true);
+                    }}
+                  >
                     <Button
                       shape="circle"
                       aria-label={t("chat.tools")}
@@ -658,13 +892,30 @@ export function ChatScreen({
                 <components.SendButton
                   aria-label={t("chat.send")}
                   data-action="send"
-                  disabled={!canSend}
+                  disabled={!canSend && !canHandOff}
                   icon={<Icon name="send" size={18} />}
                 />
               </div>
             )}
           />
         </PromptLabel>
+        {services.tools === undefined ? null : (
+          <ToolDialog
+            runner={services.tools}
+            quote={pickedTool}
+            onAttach={(file) => {
+              setFiles((current) => [
+                ...current.filter((listed) => listed.name !== file.name),
+                file,
+              ]);
+              senderRef.current?.focus();
+            }}
+            onClose={() => {
+              setPickedTool(undefined);
+              setIsToolsWanted(false);
+            }}
+          />
+        )}
         <input
           ref={fileRef}
           type="file"
@@ -685,7 +936,7 @@ export function ChatScreen({
         {isTooLong ? (
           <p id="composer-too-long" className={styles.tooLong} role="status">
             {t("composer.tooLong", {
-              over: String(promptByteLength(outgoing) - PROMPT_MAX_BYTES),
+              over: String(promptByteLength(counted) - PROMPT_MAX_BYTES),
             })}
           </p>
         ) : null}

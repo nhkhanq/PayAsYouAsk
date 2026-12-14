@@ -13,6 +13,8 @@ export type ChatSummary = {
   readonly title: string;
   readonly updatedAtMs: number;
   readonly messageCount: number;
+  /** The workspace its first message was sent in; absent in Personal. */
+  readonly workspaceId?: string;
 };
 
 export type ChatHistory = {
@@ -106,6 +108,8 @@ function readMessage(value: unknown): ChatMessage | undefined {
     ...(receipt === undefined ? {} : { receipt }),
     ...(typeof refusal === "string" ? { refusal } : {}),
     ...(value.isCut === true ? { isCut: true as const } : {}),
+    ...(typeof value.workspaceId === "string" ? { workspaceId: value.workspaceId } : {}),
+    ...(typeof value.agentName === "string" ? { agentName: value.agentName } : {}),
   };
 }
 
@@ -148,6 +152,8 @@ function toJson(chats: readonly SavedChat[]): string {
         ...(message.receipt === undefined ? {} : { receipt: receiptToJson(message.receipt) }),
         ...(message.refusal === undefined ? {} : { refusal: message.refusal }),
         ...(message.isCut === true ? { isCut: true } : {}),
+        ...(message.workspaceId === undefined ? {} : { workspaceId: message.workspaceId }),
+        ...(message.agentName === undefined ? {} : { agentName: message.agentName }),
       })),
     })),
   });
@@ -199,12 +205,16 @@ export function createChatHistory(storage: () => Storage, nowMs: () => number): 
 
   return {
     list() {
-      summaries ??= read().map((chat) => ({
-        id: chat.id,
-        title: chatTitle(chat.messages),
-        updatedAtMs: chat.updatedAtMs,
-        messageCount: chat.messages.length,
-      }));
+      summaries ??= read().map((chat) => {
+        const workspaceId = chat.messages[0]?.workspaceId;
+        return {
+          id: chat.id,
+          title: chatTitle(chat.messages),
+          updatedAtMs: chat.updatedAtMs,
+          messageCount: chat.messages.length,
+          ...(workspaceId === undefined ? {} : { workspaceId }),
+        };
+      });
       return summaries;
     },
     load: (chatId) => read().find((chat) => chat.id === chatId)?.messages,

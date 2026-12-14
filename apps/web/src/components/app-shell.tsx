@@ -3,6 +3,7 @@ import { Button, Drawer, Layout } from "antd";
 import { useEffect, useRef, useState } from "react";
 import type { JSX, MouseEvent, ReactNode } from "react";
 import { RecentsSidebar } from "#src/components/recents-sidebar.tsx";
+import { WorkspaceSwitcher } from "#src/components/workspace-switcher.tsx";
 import styles from "#src/components/app-shell.module.css";
 import { Icon, type IconName } from "#src/components/icon.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
@@ -38,6 +39,7 @@ const ROUTE_ORDER: Readonly<Record<RouteId, number>> = {
   gift: 2.5,
   credit: 2.6,
   api: 2.8,
+  workspace: 2.9,
   help: 3,
 };
 
@@ -52,6 +54,7 @@ const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
   gift: "wallet",
   credit: undefined,
   api: undefined,
+  workspace: undefined,
   help: "help",
 };
 
@@ -186,6 +189,7 @@ function Sidebar({
           />
         )}
       </div>
+      {hasChats ? <WorkspaceSwitcher {...(onPick === undefined ? {} : { onPick })} /> : null}
       <BalancePill status={status} {...(onPick === undefined ? {} : { onPick })} />
       <nav className={styles.nav} aria-label={t("nav.label")}>
         <ul className={styles.navList}>

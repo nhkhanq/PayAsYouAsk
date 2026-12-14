@@ -9,6 +9,8 @@ export type SavedDocument = {
   readonly createdAtMs: number;
   /** What the run paid, every step together. */
   readonly spentShannons: bigint;
+  /** The workspace the run was made in; absent in Personal. */
+  readonly workspaceId?: string;
 };
 
 export type DocumentStore = {
@@ -43,7 +45,16 @@ function readDocument(value: unknown): SavedDocument | undefined {
   ) {
     return undefined;
   }
-  return { id, title, goal, markdown, createdAtMs, spentShannons: BigInt(spentShannons) };
+  const { workspaceId } = value;
+  return {
+    id,
+    title,
+    goal,
+    markdown,
+    createdAtMs,
+    spentShannons: BigInt(spentShannons),
+    ...(typeof workspaceId === "string" ? { workspaceId } : {}),
+  };
 }
 
 function readDocuments(text: string | null): SavedDocument[] {

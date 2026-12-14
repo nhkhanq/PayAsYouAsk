@@ -16,6 +16,7 @@ import { ConfirmDelete } from "#src/components/confirm-delete.tsx";
 import { Icon } from "#src/components/icon.tsx";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import { routeHref, type RouteId } from "#src/routes.ts";
+import { inWorkspace, useWorkspaces } from "#src/workspace/page-workspaces.ts";
 
 type ListedItem = { readonly id: string; readonly title: string };
 
@@ -104,7 +105,12 @@ function RecentList(props: {
 function DocumentRecents({ onPick }: { readonly onPick?: (() => void) | undefined }): JSX.Element {
   const { t } = useI18n();
   const documents = getPageDocumentStore();
-  const listed = useSyncExternalStore(documents.subscribe, documents.list, documents.list);
+  const workspaces = useWorkspaces();
+  const listed = inWorkspace(
+    useSyncExternalStore(documents.subscribe, documents.list, documents.list),
+    workspaces.opened,
+    workspaces.list,
+  );
   const opened = useSyncExternalStore(documents.subscribe, documents.opened, documents.opened);
   return (
     <RecentList
@@ -138,6 +144,8 @@ function AppRecents({ onPick }: { readonly onPick?: (() => void) | undefined }):
   const { t } = useI18n();
   const builder = getPageBuilder();
   const view = usePageBuilderView(builder);
+  const workspaces = useWorkspaces();
+  const recent = inWorkspace(view.recent, workspaces.opened, workspaces.list);
   return (
     <RecentList
       itemKey="app"
@@ -149,7 +157,7 @@ function AppRecents({ onPick }: { readonly onPick?: (() => void) | undefined }):
       }}
       heading={t("build.recent")}
       empty={t("build.recentEmpty")}
-      items={view.recent.map((app: ProjectSummary) => ({ id: app.id, title: app.title }))}
+      items={recent.map((app: ProjectSummary) => ({ id: app.id, title: app.title }))}
       activeId={view.project?.id}
       onOpen={(id) => {
         void builder.open(id);
@@ -168,7 +176,12 @@ function AppRecents({ onPick }: { readonly onPick?: (() => void) | undefined }):
 function ImageRecents({ onPick }: { readonly onPick?: (() => void) | undefined }): JSX.Element {
   const { t } = useI18n();
   const gallery = getPageImageGallery();
-  const kept = useSyncExternalStore(gallery.subscribe, gallery.list, gallery.list);
+  const workspaces = useWorkspaces();
+  const kept = inWorkspace(
+    useSyncExternalStore(gallery.subscribe, gallery.list, gallery.list),
+    workspaces.opened,
+    workspaces.list,
+  );
   const [shownId, setShownId] = useState<string>();
   return (
     <RecentList

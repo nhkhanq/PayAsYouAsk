@@ -11,6 +11,8 @@ export type SavedImage = {
   /** The picture's MIME type, which names the file it is saved as. */
   readonly imageType: string;
   readonly receipt?: Receipt;
+  /** The workspace it was made in; absent in Personal. */
+  readonly workspaceId?: string;
 };
 
 export type ImageGallery = {

@@ -32,6 +32,7 @@ import { AUTO_MODEL, baseModelOf, type ChatQuote } from "#src/chat/service-clien
 import { getPageChatSession } from "#src/chat/use-chat-session.ts";
 import { getNodeRuntime } from "#src/node/node-runtime.ts";
 import { whenNodeReady } from "#src/node/when-ready.ts";
+import { openWorkspaceTag } from "#src/workspace/page-workspaces.ts";
 
 export type BuilderView = {
   /** The app on screen, if one is open. */
@@ -79,6 +80,8 @@ export type PageBuilderDeps = {
   readonly logger?: (line: string) => void;
   /** Waits for the wallet before a payment that never left it is sent again. */
   readonly whenReady?: WhenWalletReady;
+  /** The workspace a new app is made in; undefined in Personal. */
+  readonly workspaceTag?: () => string | undefined;
 };
 
 // Cheapest first among what writes code well; the user can pick any app model offered.
@@ -291,8 +294,10 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
       if (planCeiling === undefined) return false;
       const input: BuildInput = { request, budgetShannons: planCeiling };
       const id = deps.newId();
+      const workspaceId = deps.workspaceTag?.();
       const project: SavedProject = {
         id,
+        ...(workspaceId === undefined ? {} : { workspaceId }),
         title: titleOf(input.request),
         updatedAtMs: nowMs(),
         versions: [],
@@ -410,6 +415,7 @@ export function getPageBuilder(): PageBuilder {
     nowMs: Date.now,
     newId: () => crypto.randomUUID(),
     whenReady: () => whenNodeReady(getNodeRuntime()),
+    workspaceTag: openWorkspaceTag,
   });
   return pageBuilder;
 }

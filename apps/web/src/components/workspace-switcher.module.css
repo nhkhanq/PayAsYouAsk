@@ -1,0 +1,41 @@
+.trigger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  height: 40px;
+  padding: 0 var(--space-3);
+  font-weight: var(--weight-bold);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex: none;
+  color: var(--text-subtle);
+}
+
+.emoji {
+  display: inline-flex;
+  width: 16px;
+  justify-content: center;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.current {
+  font-weight: var(--weight-bold);
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}

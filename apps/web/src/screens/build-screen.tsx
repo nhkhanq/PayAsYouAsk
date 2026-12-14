@@ -62,6 +62,8 @@ import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import styles from "#src/screens/build-screen.module.css";
+import { inWorkspace, useWorkspaces } from "#src/workspace/page-workspaces.ts";
+import { hasHandoff, takeHandoff } from "#src/workspace/handoff.ts";
 
 // A run plans, writes a few files and fixes twice: room for about eight steps by default.
 const PROBLEMS_PANEL = "problems";
@@ -194,6 +196,11 @@ type BuilderProps = {
 
 function Builder(props: BuilderProps): JSX.Element {
   const view = usePageBuilderView(props.builder);
+  const isOpenIdle = view.project !== undefined && view.project.state.phase !== "running";
+  // A workspace agent handed a request here: it starts on the start view, with the request.
+  useEffect(() => {
+    if (isOpenIdle && hasHandoff("build")) props.builder.close();
+  }, [isOpenIdle, props.builder]);
   return view.project === undefined ? (
     <StartView {...props} view={view} />
   ) : (
@@ -206,7 +213,11 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
   const { builder, isReady, quote, view, session } = props;
   const hasPending = useHasPending(session);
   const [toRemove, setToRemove] = useState<{ readonly id: string; readonly title: string }>();
-  const [request, setRequest] = useState("");
+  const [request, setRequest] = useState(
+    () => takeHandoff("build")?.text.slice(0, BUILD_REQUEST_MAX_LENGTH) ?? "",
+  );
+  const workspaces = useWorkspaces();
+  const recent = inWorkspace(view.recent, workspaces.opened, workspaces.list);
   const appQuotes = quote.kind === "ready" ? (quote.appQuotes ?? []) : [];
   const appModel = defaultAppModel(quote, view.appModel);
   const appQuote = appQuotes.find((listed) => listed.model === appModel);
@@ -291,13 +302,13 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
           ))}
         </Flex>
       </div>
-      {view.recent.length === 0 ? null : (
+      {recent.length === 0 ? null : (
         <div className={styles.block}>
           <Typography.Title level={2} className={classNames(styles.blockTitle)}>
             {t("build.recent")}
           </Typography.Title>
           <ul className={styles.recent}>
-            {view.recent.map((summary) => (
+            {recent.map((summary) => (
               <li key={summary.id} className={styles.recentItem}>
                 <button
                   type="button"

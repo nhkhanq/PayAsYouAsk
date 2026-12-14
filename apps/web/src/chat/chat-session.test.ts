@@ -7,6 +7,8 @@ import type {
 import {
   mintL402Token,
   NO_SPENDING_LIMITS,
+  PROMPT_MAX_BYTES,
+  promptByteLength,
   type Spend,
   type SpendingLimits,
 } from "@payasyouask/core";
@@ -22,6 +24,8 @@ import {
 } from "#src/chat/chat-session.ts";
 import type { PendingChat } from "#src/chat/pending-chat.ts";
 import type { ChatChallenge, ChatLine, ChatQuote, ChatReply } from "#src/chat/service-client.ts";
+import type { TaggedSpend } from "#src/chat/spending-store.ts";
+import { CONTEXT_END, CONTEXT_START, PERSONAL, type Workspace } from "#src/workspace/workspace.ts";
 
 const SERVICE_PUBKEY = `02${"bb".repeat(32)}`;
 const INVOICE = "fibt1example0invoice";
@@ -773,5 +777,165 @@ describe("channelBalanceShannons", () => {
       channel("Closed", 30n),
     ];
     expect(channelBalanceShannons(channels)).toBe(50n);
+  });
+});
+
+describe("chat session: workspaces", () => {
+  const AGENT_QUOTE: ChatQuote = { ...QUOTE, model: "smart-chat" };
+  const WORKSPACE: Workspace = {
+    ...PERSONAL,
+    id: "ws-crypto",
+    name: "Crypto",
+    instructions: "Explain the risks first.",
+    notes: "I follow CKB.",
+    agents: [
+      { id: "a1", name: "Market Analyst", role: "Describe what moved.", model: "smart-chat" },
+      { id: "a2", name: "Helper", role: "Help.", model: "not-sold" },
+    ],
+  };
+
+  function workspaceHarness(workspace: Workspace, options: Options = {}) {
+    const { ports, spending, calls } = harness(options);
+    const sent: { model: string; prompt: string }[] = [];
+    const workspacePorts: ChatSessionPorts = {
+      ...ports,
+      workspace: () => workspace,
+      fetchQuotes: () =>
+        Promise.resolve({ ok: { isSimulated: true, quotes: [QUOTE, AGENT_QUOTE] } }),
+      requestChat: (request) => {
+        sent.push({ model: request.model, prompt: request.prompt });
+        return ports.requestChat(request);
+      },
+    };
+    return { ports: workspacePorts, spending, calls, sent };
+  }
+
+  it("sends the workspace's instructions and notes in front, and shows only what was typed", async () => {
+    const { ports, sent, spending } = workspaceHarness(WORKSPACE);
+    const session = await started(ports);
+    await session.send("What is CKB?");
+    expect(sent[0]?.prompt).toContain("Explain the risks first.");
+    expect(sent[0]?.prompt).toContain("I follow CKB.");
+    expect(sent[0]?.prompt.endsWith("What is CKB?")).toBe(true);
+    // The paid retry sends the very prompt the token was bought for.
+    expect(sent[1]?.prompt).toBe(sent[0]?.prompt);
+    const message = lastMessage(session.getState());
+    expect(message?.prompt).toBe("What is CKB?");
+    expect(message?.workspaceId).toBe("ws-crypto");
+    expect(message?.status).toBe("done");
+    expect(spending.spends.map((spend) => (spend as TaggedSpend).workspaceId)).toEqual([
+      "ws-crypto",
+    ]);
+  });
+
+  it("adds nothing in Personal", async () => {
+    const { ports, sent } = workspaceHarness(PERSONAL);
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(sent[0]?.prompt).toBe("Hello");
+    expect(lastMessage(session.getState())?.workspaceId).toBeUndefined();
+  });
+
+  it("sends a named agent's role, to its model when that model is sold", async () => {
+    const { ports, sent } = workspaceHarness(WORKSPACE);
+    const session = await started(ports);
+    const analyst = WORKSPACE.agents[0];
+    await session.send("@Market Analyst today?", analyst === undefined ? {} : { agent: analyst });
+    expect(sent[0]?.model).toBe("smart-chat");
+    expect(sent[0]?.prompt).toContain("Describe what moved.");
+    expect(lastMessage(session.getState())?.agentName).toBe("Market Analyst");
+  });
+
+  it("keeps the picked model when the agent's model is not sold", async () => {
+    const { ports, sent } = workspaceHarness(WORKSPACE);
+    const session = await started(ports);
+    const helper = WORKSPACE.agents[1];
+    await session.send("@Helper hi", helper === undefined ? {} : { agent: helper });
+    expect(sent[0]?.model).toBe(QUOTE.model);
+  });
+
+  it("never lets the context push a message past the prompt cap", async () => {
+    const long = { ...WORKSPACE, notes: "n".repeat(PROMPT_MAX_BYTES) };
+    const { ports, sent } = workspaceHarness(long);
+    const session = await started(ports);
+    const typed = "q".repeat(PROMPT_MAX_BYTES - 100);
+    await session.send(typed);
+    expect(promptByteLength(sent[0]?.prompt ?? "")).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
+    expect(sent[0]?.prompt.endsWith(typed)).toBe(true);
+  });
+
+  it("refuses a message past the workspace's daily budget before asking for an invoice", async () => {
+    const price = QUOTE.priceShannons + QUOTE.feeShannons;
+    const budgeted = { ...WORKSPACE, dailyBudgetShannons: price + 1n };
+    const earlier: TaggedSpend = {
+      id: "earlier",
+      model: "fast-chat",
+      totalShannons: 2n,
+      atMs: NOW_MS - 1000,
+      isConfirmed: true,
+      workspaceId: "ws-crypto",
+    };
+    const { ports, sent, calls } = workspaceHarness(budgeted, { spends: [earlier] });
+    const session = await started(ports);
+    await session.send("Hello");
+    const message = lastMessage(session.getState());
+    expect(message?.status).toBe("limit-reached");
+    expect(message?.limit).toBe("WORKSPACE_BUDGET_REACHED");
+    expect(sent).toEqual([]);
+    expect(calls.pay).toEqual([]);
+  });
+
+  it("counts only the workspace's own spends against its budget", async () => {
+    const price = QUOTE.priceShannons + QUOTE.feeShannons;
+    const budgeted = { ...WORKSPACE, dailyBudgetShannons: price };
+    const elsewhere: Spend = {
+      id: "elsewhere",
+      model: "fast-chat",
+      totalShannons: price,
+      atMs: NOW_MS - 1000,
+      isConfirmed: true,
+    };
+    const { ports } = workspaceHarness(budgeted, { spends: [elsewhere] });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("done");
+  });
+
+  it("sends once past the budget when asked, but never past a global limit", async () => {
+    const price = QUOTE.priceShannons + QUOTE.feeShannons;
+    const budgeted = { ...WORKSPACE, dailyBudgetShannons: 1n };
+    const waived = workspaceHarness(budgeted);
+    const session = await started(waived.ports);
+    await session.send("Hello", { isBudgetWaived: true });
+    expect(lastMessage(session.getState())?.status).toBe("done");
+
+    const limited = workspaceHarness(budgeted, {
+      limits: { dailyShannons: price - 1n, perModelShannons: new Map() },
+    });
+    const capped = await started(limited.ports);
+    await capped.send("Hello", { isBudgetWaived: true });
+    expect(lastMessage(capped.getState())?.limit).toBe("DAILY_LIMIT_REACHED");
+    expect(limited.calls.pay).toEqual([]);
+  });
+
+  it("shows a reloaded payment without the context and with its workspace", async () => {
+    const record: PendingChat = {
+      messageId: "message-1",
+      model: QUOTE.model,
+      prompt: `${CONTEXT_START}Crypto]\nNotes: x${CONTEXT_END}What is CKB?`,
+      invoice: INVOICE,
+      token: TOKEN,
+      priceUsdMicros: QUOTE.priceUsdMicros,
+      priceShannons: QUOTE.priceShannons,
+      quotedFeeShannons: QUOTE.feeShannons,
+      askedAtMs: NOW_MS,
+      paymentHash: HASH,
+      workspaceId: "ws-crypto",
+    };
+    const { ports } = workspaceHarness(WORKSPACE, { record, waits: [STALLED] });
+    const session = await started(ports);
+    const message = lastMessage(session.getState());
+    expect(message?.prompt).toBe("What is CKB?");
+    expect(message?.workspaceId).toBe("ws-crypto");
   });
 });

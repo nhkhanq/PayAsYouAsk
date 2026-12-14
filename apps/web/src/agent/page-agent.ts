@@ -21,6 +21,7 @@ import { AUTO_MODEL } from "#src/chat/service-client.ts";
 import { getPageChatSession } from "#src/chat/use-chat-session.ts";
 import { getNodeRuntime } from "#src/node/node-runtime.ts";
 import { whenNodeReady } from "#src/node/when-ready.ts";
+import { openWorkspaceTag } from "#src/workspace/page-workspaces.ts";
 
 export type PageAgent = {
   readonly getState: () => AgentState | undefined;
@@ -137,6 +138,7 @@ export function createPageAgent(
   whenReady?: WhenWalletReady,
   documents?: Pick<DocumentStore, "save">,
   newId: () => string = () => crypto.randomUUID(),
+  workspaceTag: () => string | undefined = () => undefined,
 ): PageAgent {
   let state: AgentState | undefined;
   let isStopRequested = false;
@@ -152,7 +154,9 @@ export function createPageAgent(
     const file = next.output === "document" ? agentDocument(next) : undefined;
     if (file !== undefined && savedRunId !== runId) {
       savedRunId = runId;
+      const workspaceId = workspaceTag();
       documents?.save({
+        ...(workspaceId === undefined ? {} : { workspaceId }),
         id: runId,
         title: file.title,
         goal: next.goal,
@@ -282,6 +286,8 @@ export function getPageAgent(): PageAgent {
     getPageChatSession(),
     () => whenNodeReady(getNodeRuntime()),
     getPageDocumentStore(),
+    () => crypto.randomUUID(),
+    openWorkspaceTag,
   );
   return pageAgent;
 }

@@ -20,6 +20,10 @@ export type PendingChat = {
   readonly preimageHex?: string;
   readonly paidFeeShannons?: bigint;
   readonly paidAtMs?: number;
+  /** The workspace the message was sent in; absent in Personal. */
+  readonly workspaceId?: string;
+  /** The workspace agent the message named. */
+  readonly agentName?: string;
 };
 
 export type StoredPendingChat = {
@@ -38,6 +42,8 @@ export type StoredPendingChat = {
   readonly preimageHex?: string;
   readonly paidFeeShannons?: string;
   readonly paidAtMs?: number;
+  readonly workspaceId?: string;
+  readonly agentName?: string;
 };
 
 const MESSAGE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -47,6 +53,7 @@ const TOKEN_PATTERN = /^[0-9a-f]{2,1024}$/;
 const HASH_PATTERN = /^0x[0-9a-f]{64}$/;
 const AMOUNT_PATTERN = /^\d{1,30}$/;
 const PROMPT_MAX_LENGTH = 100_000;
+const TAG_MAX_LENGTH = 128;
 
 export function toStoredPendingChat(record: PendingChat): StoredPendingChat {
   const { paymentHash, isPaymentObserved, preimageHex, paidFeeShannons, paidAtMs } = record;
@@ -66,8 +73,13 @@ export function toStoredPendingChat(record: PendingChat): StoredPendingChat {
     ...(preimageHex === undefined ? {} : { preimageHex }),
     ...(paidFeeShannons === undefined ? {} : { paidFeeShannons: paidFeeShannons.toString() }),
     ...(paidAtMs === undefined ? {} : { paidAtMs }),
+    ...(record.workspaceId === undefined ? {} : { workspaceId: record.workspaceId }),
+    ...(record.agentName === undefined ? {} : { agentName: record.agentName }),
   };
 }
+
+const readTag = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" && value.length <= TAG_MAX_LENGTH ? value : undefined;
 
 const matches = (value: unknown, pattern: RegExp): value is string =>
   typeof value === "string" && pattern.test(value);
@@ -131,5 +143,17 @@ export function readPendingChat(value: unknown): PendingChat | undefined {
     ...(paymentHash === undefined ? {} : { paymentHash }),
     ...(isPaymentObserved === true ? { isPaymentObserved } : {}),
     ...paid,
+    ...tagsOf(fields),
+  };
+}
+
+function tagsOf(
+  fields: Readonly<Record<string, unknown>>,
+): Pick<PendingChat, "workspaceId" | "agentName"> {
+  const workspaceId = readTag(fields.workspaceId);
+  const agentName = readTag(fields.agentName);
+  return {
+    ...(workspaceId === undefined ? {} : { workspaceId }),
+    ...(agentName === undefined ? {} : { agentName }),
   };
 }
