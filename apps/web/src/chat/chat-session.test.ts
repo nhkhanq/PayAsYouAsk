@@ -616,6 +616,40 @@ describe("chat session: never pays twice", () => {
     expect(resumed.getState().hasPending).toBe(false);
   });
 
+  it("on reload, tries a long-expired payment the node never saw once, and lets the chat go", async () => {
+    const first = harness({ pay: () => new Promise<LifecyclePayResult>(() => undefined) });
+    const session = await started(first.ports);
+    void session.send("Hello");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const saved = first.store.record;
+    if (saved === undefined) throw new Error("nothing was saved");
+
+    const reloaded = harness({
+      record: { ...saved, askedAtMs: NOW_MS - 2 * 60 * 60_000 },
+      waits: [NEVER_SEEN],
+      pay: () => Promise.resolve({ refuse: "INVOICE_EXPIRED" }),
+    });
+    const resumed = await started(reloaded.ports);
+    expect(reloaded.calls.pay.map((input) => input.invoice)).toEqual([saved.invoice]);
+    expect(lastMessage(resumed.getState())).toMatchObject({
+      status: "refused",
+      refusal: "INVOICE_EXPIRED",
+    });
+    expect(resumed.getState().hasPending).toBe(false);
+    expect(reloaded.store.record).toBeUndefined();
+  });
+
+  it("on reload, only polls a recent payment the node never saw", async () => {
+    const first = harness({ pay: () => new Promise<LifecyclePayResult>(() => undefined) });
+    const session = await started(first.ports);
+    void session.send("Hello");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const reloaded = harness({ record: first.store.record });
+    const resumed = await started(reloaded.ports);
+    expect(reloaded.calls.pay).toHaveLength(0);
+    expect(resumed.getState().hasPending).toBe(true);
+  });
+
   it("asks for the answer again with the same payment after ANSWER_UNAVAILABLE", async () => {
     const { ports, calls } = harness({
       paidReplies: [{ unavailable: "ANSWER_UNAVAILABLE" }, answered()],

@@ -42,6 +42,19 @@
   padding: var(--space-5) var(--space-3) var(--space-3);
 }
 
+.sidebarTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.sidebarTop .collapseButton,
+.expandButton {
+  display: none;
+  color: var(--text-muted);
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -303,6 +316,24 @@
   .header,
   .topNotice {
     display: none;
+  }
+
+  .sidebarTop .collapseButton {
+    display: inline-flex;
+  }
+
+  .shell[data-collapsed] .sider {
+    display: none;
+  }
+
+  .shell[data-collapsed] .expandButton {
+    display: inline-flex;
+    position: fixed;
+    top: var(--space-4);
+    left: var(--space-4);
+    z-index: 20;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-card);
   }
 
   .main {

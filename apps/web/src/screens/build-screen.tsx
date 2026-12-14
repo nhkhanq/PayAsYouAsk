@@ -51,6 +51,7 @@ import {
 import { classNames } from "#src/class-names.ts";
 import { Icon } from "#src/components/icon.tsx";
 import { LogoMark } from "#src/components/logo.tsx";
+import { ConfirmDelete } from "#src/components/confirm-delete.tsx";
 import { PageHeader } from "#src/components/page-header.tsx";
 import { PendingNotice } from "#src/components/pending-notice.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -154,9 +155,7 @@ function downloadHtml(title: string, files: ProjectFiles): void {
 
 type BuildScreenProps = {
   readonly builder?: PageBuilder;
-  /** The prices to show; the page's chat session when left out. */
   readonly quote?: QuoteView;
-  /** The session steps are paid through; the page's own unless a builder is given. */
   readonly session?: ChatSession;
 };
 
@@ -215,6 +214,7 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
   const { t, locale } = useI18n();
   const { builder, isReady, quote, view, session } = props;
   const hasPending = useHasPending(session);
+  const [toRemove, setToRemove] = useState<{ readonly id: string; readonly title: string }>();
   const [request, setRequest] = useState("");
   const appQuotes = quote.kind === "ready" ? (quote.appQuotes ?? []) : [];
   const appModel = defaultAppModel(quote, view.appModel);
@@ -389,7 +389,7 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
                   aria-label={t("build.delete", { title: summary.title })}
                   icon={<Icon name="trash" size={16} />}
                   onClick={() => {
-                    void builder.remove(summary.id);
+                    setToRemove({ id: summary.id, title: summary.title });
                   }}
                 />
               </li>
@@ -397,6 +397,17 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
           </ul>
         </div>
       )}
+      <ConfirmDelete
+        title={toRemove?.title}
+        body={t("confirmDelete.appBody")}
+        onConfirm={() => {
+          if (toRemove !== undefined) void builder.remove(toRemove.id);
+          setToRemove(undefined);
+        }}
+        onCancel={() => {
+          setToRemove(undefined);
+        }}
+      />
     </section>
   );
 }

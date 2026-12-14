@@ -173,6 +173,9 @@ export function channelBalanceShannons(channels: readonly Channel[]): bigint {
   return channels.filter(isChannelReady).reduce((sum, channel) => sum + channel.local_balance, 0n);
 }
 
+// Service chat invoices expire after 10 minutes; well past that, a saved payment is long expired.
+const LONG_EXPIRED_MS = 30 * 60_000;
+
 const errorName = (error: unknown): string => (error instanceof Error ? error.name : "unknown");
 
 const isAboveQuote = (challenge: ChatChallenge, quote: ChatQuote): boolean =>
@@ -445,6 +448,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     await settle(record, result, balanceBefore);
   }
 
+  // Past its invoice's life a payment the node never reported cannot go out any more: tried once
+  // with the same invoice, it is refused as expired before anything is sent, and the chat is free.
+  const isLongExpired = (record: PendingChat): boolean =>
+    record.isPaymentObserved !== true && ports.nowMs() - record.askedAtMs > LONG_EXPIRED_MS;
+
   // Always polls first; sends again only the same invoice, and only when the node has never
   // reported its payment, neither before nor in this poll.
   async function resolvePending(record: PendingChat, canResend: boolean): Promise<void> {
@@ -456,7 +464,8 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       return;
     }
     updateMessage(record.messageId, { status: "paying" });
-    const resumeWaitMs = canResend ? undefined : intervals.resumeWaitMs;
+    // A long-expired payment is polled briefly: one that had gone out is known to the node by now.
+    const resumeWaitMs = canResend && !isLongExpired(record) ? undefined : intervals.resumeWaitMs;
     const polled = await ports.waitForPayment(
       hash,
       resumeWaitMs === undefined ? undefined : { timeoutMs: resumeWaitMs },
@@ -630,7 +639,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
         const record = await store.load();
         if (record === undefined || isStopped) return;
         setState({ ...state, messages: [...state.messages, messageOf(record)], hasPending: true });
-        await resolvePending(record, false);
+        await resolvePending(record, isLongExpired(record));
       }),
     selectModel(model) {
       if (state.quote.kind !== "ready") return;

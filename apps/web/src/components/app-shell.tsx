@@ -55,6 +55,23 @@ const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
 };
 
 const SIDER_WIDTH = 280;
+const COLLAPSED_KEY = "payasyouask.sidebarCollapsed";
+
+function readCollapsed(): boolean {
+  try {
+    return globalThis.localStorage.getItem(COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveCollapsed(isCollapsed: boolean): void {
+  try {
+    globalThis.localStorage.setItem(COLLAPSED_KEY, isCollapsed ? "1" : "0");
+  } catch {
+    // Not saved: the choice holds for this visit.
+  }
+}
 const DRAWER_WIDTH = 300;
 
 type Direction = "none" | "forward" | "back";
@@ -128,21 +145,38 @@ function Sidebar({
   status,
   light,
   onPick,
+  onCollapse,
 }: {
   readonly route: RouteId;
   readonly status: Status;
   readonly light: MarkLight;
   readonly onPick?: () => void;
+  readonly onCollapse?: () => void;
 }): JSX.Element {
   const { t, locales, names } = useI18n();
   const owner = NAV_OWNER[route];
   const hasChats = !("unsupported" in status);
   return (
     <div className={styles.sidebar}>
-      <a className={styles.brand} href={routeHref("home")} onClick={onPick}>
-        <LogoMark mood={light === "on" ? "blink" : "idle"} light={light} />
-        <Wordmark />
-      </a>
+      <div className={styles.sidebarTop}>
+        <a className={styles.brand} href={routeHref("home")} onClick={onPick}>
+          <LogoMark mood={light === "on" ? "blink" : "idle"} light={light} />
+          <Wordmark />
+        </a>
+        {onCollapse === undefined ? null : (
+          <Button
+            type="text"
+            shape="circle"
+            className={classNames(styles.collapseButton)}
+            aria-label={t("nav.collapse")}
+            aria-expanded="true"
+            aria-controls="app-sider"
+            data-action="collapse-sidebar"
+            icon={<Icon name="panel" size={20} />}
+            onClick={onCollapse}
+          />
+        )}
+      </div>
       <BalancePill status={status} {...(onPick === undefined ? {} : { onPick })} />
       <nav className={styles.nav} aria-label={t("nav.label")}>
         <ul className={styles.navList}>
@@ -205,6 +239,11 @@ export function AppShell({
   const mainRef = useRef<HTMLElement>(null);
   const previousRoute = useRef(route);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
+  const collapse = (isNowCollapsed: boolean): void => {
+    setIsCollapsed(isNowCollapsed);
+    saveCollapsed(isNowCollapsed);
+  };
   const [menuRoute, setMenuRoute] = useState(route);
   if (menuRoute !== route) {
     setMenuRoute(route);
@@ -227,12 +266,23 @@ export function AppShell({
   }
 
   return (
-    <Layout hasSider className={classNames(styles.shell)}>
+    <Layout
+      hasSider
+      className={classNames(styles.shell)}
+      data-collapsed={isCollapsed ? "" : undefined}
+    >
       <a className={styles.skipLink} href="#main" onClick={skipToContent}>
         {t("app.skipToContent")}
       </a>
-      <Layout.Sider width={SIDER_WIDTH} className={classNames(styles.sider)}>
-        <Sidebar route={route} status={nodeStatus} light={light} />
+      <Layout.Sider width={SIDER_WIDTH} className={classNames(styles.sider)} id="app-sider">
+        <Sidebar
+          route={route}
+          status={nodeStatus}
+          light={light}
+          onCollapse={() => {
+            collapse(true);
+          }}
+        />
         <p className={styles.notice} role="note">
           <Icon name="flask" size={14} />
           {t("app.notice")}
@@ -251,6 +301,22 @@ export function AppShell({
       >
         <Sidebar route={route} status={nodeStatus} light={light} onPick={closeMenu} />
       </Drawer>
+      {isCollapsed ? (
+        <Button
+          type="text"
+          shape="circle"
+          size="large"
+          className={classNames(styles.expandButton)}
+          aria-label={t("nav.expand")}
+          aria-expanded="false"
+          aria-controls="app-sider"
+          data-action="expand-sidebar"
+          icon={<Icon name="panel" size={20} />}
+          onClick={() => {
+            collapse(false);
+          }}
+        />
+      ) : null}
       <Layout className={classNames(styles.body)}>
         <p className={classNames(styles.notice, styles.topNotice)} role="note">
           <Icon name="flask" size={14} />

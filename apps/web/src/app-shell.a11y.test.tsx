@@ -58,6 +58,25 @@ afterEach(async () => {
 });
 
 describe("app shell", () => {
+  it("closes the sidebar and opens it again, and keeps the choice on this device", async () => {
+    window.location.hash = "#/wallet";
+    await render(<App />);
+    const shell = container.querySelector(".ant-layout");
+    expect(shell?.hasAttribute("data-collapsed")).toBe(false);
+    await act(() => {
+      container.querySelector<HTMLButtonElement>('[data-action="collapse-sidebar"]')?.click();
+      return Promise.resolve();
+    });
+    expect(shell?.hasAttribute("data-collapsed")).toBe(true);
+    expect(localStorage.getItem("payasyouask.sidebarCollapsed")).toBe("1");
+    await act(() => {
+      container.querySelector<HTMLButtonElement>('[data-action="expand-sidebar"]')?.click();
+      return Promise.resolve();
+    });
+    expect(shell?.hasAttribute("data-collapsed")).toBe(false);
+    expect(container.querySelector('[data-action="expand-sidebar"]')).toBeNull();
+  });
+
   it("lists Chat, Images, Agent, Build, Wallet and Help in order and marks the current one", async () => {
     window.location.hash = "#/wallet";
     await render(<App />);

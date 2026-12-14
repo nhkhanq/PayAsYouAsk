@@ -1,12 +1,13 @@
 import { Conversations } from "@ant-design/x";
 import { Button } from "antd";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import { getPageChatHistory, type ChatHistory } from "#src/chat/chat-history.ts";
 import type { ChatSession } from "#src/chat/chat-session.ts";
 import { getPageChatSession, useChatSessionState } from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
 import styles from "#src/components/chat-sidebar.module.css";
+import { ConfirmDelete } from "#src/components/confirm-delete.tsx";
 import { Icon } from "#src/components/icon.tsx";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import { routeHref } from "#src/routes.ts";
@@ -26,6 +27,7 @@ export function ChatSidebar(props: {
   const state = useChatSessionState(session);
   const chats = useSyncExternalStore(history.subscribe, history.list, history.list);
   const isBusy = state.hasPending;
+  const [toRemove, setToRemove] = useState<{ readonly id: string; readonly title: string }>();
 
   const open = (id: string): void => {
     if (id !== state.chatId) {
@@ -86,7 +88,7 @@ export function ChatSidebar(props: {
                     disabled={isCurrent && isBusy}
                     onClick={(event) => {
                       event.stopPropagation();
-                      history.remove(chat.id);
+                      setToRemove({ id: chat.id, title: chat.title });
                     }}
                   >
                     <Icon name="trash" size={14} />
@@ -100,6 +102,17 @@ export function ChatSidebar(props: {
           }}
         />
       )}
+      <ConfirmDelete
+        title={toRemove?.title}
+        body={t("confirmDelete.chatBody")}
+        onConfirm={() => {
+          if (toRemove !== undefined) history.remove(toRemove.id);
+          setToRemove(undefined);
+        }}
+        onCancel={() => {
+          setToRemove(undefined);
+        }}
+      />
     </div>
   );
 }

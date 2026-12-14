@@ -18,6 +18,13 @@ import {
   type QuoteView,
   type SpendingRefusal,
 } from "#src/chat/chat-session.ts";
+import {
+  ATTACH_ACCEPT,
+  ATTACH_MAX_BYTES,
+  attachRefusalOf,
+  withAttachedFile,
+  type AttachRefusal,
+} from "#src/chat/attach-file.ts";
 import { getPageChatHistory, type ChatHistory } from "#src/chat/chat-history.ts";
 import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
 import { AUTO_MODEL, type ContentCategory } from "#src/chat/service-client.ts";
@@ -390,6 +397,23 @@ export function ChatScreen({
   const [isDocumentMode, setIsDocumentMode] = useState(false);
   const [isLimitsOpen, setIsLimitsOpen] = useState(false);
   const senderRef = useRef<GetRef<typeof Sender>>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [attachRefusal, setAttachRefusal] = useState<AttachRefusal | "ATTACH_UNREADABLE">();
+  const attach = (file: File | undefined): void => {
+    if (file === undefined) return;
+    const refusal = attachRefusalOf(file);
+    setAttachRefusal(refusal);
+    if (refusal !== undefined) return;
+    file.text().then(
+      (content) => {
+        setPrompt((current) => withAttachedFile(current, file.name, content));
+        senderRef.current?.focus();
+      },
+      () => {
+        setAttachRefusal("ATTACH_UNREADABLE");
+      },
+    );
+  };
   const endRef = useRef<HTMLDivElement>(null);
   const { quote } = state;
   const isTooLong = !isPromptWithinCap(prompt);
@@ -417,6 +441,19 @@ export function ChatScreen({
   };
 
   const tools: MenuProps["items"] = [
+    {
+      key: "attach",
+      icon: <Icon name="upload" size={18} />,
+      label: (
+        <span className={styles.toolLabel}>
+          <strong>{t("chat.attach")}</strong>
+          <small>{t("chat.attachHint", { size: String(PROMPT_MAX_BYTES / 1024) })}</small>
+        </span>
+      ),
+      onClick: () => {
+        fileRef.current?.click();
+      },
+    },
     {
       key: "document",
       icon: <Icon name="file" size={18} />,
@@ -536,6 +573,23 @@ export function ChatScreen({
             )}
           />
         </PromptLabel>
+        <input
+          ref={fileRef}
+          type="file"
+          accept={ATTACH_ACCEPT}
+          hidden
+          data-action="attach-file"
+          onChange={(event) => {
+            attach(event.target.files?.[0]);
+            // The same file can be picked again after an edit.
+            event.target.value = "";
+          }}
+        />
+        {attachRefusal === undefined ? null : (
+          <p className={styles.tooLong} role="status" data-attach-refused={attachRefusal}>
+            {t(`chat.${attachRefusal}`, { size: String(ATTACH_MAX_BYTES / 1024) })}
+          </p>
+        )}
         {isTooLong ? (
           <p id="composer-too-long" className={styles.tooLong} role="status">
             {t("composer.tooLong", {
