@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import type { RateReading } from "@payasyouask/core";
 import { createFiberRpcClient } from "@payasyouask/fiber";
 import {
   ChatAnswerError,
@@ -29,8 +30,12 @@ import { createHttpRateSource, createUsdPerCkbParser } from "#src/http-rate-sour
 import { createSimulatedImageGenerator } from "#src/image-generator.ts";
 import { createImageJobs } from "#src/image-jobs.ts";
 import { IMAGE_MODELS, imageQuoteTable, offeredImageModels } from "#src/image-models.ts";
+import { createOpenRouterVideoGenerator } from "#src/openrouter-video-generator.ts";
+import { offeredVideoModels, VIDEO_MODELS, videoQuoteTable } from "#src/video-models.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
+import { createPageFetcher } from "#src/safe-fetch.ts";
+import { createTools, toolQuoteTable, type Summarizer } from "#src/tools.ts";
 import {
   createChatProbe,
   createLiveTables,
@@ -63,7 +68,12 @@ import { createQuoteBook } from "#src/quote-book.ts";
 import type { QuoteTable } from "#src/quote.ts";
 import { createRateProvider, createSingleFlight, type RateSource } from "#src/rate-source.ts";
 import { startupLogFields } from "#src/startup-log.ts";
-import { createServiceServer, serveFromGateway, type ServeFreeTry } from "#src/server.ts";
+import {
+  createServiceServer,
+  serveFromGateway,
+  type ServeFreeTry,
+  type ToolsOptions,
+} from "#src/server.ts";
 import { createUsageLedger, type UsageState } from "#src/usage-ledger.ts";
 import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
 import {
@@ -145,6 +155,68 @@ const serveFreeTryFrom =
     const { outputCapTokens } = entry;
     return gateway.answer({ ...request, outputCapTokens }, sink, signal);
   };
+
+// The free-try model writes summaries: the cheapest the service offers. A summary is priced at one
+// use of it, so its cap on prompt bytes bounds how much of a page it reads.
+function summarizerFrom(
+  gateway: ChatGateway,
+  prices: QuoteTable,
+  model: string,
+): Summarizer | undefined {
+  const entry = prices.get(model);
+  if (entry === undefined) return undefined;
+  return {
+    model,
+    priceUsdMicros: entry.priceUsdMicros,
+    promptMaxBytes: promptMaxBytesOf(model),
+    answer: async (prompt, signal) => {
+      let text = "";
+      await gateway.answer(
+        { model, prompt, outputCapTokens: entry.outputCapTokens },
+        {
+          begin: () => undefined,
+          write: (delta) => {
+            text += delta;
+          },
+        },
+        signal,
+      );
+      return text;
+    },
+  };
+}
+
+// Tools have a gate and caps of their own, so an agent's many small calls never use up the caps
+// that bound chat and image spending. Their counts are kept in memory only.
+function toolsFor(options: {
+  readonly config: ServiceConfig;
+  readonly gateOptions: Omit<Parameters<typeof createL402Gate>[0], "quotes" | "budget">;
+  readonly bookFor: (prices: QuoteTable) => ReturnType<typeof createQuoteBook>;
+  readonly rate: () => RateReading | undefined;
+  readonly isRateSimulated: boolean;
+  readonly summarizer: Summarizer | undefined;
+  readonly pausedUntil: (nowMs: number) => number | undefined;
+}): ToolsOptions | undefined {
+  const { config, summarizer } = options;
+  if (config.toolDailyCap === 0) return undefined;
+  const list = createTools({
+    pages: createPageFetcher(),
+    rate: options.rate,
+    isRateSimulated: options.isRateSimulated,
+    ...(summarizer === undefined ? {} : { summarizer }),
+  });
+  const book = options.bookFor(toolQuoteTable(list));
+  const budget = createUsageLedger({
+    limits: {
+      ...config.usageLimits,
+      modelDailyCaps: new Map(),
+      defaultModelDailyCap: config.toolDailyCap,
+      globalDailyCap: config.toolDailyCap * list.length,
+    },
+    pausedUntil: options.pausedUntil,
+  });
+  return { gate: createL402Gate({ ...options.gateOptions, quotes: book, budget }), book, list };
+}
 
 function readConfig(): ServiceConfig | undefined {
   try {
@@ -433,6 +505,34 @@ function main(): void {
       keys: config.geminiApiKeys.length,
     });
   }
+  // Videos are sold on the image path: paid by a hold, settled only once the clip is downloaded.
+  // There is no simulated video, so none is offered while prices are simulated.
+  const offeredVideos = isPriceSimulated
+    ? []
+    : offeredVideoModels(VIDEO_MODELS, config.providerApiKeys, config.priceMarkupPercent);
+  const videoRoutes = new Map(offeredVideos.map((video) => [video.name, video.connection]));
+  const takeVideoOffSale = (name: string): void => {
+    tables.imagePrices.delete(name);
+    tables.allPrices.delete(name);
+  };
+  const videoGenerator = createOpenRouterVideoGenerator({
+    models: videoRoutes,
+    fetch,
+    onCost: (model, costUsd) => {
+      logger.info("video provider cost", { model, costUsd });
+      creditGuard?.recordSpend(costUsd);
+      const costUsdMicros = videoRoutes.get(model)?.model.costUsdMicros;
+      const billedUsdMicros = BigInt(Math.ceil(costUsd * 1e6 - 1e-9));
+      if (costUsdMicros !== undefined && billedUsdMicros > costUsdMicros) {
+        takeVideoOffSale(model);
+        logger.error("video model taken off sale: billed above its cost", {
+          model,
+          billedUsdMicros: billedUsdMicros.toString(),
+          costUsdMicros: costUsdMicros.toString(),
+        });
+      }
+    },
+  });
   const openRouterKey = config.providerApiKeys.openrouter;
   if (isPriceSimulated || openRouterKey === undefined) {
     for (const [name, entry] of [
@@ -501,6 +601,7 @@ function main(): void {
       curatedChat: offeredChat.flatMap((model) => model.connection?.model ?? []),
       curatedImages: offeredImages.flatMap((model) => model.connection?.model ?? []),
       blocked: config.modelCatalog.blocked,
+      keptImageNames: new Set(videoRoutes.keys()),
       chatRouteFor: (model, onCost) =>
         withGemini(
           model,
@@ -554,6 +655,12 @@ function main(): void {
       setInterval(refreshModels, config.modelCatalog.refreshMs).unref();
     }
   }
+  // Listed after the images, so a client that takes the first image model gets an image.
+  for (const [name, entry] of videoQuoteTable(offeredVideos)) {
+    tables.imagePrices.set(name, entry);
+    tables.allPrices.set(name, entry);
+    tables.imageGenerators.set(name, videoGenerator);
+  }
   const chatPrices = tables.chatPrices;
   const autoModel = createAutoModel(chatPrices);
   const autoDocumentModel = createAutoModel(chatPrices, DOCUMENT_SUFFIX);
@@ -575,6 +682,24 @@ function main(): void {
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
     budget: ledger,
   });
+  const tools = toolsFor({
+    config,
+    gateOptions: {
+      l402RootKey: config.l402RootKey,
+      node: invoiceNode,
+      usedTokens,
+      now: () => Date.now(),
+      randomBytes: (size) => new Uint8Array(randomBytes(size)),
+    },
+    bookFor,
+    rate: rates.current,
+    isRateSimulated,
+    summarizer: summarizerFrom(chatGateway, chatPrices, config.usageLimits.freeTryModel),
+    pausedUntil: (nowMs) => creditGuard?.pausedUntil(nowMs),
+  });
+  if (tools !== undefined) {
+    logger.info("tools offered", { tools: tools.list.map((tool) => tool.name) });
+  }
   const imageGenerator = routeImageGenerators(tables.imageGenerators);
   const images = createImageJobs({
     node: invoiceNode,
@@ -630,6 +755,7 @@ function main(): void {
     resolveModel,
     promptMaxBytesOf,
     shares: shareStoreFor(config, logger),
+    ...(tools === undefined ? {} : { tools }),
     freeTries: {
       ledger,
       deviceKey: config.l402RootKey,

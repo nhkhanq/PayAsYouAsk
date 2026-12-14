@@ -34,7 +34,10 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
+  "video/mp4": "mp4",
 };
+
+const VIDEO_TYPE = "video/mp4";
 
 /** The name a saved picture gets: its description, made safe, and the type it came in. */
 const imageFileName = (prompt: string, type: string | undefined): string =>
@@ -141,6 +144,15 @@ function ImageEntry(props: {
           <div className={classNames(own.frame, isMaking && own.making)}>
             {item.imageUrl === undefined ? (
               <LogoMark size={48} mood={isMaking ? "think" : "idle"} className={own.placeholder} />
+            ) : item.imageType === VIDEO_TYPE ? (
+              <video
+                className={own.picture}
+                src={item.imageUrl}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={t("images.videoAlt", { prompt: item.prompt })}
+              />
             ) : (
               <img
                 className={own.picture}
@@ -176,7 +188,7 @@ function ImageEntry(props: {
                 download={imageFileName(item.prompt, item.imageType)}
                 data-action="save-image"
               >
-                {t("images.save")}
+                {t(item.imageType === VIDEO_TYPE ? "images.saveVideo" : "images.save")}
               </Button>
             )}
             {item.receipt === undefined ? null : <ReceiptButton receipt={item.receipt} />}
@@ -260,10 +272,19 @@ export function ImagesScreen({
                       suffix={<Icon name="chevron" size={14} />}
                       options={quote.quotes.map((listed) => ({
                         value: listed.model,
-                        label: listed.model,
-                        hint: t("images.priceShort", {
-                          cents: formatUsdMicrosAsCents(listed.priceUsdMicros),
-                        }),
+                        label:
+                          listed.videoSeconds === undefined
+                            ? listed.model
+                            : t("images.videoModel", {
+                                model: listed.model,
+                                seconds: String(listed.videoSeconds),
+                              }),
+                        hint: t(
+                          listed.videoSeconds === undefined
+                            ? "images.priceShort"
+                            : "images.priceShortVideo",
+                          { cents: formatUsdMicrosAsCents(listed.priceUsdMicros) },
+                        ),
                       }))}
                       optionRender={(option) => (
                         <span className={styles.modelOption}>

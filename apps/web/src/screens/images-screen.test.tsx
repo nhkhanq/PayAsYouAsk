@@ -111,4 +111,37 @@ describe("ImagesScreen", () => {
     const serious = results.violations.filter((found) => SERIOUS.has(found.impact ?? ""));
     expect(serious.map((found) => found.id)).toEqual([]);
   });
+
+  it("plays a delivered video with controls and offers it as an MP4", async () => {
+    const video: ImageItem = {
+      ...DELIVERED,
+      id: "video-1",
+      model: "veo-3.1-lite",
+      prompt: "Waves at dusk",
+      imageUrl: "blob:video",
+      imageType: "video/mp4",
+      isSimulated: false,
+    };
+    const videoQuote = { ...QUOTE, model: "veo-3.1-lite", videoSeconds: 4 };
+    const state: ImageState = {
+      ...STATE,
+      quote: { ...STATE.quote, quotes: [QUOTE, videoQuote] } as ImageState["quote"],
+      items: [video],
+    };
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <ImagesScreen services={{ session: fixedSession(state) }} />
+        </I18nProvider>,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const entry = container.querySelector('li[data-state="delivered"]');
+    const player = entry?.querySelector("video");
+    expect(player?.getAttribute("src")).toBe("blob:video");
+    expect(player?.hasAttribute("controls")).toBe(true);
+    expect(player?.getAttribute("aria-label")).toBe("Video for: Waves at dusk");
+    expect(entry?.querySelector("img")).toBeNull();
+    expect(entry?.querySelector("a[download]")?.getAttribute("download")).toMatch(/\.mp4$/);
+  });
 });

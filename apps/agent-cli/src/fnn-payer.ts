@@ -1,7 +1,7 @@
 // Pays from the caller's own fnn node over its JSON-RPC. Fiber pushes no events, so the payment
 // is polled until Success or Failed; a payment still in flight at the deadline is "unknown".
 import { createFiberRpcClient, isOutcomeUnknown, type PaymentResult } from "@payasyouask/fiber";
-import type { Payer, PayOutcome } from "#src/pay-per-ask.ts";
+import type { Payer, PayOutcome } from "#src/pay-per-use.ts";
 
 export type FnnPayerOptions = {
   readonly rpcUrl: string;

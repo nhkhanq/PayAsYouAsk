@@ -56,6 +56,7 @@ function setup(
     curatedChat: [CHAT],
     curatedImages: [IMAGE],
     blocked: new Set(["maker/blocked"]),
+    keptImageNames: new Set(["veo-3.1-lite"]),
     chatRouteFor: (model: ChatModel, onCost): ChatRoute => {
       routesBuilt.push(model.name);
       costHooks.set(model.name, onCost);
@@ -145,6 +146,23 @@ describe("createModelCatalogUpdater", () => {
     expect([...tables.chatPrices.keys()]).toEqual(["new-chat", "new-chat:doc"]);
     expect(tables.allPrices.has("chat-a")).toBe(false);
     expect(tables.chatRoutes.has("chat-a")).toBe(true);
+  });
+
+  it("never takes off sale a video it was told to keep, which no image list names", async () => {
+    const { tables, updater } = setup({
+      "/models": { data: [chatEntry("maker/chat-a", "0.0000001", "0.0000005")] },
+      "/models?output_modalities=image": { data: [imageEntry("recraft/image-a")] },
+      "/images/models/recraft/image-a/endpoints": imageEndpoints(0.007),
+    });
+    const video = { priceUsdMicros: 240_000n, outputCapTokens: 0, videoSeconds: 4 };
+    tables.imagePrices.set("veo-3.1-lite", video);
+    tables.allPrices.set("veo-3.1-lite", video);
+    tables.imagePrices.set("gone-video", video);
+    await updater.refresh();
+    expect(tables.imagePrices.get("veo-3.1-lite")).toEqual(video);
+    expect(tables.allPrices.get("veo-3.1-lite")).toEqual(video);
+    // Anything else no list names is still taken off sale.
+    expect(tables.imagePrices.has("gone-video")).toBe(false);
   });
 
   it("tries each new chat model once before offering it, and never offers one that failed", async () => {

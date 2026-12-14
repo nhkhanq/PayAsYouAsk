@@ -1,4 +1,5 @@
-export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+// A video is delivered on the same paid-on-delivery path as an image, so it is one more type here.
+export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "video/mp4"] as const;
 export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number];
 
 export type GeneratedImage = { readonly bytes: Uint8Array; readonly mimeType: ImageMimeType };
