@@ -56,6 +56,7 @@ export const APP_MODEL_NAMES: ReadonlySet<string> = new Set([
   "deepseek-v4.1-flash",
   "deepseek-v4-pro",
   "gpt-5.4-mini",
+  "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
   "kimi-k3",
   "claude-sonnet-5.5",

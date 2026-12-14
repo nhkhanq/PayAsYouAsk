@@ -25,7 +25,7 @@ import { checkInPagePreview } from "#src/builder/preview-host.ts";
 import type { ProjectFiles } from "#src/builder/project.ts";
 import { shareApp, type ShareResult } from "#src/builder/share-client.ts";
 import type { ChatSession, QuoteView } from "#src/chat/chat-session.ts";
-import { AUTO_MODEL, type ChatQuote } from "#src/chat/service-client.ts";
+import { AUTO_MODEL, baseModelOf, type ChatQuote } from "#src/chat/service-client.ts";
 import { getPageChatSession } from "#src/chat/use-chat-session.ts";
 import { getNodeRuntime } from "#src/node/node-runtime.ts";
 import { whenNodeReady } from "#src/node/when-ready.ts";
@@ -70,6 +70,7 @@ export type PageBuilderDeps = {
 
 // Cheapest first among what writes code well; the user can pick any app model offered.
 const PREFERRED_APP_MODELS = [
+  "gemini-3.5-flash-lite:app",
   "claude-haiku-5.5:app",
   "gemini-3.8-flash:app",
   "deepseek-v4-pro:app",
@@ -89,9 +90,15 @@ export function defaultAppModel(quote: QuoteView, picked: string | undefined): s
   return preferred ?? offered[0]?.model;
 }
 
-/** A plan is a short message: Auto when sold, else the cheapest model listed. */
-function planQuoteOf(quote: QuoteView): ChatQuote | undefined {
+/**
+ * A plan is a short message, sent to the chat model behind the app model picked, so one provider
+ * answers the whole run; else Auto when sold, else the cheapest model listed.
+ */
+function planQuoteOf(quote: QuoteView, appModel: string | undefined): ChatQuote | undefined {
   if (quote.kind !== "ready") return undefined;
+  const base = appModel === undefined ? undefined : baseModelOf(appModel);
+  const same = quote.quotes.find((listed) => listed.model === base);
+  if (same !== undefined) return same;
   const auto = quote.quotes.find((listed) => listed.model === AUTO_MODEL);
   if (auto !== undefined) return auto;
   return [...quote.quotes].sort((a, b) => (totalOf(a) < totalOf(b) ? -1 : 1))[0];
@@ -105,7 +112,7 @@ export function sessionBuildPorts(
 ): BuildPorts {
   const quoteFor = (kind: BuildKind): ChatQuote | undefined => {
     const { quote } = session.getState();
-    if (kind === "plan") return planQuoteOf(quote);
+    if (kind === "plan") return planQuoteOf(quote, appModel());
     if (quote.kind !== "ready") return undefined;
     const model = appModel();
     return quote.appQuotes?.find((listed) => listed.model === model);

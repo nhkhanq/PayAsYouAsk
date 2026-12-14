@@ -120,14 +120,14 @@ describe("defaultAppModel", () => {
 });
 
 describe("page builder", () => {
-  it("plans with Auto, writes with the app model, saves the app and its version", async () => {
+  it("plans with the app model's own chat model, writes with the app model, saves the app", async () => {
     const { builder, sent, store, shownModels } = setup([
       "FILE index.html: the page",
       "--- FILE: index.html ---\n<p>1</p>\n--- END FILE ---",
     ]);
     expect(builder.start(INPUT)).toBe(true);
     await finished(builder);
-    expect(sent.map((entry) => entry.model)).toEqual(["auto", "claude-haiku-5.5:app"]);
+    expect(sent.map((entry) => entry.model)).toEqual(["claude-haiku-5.5", "claude-haiku-5.5:app"]);
     // The chat screen gets its model back.
     expect(shownModels.at(-1)).toBe("claude-haiku-5.5");
     const { project } = builder.getView();
@@ -136,9 +136,20 @@ describe("page builder", () => {
     expect(project?.versions.map((version) => [version.kind, version.label])).toEqual([
       ["write", "index.html"],
     ]);
-    expect(project?.state.spentShannons).toBe(AUTO.priceShannons + APP.priceShannons);
+    expect(project?.state.spentShannons).toBe(CHAT.priceShannons + APP.priceShannons);
     expect((await store.load("p1"))?.state.stopReason).toBe("done");
     expect(builder.getView().recent.map((summary) => summary.id)).toEqual(["p1"]);
+  });
+
+  it("plans with Auto when the app model's own chat model is not sold", async () => {
+    const { builder, sent } = setup([
+      "FILE index.html: the page",
+      "--- FILE: index.html ---\n<p>1</p>\n--- END FILE ---",
+    ]);
+    builder.selectModel("kimi-k3:app");
+    expect(builder.start(INPUT)).toBe(true);
+    await finished(builder);
+    expect(sent.map((entry) => entry.model)).toEqual(["auto", "kimi-k3:app"]);
   });
 
   it("changes the open app with the model the user picked, as a new version", async () => {
