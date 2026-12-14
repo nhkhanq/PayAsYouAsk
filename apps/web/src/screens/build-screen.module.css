@@ -188,6 +188,7 @@
 }
 
 .stage {
+  position: relative;
   display: flex;
   justify-content: center;
   padding: var(--space-3);
@@ -202,8 +203,70 @@
   height: min(72vh, 760px);
   border: 0;
   border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  opacity: 0;
+  transition:
+    max-width var(--duration-base) var(--ease-out),
+    opacity var(--duration-base) var(--ease-out);
+}
+
+/* White once the app has loaded: before that, a blank white page reads as broken. */
+.frame[data-loaded] {
   background: #fff;
-  transition: max-width var(--duration-base) var(--ease-out);
+  opacity: 1;
+}
+
+.building {
+  position: absolute;
+  inset: var(--space-3);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border-radius: var(--radius-control);
+  background: hsl(60 3% 7% / 0.86);
+  text-align: center;
+  backdrop-filter: blur(6px);
+}
+
+.buildingBar {
+  position: relative;
+  width: min(240px, 60%);
+  height: 4px;
+  margin-top: var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--border-strong);
+}
+
+.buildingBar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--gradient-brand);
+  animation: building-slide 1.4s var(--ease-out) infinite;
+}
+
+@keyframes building-slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buildingBar::after {
+    width: 100%;
+    animation: none;
+  }
 }
 
 .stage[data-width="phone"] .frame {

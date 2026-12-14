@@ -19,6 +19,7 @@ import {
   BUILD_REQUEST_MAX_LENGTH,
   MAX_FIX_STEPS,
   estimateBuild,
+  SCAFFOLD_PATHS,
   type BuildState,
   type BuildStep,
   type BuildStopReason,
@@ -396,7 +397,11 @@ function Workspace(props: {
             options={PANEL_VIEWS.map((value) => ({ value, label: t(PANEL_KEYS[value]) }))}
           />
           {panel === "preview" ? (
-            <PreviewPanel files={state.files} isRunning={isRunning} />
+            <PreviewPanel
+              files={state.files}
+              isRunning={isRunning}
+              runningStep={runningStepTitle(t, state)}
+            />
           ) : (
             <CodePanel files={state.files} />
           )}
@@ -752,24 +757,47 @@ function StepDetail({ step }: { readonly step: BuildStep }): JSX.Element {
   );
 }
 
+/** What the agent is doing now, said over the preview while it works. */
+function runningStepTitle(
+  t: ReturnType<typeof useI18n>["t"],
+  state: BuildState,
+): string | undefined {
+  if (state.phase !== "running") return undefined;
+  if (state.isChecking === true) return t("build.checking");
+  const step = state.steps.at(-1);
+  return step?.status === "running" ? stepTitle(t, step) : t("build.thinking");
+}
+
+// A preview that has not said it loaded is shown anyway after this long: an app may never say so.
+const LOAD_WAIT_MS = 4000;
+
 function PreviewPanel(props: {
   readonly files: ProjectFiles;
   readonly isRunning: boolean;
+  readonly runningStep: string | undefined;
 }): JSX.Element {
   const { t } = useI18n();
-  const { files, isRunning } = props;
+  const { files, isRunning, runningStep } = props;
   const [width, setWidth] = useState<PreviewWidth>("desktop");
   const [runCount, setRunCount] = useState(0);
   const [liveErrors, setLiveErrors] = useState<readonly string[]>([]);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const html = useMemo(() => bundleProject(files, { isPreview: true }).html, [files]);
-  const hasFiles = Object.keys(files).length > 0;
+  // The scaffold alone, written before any paid step, is nothing to show yet.
+  const hasFiles = Object.keys(files).some((path) => !SCAFFOLD_PATHS.includes(path));
+  const frameKey = `${String(runCount)}-${String(html.length)}-${html.slice(-64)}`;
+  const [loadedKey, setLoadedKey] = useState<string | undefined>(undefined);
+  const isLoaded = loadedKey === frameKey;
 
   useEffect(() => {
     const frame = frameRef.current;
     if (frame === null || !hasFiles) return undefined;
     setLiveErrors([]);
-    return attachPreview(window, frame, html, (message: PreviewMessage) => {
+    const timer = setTimeout(() => {
+      setLoadedKey(frameKey);
+    }, LOAD_WAIT_MS);
+    const detach = attachPreview(window, frame, html, (message: PreviewMessage) => {
+      if (message.kind === "loaded") setLoadedKey(frameKey);
       if (message.kind !== "error" || message.message === "") return;
       setLiveErrors((current) =>
         current.includes(message.message) || current.length >= LIVE_ERRORS_MAX
@@ -777,7 +805,11 @@ function PreviewPanel(props: {
           : [...current, message.message],
       );
     });
-  }, [html, runCount, hasFiles]);
+    return () => {
+      clearTimeout(timer);
+      detach();
+    };
+  }, [html, runCount, hasFiles, frameKey]);
 
   return (
     <Flex vertical gap={12} className={styles.previewPanel}>
@@ -817,12 +849,23 @@ function PreviewPanel(props: {
         />
       )}
       <div className={styles.stage} data-width={width}>
+        {runningStep === undefined && (!hasFiles || isLoaded) ? null : (
+          <div className={styles.building} role="status" data-building="">
+            <LogoMark size={48} mood="think" />
+            <Typography.Text strong>{runningStep ?? t("build.starting")}</Typography.Text>
+            <Typography.Text type="secondary">
+              {t(runningStep === undefined ? "build.startingHint" : "build.buildingHint")}
+            </Typography.Text>
+            <div className={styles.buildingBar} aria-hidden="true" />
+          </div>
+        )}
         {hasFiles ? (
           <iframe
             // A new frame for each new page: the preview page writes one app per load.
-            key={`${String(runCount)}-${String(html.length)}-${html.slice(-64)}`}
+            key={frameKey}
             ref={frameRef}
             className={styles.frame}
+            data-loaded={isLoaded ? "" : undefined}
             src={PREVIEW_PAGE}
             sandbox={PREVIEW_SANDBOX}
             title={t("build.previewTitle")}

@@ -339,6 +339,22 @@ describe("BuildScreen: workspace", () => {
     expect(answers).toEqual([true]);
   });
 
+  it("says over the preview which step is being paid and written", async () => {
+    const writing: SavedProject = {
+      ...PROJECT,
+      state: {
+        ...WRITTEN,
+        steps: [
+          ...WRITTEN.steps,
+          { kind: "write", title: "src/App.tsx", status: "running", costShannons: 0n },
+        ],
+      },
+    };
+    const { builder } = fakeBuilder({ recent: [], isStopping: false, project: writing });
+    await show(builder);
+    expect(container.querySelector("[data-building]")?.textContent).toContain("Write src/App.tsx");
+  });
+
   it("offers a stop, not a change, while a run is paying", async () => {
     const running: SavedProject = {
       ...PROJECT,
