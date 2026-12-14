@@ -13,6 +13,8 @@ import {
 import type { ChatMessage, ChatSession } from "#src/chat/chat-session.ts";
 import { AUTO_MODEL } from "#src/chat/service-client.ts";
 import { getPageChatSession } from "#src/chat/use-chat-session.ts";
+import { getNodeRuntime } from "#src/node/node-runtime.ts";
+import { whenNodeReady } from "#src/node/when-ready.ts";
 
 export type PageAgent = {
   readonly getState: () => AgentState | undefined;
@@ -53,7 +55,37 @@ export function answerOf(message: ChatMessage | undefined): AgentAnswer {
   return { status: "unknown", detail, costShannons: costOf(message) };
 }
 
-export function chatAgentPorts(session: ChatSession): AgentPorts {
+/** Resolves true once the wallet can pay again; false when it does not in time. */
+export type WhenWalletReady = () => Promise<boolean>;
+
+/** How many times a payment that never left the wallet is sent again before the step stops. */
+export const NOT_SENT_RETRIES = 3;
+
+/**
+ * Sends one step and reads its answer. A payment that never left the wallet (its tab was hidden,
+ * or the node was reconnecting) is sent again once the wallet is ready: the same invoice, through
+ * Check again, so nothing is ever paid twice.
+ */
+export async function askSession(
+  session: ChatSession,
+  send: () => Promise<void>,
+  whenReady?: WhenWalletReady,
+): Promise<AgentAnswer> {
+  const before = session.getState().messages.length;
+  const sent = (): ChatMessage | undefined => {
+    const { messages } = session.getState();
+    return messages.length > before ? messages[before] : undefined;
+  };
+  await send();
+  for (let retry = 0; retry < NOT_SENT_RETRIES; retry += 1) {
+    if (whenReady === undefined || sent()?.status !== "not-yet") break;
+    if (!(await whenReady())) break;
+    await session.checkAgain();
+  }
+  return answerOf(sent());
+}
+
+export function chatAgentPorts(session: ChatSession, whenReady?: WhenWalletReady): AgentPorts {
   return {
     ceilingShannons: () => {
       const { quote } = session.getState();
@@ -61,17 +93,14 @@ export function chatAgentPorts(session: ChatSession): AgentPorts {
       const auto = quote.quotes.find((listed) => listed.model === AUTO_MODEL);
       return auto === undefined ? undefined : auto.priceShannons + auto.feeShannons;
     },
-    ask: async (prompt) => {
+    ask: (prompt) => {
       session.selectModel(AUTO_MODEL);
-      const before = session.getState().messages.length;
-      await session.send(prompt);
-      const { messages } = session.getState();
-      return answerOf(messages.length > before ? messages[before] : undefined);
+      return askSession(session, () => session.send(prompt), whenReady);
     },
   };
 }
 
-export function createPageAgent(session: ChatSession): PageAgent {
+export function createPageAgent(session: ChatSession, whenReady?: WhenWalletReady): PageAgent {
   let state: AgentState | undefined;
   let isStopRequested = false;
   const listeners = new Set<() => void>();
@@ -104,13 +133,15 @@ export function createPageAgent(session: ChatSession): PageAgent {
       // A run gets a chat of its own: the one on screen stays saved, apart from the agent's steps.
       if (session.getState().messages.length > 0 && !session.newChat()) return;
       isStopRequested = false;
-      void keepingModel(() => planAgent(input, chatAgentPorts(session), set, isStopped));
+      void keepingModel(() => planAgent(input, chatAgentPorts(session, whenReady), set, isStopped));
     },
     write(picked) {
       if (state?.phase !== "choosing") return;
       const planned = state;
       isStopRequested = false;
-      void keepingModel(() => writeAgent(planned, picked, chatAgentPorts(session), set, isStopped));
+      void keepingModel(() =>
+        writeAgent(planned, picked, chatAgentPorts(session, whenReady), set, isStopped),
+      );
     },
     reset() {
       if (state?.phase === "running") return;
@@ -128,7 +159,7 @@ export function createPageAgent(session: ChatSession): PageAgent {
 let pageAgent: PageAgent | undefined;
 
 export function getPageAgent(): PageAgent {
-  pageAgent ??= createPageAgent(getPageChatSession());
+  pageAgent ??= createPageAgent(getPageChatSession(), () => whenNodeReady(getNodeRuntime()));
   return pageAgent;
 }
 

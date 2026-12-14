@@ -2,7 +2,7 @@
 // paid. Each step goes through the page's chat session: the same quote check, spending limits,
 // saved record and recovery as a message typed by hand, paid by the user's own node.
 import { useSyncExternalStore } from "react";
-import { answerOf } from "#src/agent/page-agent.ts";
+import { askSession, type WhenWalletReady } from "#src/agent/page-agent.ts";
 import {
   buildApp,
   changeApp,
@@ -27,6 +27,8 @@ import { shareApp, type ShareResult } from "#src/builder/share-client.ts";
 import type { ChatSession, QuoteView } from "#src/chat/chat-session.ts";
 import { AUTO_MODEL, type ChatQuote } from "#src/chat/service-client.ts";
 import { getPageChatSession } from "#src/chat/use-chat-session.ts";
+import { getNodeRuntime } from "#src/node/node-runtime.ts";
+import { whenNodeReady } from "#src/node/when-ready.ts";
 
 export type BuilderView = {
   /** The app on screen, if one is open. */
@@ -62,6 +64,8 @@ export type PageBuilderDeps = {
   readonly nowMs: () => number;
   readonly newId: () => string;
   readonly logger?: (line: string) => void;
+  /** Waits for the wallet before a payment that never left it is sent again. */
+  readonly whenReady?: WhenWalletReady;
 };
 
 // Cheapest first among what writes code well; the user can pick any app model offered.
@@ -97,6 +101,7 @@ export function sessionBuildPorts(
   session: ChatSession,
   appModel: () => string | undefined,
   check: (files: ProjectFiles) => Promise<readonly string[]>,
+  whenReady?: WhenWalletReady,
 ): BuildPorts {
   const quoteFor = (kind: BuildKind): ChatQuote | undefined => {
     const { quote } = session.getState();
@@ -110,19 +115,18 @@ export function sessionBuildPorts(
       const quote = quoteFor(kind);
       return quote === undefined ? undefined : totalOf(quote);
     },
-    ask: async (prompt, kind) => {
+    ask: (prompt, kind) => {
       const quote = quoteFor(kind);
-      const before = session.getState().messages.length;
-      if (quote !== undefined) {
+      const send = async (): Promise<void> => {
+        if (quote === undefined) return;
         if (kind === "plan") {
           session.selectModel(quote.model);
           await session.send(prompt);
         } else {
           await session.send(prompt, { appModel: quote.model });
         }
-      }
-      const { messages } = session.getState();
-      return answerOf(messages.length > before ? messages[before] : undefined);
+      };
+      return askSession(session, send, whenReady);
     },
     check,
   };
@@ -207,7 +211,7 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
     isRunning = true;
     isStopRequested = false;
     setView({ ...view, isStopping: false });
-    const ports = sessionBuildPorts(session, pickedModel, deps.check);
+    const ports = sessionBuildPorts(session, pickedModel, deps.check, deps.whenReady);
     void work(ports)
       .catch((error: unknown) => {
         deps.logger?.(`builder run stopped ${error instanceof Error ? error.name : "?"}`);
@@ -336,6 +340,7 @@ export function getPageBuilder(): PageBuilder {
     share: (html) => shareApp((input, init) => fetch(input, init), window.location.origin, html),
     nowMs: Date.now,
     newId: () => crypto.randomUUID(),
+    whenReady: () => whenNodeReady(getNodeRuntime()),
   });
   return pageBuilder;
 }

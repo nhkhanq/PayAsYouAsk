@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { askSession, NOT_SENT_RETRIES } from "#src/agent/page-agent.ts";
+import type { ChatMessage, ChatSession, ChatState } from "#src/chat/chat-session.ts";
+
+const RECEIPT = {
+  priceUsdMicros: 1n,
+  priceShannons: 5n,
+  feeShannons: 1n,
+  paymentHash: `0x${"ab".repeat(32)}`,
+  paidAtMs: 1,
+};
+
+/** A session whose message is not sent at first, then settles as the given outcomes say. */
+function fakeSession(outcomes: ChatMessage["status"][]) {
+  let state: ChatState = {
+    chatId: "c1",
+    quote: { kind: "loading" },
+    messages: [],
+    hasPending: false,
+  };
+  let checks = 0;
+  const setStatus = (status: ChatMessage["status"]): void => {
+    const [first] = state.messages;
+    if (first === undefined) return;
+    const isDone = status === "done";
+    state = {
+      ...state,
+      messages: [
+        {
+          ...first,
+          status,
+          answer: isDone ? "the answer" : "",
+          ...(isDone ? { receipt: RECEIPT } : {}),
+        },
+      ],
+    };
+  };
+  const session: ChatSession = {
+    getState: () => state,
+    subscribe: () => () => undefined,
+    start: () => Promise.resolve(),
+    selectModel: () => undefined,
+    send(prompt) {
+      state = {
+        ...state,
+        messages: [
+          { id: "m1", model: "auto", prompt, status: "paying", answer: "", isSimulated: false },
+        ],
+      };
+      setStatus(outcomes.shift() ?? "not-yet");
+      return Promise.resolve();
+    },
+    checkAgain() {
+      checks += 1;
+      setStatus(outcomes.shift() ?? "not-yet");
+      return Promise.resolve();
+    },
+    newChat: () => true,
+    openChat: () => true,
+    stop: () => undefined,
+  };
+  return { session, checks: () => checks };
+}
+
+describe("askSession", () => {
+  it("sends a payment that never left the wallet again once the wallet is ready", async () => {
+    const { session, checks } = fakeSession(["not-yet", "done"]);
+    let waits = 0;
+    const answer = await askSession(
+      session,
+      () => session.send("hello"),
+      () => {
+        waits += 1;
+        return Promise.resolve(true);
+      },
+    );
+    expect(answer).toMatchObject({ status: "done", answer: "the answer", costShannons: 6n });
+    expect(waits).toBe(1);
+    expect(checks()).toBe(1);
+  });
+
+  it("gives up after a few tries and counts the step as not confirmed", async () => {
+    const { session, checks } = fakeSession([]);
+    const answer = await askSession(
+      session,
+      () => session.send("hello"),
+      () => Promise.resolve(true),
+    );
+    expect(checks()).toBe(NOT_SENT_RETRIES);
+    expect(answer).toMatchObject({ status: "unknown", detail: "not-yet" });
+  });
+
+  it("does not send again while the wallet stays away", async () => {
+    const { session, checks } = fakeSession(["not-yet"]);
+    const answer = await askSession(
+      session,
+      () => session.send("hello"),
+      () => Promise.resolve(false),
+    );
+    expect(checks()).toBe(0);
+    expect(answer.status).toBe("unknown");
+  });
+
+  it("never sends again a payment that may have gone out", async () => {
+    const { session, checks } = fakeSession(["unknown"]);
+    let waits = 0;
+    await askSession(
+      session,
+      () => session.send("hello"),
+      () => {
+        waits += 1;
+        return Promise.resolve(true);
+      },
+    );
+    expect(waits).toBe(0);
+    expect(checks()).toBe(0);
+  });
+});
