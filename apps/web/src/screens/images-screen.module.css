@@ -9,8 +9,9 @@
   animation: global(pop-in) var(--duration-base) var(--ease-out);
 }
 
+/* Not clipped: the receipt opens over the card's edge. The frame rounds the picture instead. */
 .card {
-  overflow: hidden;
+  overflow: visible;
 }
 
 .card :global(.ant-card-body) {
@@ -21,8 +22,15 @@
   position: relative;
   display: grid;
   place-items: center;
+  overflow: hidden;
   aspect-ratio: 1;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--surface-sunken);
+}
+
+/* A delivered picture keeps its own shape: 16:9 stays wide, 9:16 stays tall. */
+.frame:has(.picture) {
+  aspect-ratio: auto;
 }
 
 .making {
@@ -45,9 +53,9 @@
 }
 
 .picture {
+  display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
 }
 
 .badge {
