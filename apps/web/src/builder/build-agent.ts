@@ -85,12 +85,15 @@ const bytesOf = (text: string): number => encoder.encode(text).length;
 // Said in every code step: what runs in the preview and what a step must answer with.
 const CODE_RULES = [
   "You build a small web app that runs in the browser as it is, with no build step.",
-  '- index.html is the page. Link styles with <link rel="stylesheet" href="style.css"> and ' +
-    'scripts with <script type="module" src="main.js"></script>.',
+  "- index.html is the page. Link or import only files the project has: a stylesheet as " +
+    '<link rel="stylesheet" href="style.css">, a script as <script type="module" src="main.js">' +
+    "</script>. With no such file, put the CSS in a <style> and the code in a " +
+    '<script type="module"> inside index.html.',
   '- JavaScript files are ES modules; import project files by relative path, such as "./game.js".',
   '- Import npm packages by name (import confetti from "canvas-confetti"); they load from a CDN. ' +
     "No JSX and no TypeScript: for React, use htm with React.createElement.",
-  "- No outside images, fonts or stylesheets: use CSS, SVG files of the project, canvas or emoji.",
+  "- No outside scripts, images, fonts or stylesheets: packages come only through import; " +
+    "use CSS, SVG files of the project, canvas or emoji.",
   "- No server and no keys: keep data in memory or localStorage.",
   "- Make it look finished: a clear layout, good spacing, and it must work on a phone.",
   "- Do not ask questions: assume what is missing. Reply only with files, each one whole:",
@@ -106,13 +109,16 @@ export function planPrompt(request: string): string {
     `List its files, at most ${String(MAX_PLANNED_FILES)}, the page first, one per line as\n` +
     "FILE index.html: what it holds\n" +
     "Use few files: one index.html is enough for a small app. Then list the npm packages it " +
-    "needs, if any, one per line as\nPACKAGE name@version\nReply with those lines only."
+    "needs, if any, one per line as\nPACKAGE name@version\nWrite no PACKAGE line when it needs " +
+    "none. Reply with those lines only."
   );
 }
 
 const PLAN_FILE = /^[\s\-*\d.)]*FILE\s+(\S+?)\s*(?::|\s-|\s–)\s*(.*)$/i;
 const PLAN_PACKAGE = /^[\s\-*\d.)]*PACKAGE\s+(@?[^\s@]+)(?:@(\S+))?\s*$/i;
 const PACKAGE_NAME = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+// What a model writes on a PACKAGE line when the app needs none.
+const NO_PACKAGE = new Set(["none", "null", "no", "nothing", "undefined"]);
 
 export function parseBuildPlan(text: string): {
   readonly files: readonly PlannedFile[];
@@ -129,7 +135,13 @@ export function parseBuildPlan(text: string): {
     }
     const listed = PLAN_PACKAGE.exec(line);
     const name = listed?.[1];
-    if (name !== undefined && PACKAGE_NAME.test(name) && !packages.some((p) => p.name === name)) {
+    const isPackage =
+      name !== undefined &&
+      PACKAGE_NAME.test(name) &&
+      !NO_PACKAGE.has(name.toLowerCase()) &&
+      // Types only: nothing a browser runs.
+      !name.startsWith("@types/");
+    if (isPackage && !packages.some((p) => p.name === name)) {
       const version = (listed?.[2] ?? "").replace(/^[\^~>=v]+/, "");
       packages.push({ name, version: /^[\w.+-]+$/.test(version) ? version : "latest" });
     }
@@ -205,7 +217,8 @@ export function writePrompt(
 ): string {
   return codePrompt(
     `${agentLabelLine(`Write ${path}`)}${CODE_RULES}\n\nThe user asked: ${request}\n\n` +
-      `Planned files:\n${planLines(plan)}\n${packageLine(packages)}\nFiles written so far:\n`,
+      `Planned files, the only ones the app has:\n${planLines(plan)}\n` +
+      `${packageLine(packages)}\nFiles written so far:\n`,
     files,
     `\nWrite only the file ${path}, whole, in the format above.`,
   );

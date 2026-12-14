@@ -94,7 +94,7 @@ export function defaultAppModel(quote: QuoteView, picked: string | undefined): s
  * A plan is a short message, sent to the chat model behind the app model picked, so one provider
  * answers the whole run; else Auto when sold, else the cheapest model listed.
  */
-function planQuoteOf(quote: QuoteView, appModel: string | undefined): ChatQuote | undefined {
+export function planQuoteOf(quote: QuoteView, appModel: string | undefined): ChatQuote | undefined {
   if (quote.kind !== "ready") return undefined;
   const base = appModel === undefined ? undefined : baseModelOf(appModel);
   const same = quote.quotes.find((listed) => listed.model === base);

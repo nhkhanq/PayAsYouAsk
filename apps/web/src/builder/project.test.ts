@@ -36,6 +36,19 @@ describe("normalizePath", () => {
 });
 
 describe("parseFileBlocks", () => {
+  it("opens a file on a start marker that lost its closing dashes", () => {
+    const parsed = parseFileBlocks("--- FILE: index.html\n<p>1</p>\n--- END FILE ---");
+    expect(parsed.changes).toEqual([{ kind: "write", path: "index.html", content: "<p>1</p>\n" }]);
+  });
+
+  it("closes a file on an end marker that lost its trailing dashes", () => {
+    const parsed = parseFileBlocks(
+      "--- FILE: a.js ---\nconst a = 1;\n--- END FILE ---\n--- FILE: b.js ---\nconst b = 2;\n--- END FILE",
+    );
+    expect(parsed.isComplete).toBe(true);
+    expect(parsed.changes.map((change) => change.path)).toEqual(["a.js", "b.js"]);
+  });
+
   it("reads each whole file and a deletion, and keeps the words around them as notes", () => {
     const parsed = parseFileBlocks(
       [

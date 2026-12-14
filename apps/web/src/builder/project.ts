@@ -36,9 +36,11 @@ export function normalizePath(raw: string): string | undefined {
   return PATH_PATTERN.test(path) ? path : undefined;
 }
 
-const FILE_START = /^\s*-{3}\s*FILE:\s*(.+?)\s*-{3}\s*$/;
-const FILE_END = /^\s*-{3}\s*END FILE\b.*-{3}\s*$/;
-const FILE_DELETE = /^\s*-{3}\s*DELETE:\s*(.+?)\s*-{3}\s*$/;
+// The closing dashes are optional: models drop them now and then.
+const FILE_START = /^\s*-{3}\s*FILE:\s*(.+?)\s*(?:-{3})?\s*$/;
+// Models sometimes drop the closing dashes of the last marker: `--- END FILE` still closes it.
+const FILE_END = /^\s*-{3}\s*END FILE\b.*$/;
+const FILE_DELETE = /^\s*-{3}\s*DELETE:\s*(.+?)\s*(?:-{3})?\s*$/;
 const FENCE = /^\s*```/;
 
 // A model sometimes wraps a file in a code fence inside the markers.

@@ -28,6 +28,7 @@ import { bundleProject } from "#src/builder/bundle.ts";
 import {
   defaultAppModel,
   getPageBuilder,
+  planQuoteOf,
   usePageBuilderView,
   type BuilderView,
   type PageBuilder,
@@ -41,7 +42,7 @@ import {
 import { orderedPaths, type ProjectFiles } from "#src/builder/project.ts";
 import type { ShareResult } from "#src/builder/share-client.ts";
 import type { QuoteView } from "#src/chat/chat-session.ts";
-import { AUTO_MODEL, baseModelOf, type ChatQuote } from "#src/chat/service-client.ts";
+import { baseModelOf, type ChatQuote } from "#src/chat/service-client.ts";
 import { getPageChatSession, useChatSessionState } from "#src/chat/use-chat-session.ts";
 import { classNames } from "#src/class-names.ts";
 import { Icon } from "#src/components/icon.tsx";
@@ -125,15 +126,6 @@ const toShannons = (ckb: number | null): bigint | undefined =>
 const ckbCovering = (shannons: bigint): number =>
   Number((shannons + SHANNONS_PER_CKB - 1n) / SHANNONS_PER_CKB);
 
-/** What a plan costs at most: Auto when sold, else the cheapest model listed. */
-function planCeilingOf(quote: QuoteView): bigint | undefined {
-  if (quote.kind !== "ready") return undefined;
-  const auto = quote.quotes.find((listed) => listed.model === AUTO_MODEL);
-  if (auto !== undefined) return totalOf(auto);
-  const totals = quote.quotes.map(totalOf).sort((a, b) => (a < b ? -1 : 1));
-  return totals[0];
-}
-
 const fileNameOf = (title: string): string => {
   const slug = title
     .toLowerCase()
@@ -216,7 +208,8 @@ function StartView(props: BuilderProps & { readonly view: BuilderView }): JSX.El
   const appQuotes = quote.kind === "ready" ? (quote.appQuotes ?? []) : [];
   const appModel = defaultAppModel(quote, view.appModel);
   const appQuote = appQuotes.find((listed) => listed.model === appModel);
-  const planCeiling = planCeilingOf(quote);
+  const planQuote = planQuoteOf(quote, appModel);
+  const planCeiling = planQuote === undefined ? undefined : totalOf(planQuote);
   const stepDefault = ckbCovering(
     [appQuote === undefined ? 0n : totalOf(appQuote), planCeiling ?? 0n].reduce((a, b) =>
       a > b ? a : b,

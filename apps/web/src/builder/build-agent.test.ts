@@ -94,6 +94,18 @@ describe("planPrompt", () => {
 });
 
 describe("parseBuildPlan", () => {
+  it("takes no package from a line that says there is none", () => {
+    for (const line of [
+      "PACKAGE none@none",
+      "PACKAGE null",
+      "PACKAGE None",
+      "PACKAGE no@latest",
+      "PACKAGE @types/canvas-confetti@1.9.0",
+    ]) {
+      expect(parseBuildPlan(`FILE index.html: the page\n${line}`).packages).toEqual([]);
+    }
+  });
+
   it("reads planned files with their purpose and packages, the page first", () => {
     expect(
       parseBuildPlan(
