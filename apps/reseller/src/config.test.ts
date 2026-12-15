@@ -23,13 +23,13 @@ function configError(env: Record<string, string | undefined>): ResellerConfigErr
 }
 
 describe("loadResellerConfig", () => {
-  it("loads the defaults: loopback host, simulated rate, 90 s confirmation wait", () => {
+  it("loads the defaults: loopback host, simulated rate, 45 s confirmation wait", () => {
     const config = loadResellerConfig(BASE_ENV);
     expect(config.host).toBe("127.0.0.1");
     expect(config.port).toBe(8090);
     expect(config.ckbRateMicroUsdCentsPerCkb).toBe(100_000n);
     expect(config.isRateSimulated).toBe(true);
-    expect(config.redeemConfirmWaitMs).toBe(90_000);
+    expect(config.redeemConfirmWaitMs).toBe(45_000);
     expect(config.ckbRpcUrl).toBeUndefined();
     expect(config.secretValues).toContain(OPERATOR_TOKEN);
   });

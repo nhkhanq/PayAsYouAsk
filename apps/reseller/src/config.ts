@@ -61,8 +61,10 @@ const DEFAULT_PORT = 8090;
 const OPERATOR_TOKEN_MIN_LENGTH = 32;
 // Simulated: 0.1 US cent per CKB, the same placeholder the service uses until a live rate exists.
 const DEFAULT_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
-// A CKB transfer is usually committed within a minute; past this the answer is "can't confirm yet".
-const DEFAULT_REDEEM_CONFIRM_WAIT_SEC = 90;
+// A CKB transfer is usually committed within a minute; past this the answer is "can't confirm yet"
+// (202), and the app follows the transaction on chain. Under the 60 s a proxy in front commonly
+// allows a request: a reply cut off there reads as no answer at all.
+const DEFAULT_REDEEM_CONFIRM_WAIT_SEC = 45;
 const REDEEM_CONFIRM_WAIT_SEC_RANGE = { min: 1, max: 600 };
 // A placeholder until resellers tell us what float they keep; see the README.
 const DEFAULT_LOW_FLOAT_THRESHOLD_CKB = 1000n;

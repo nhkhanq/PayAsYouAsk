@@ -71,7 +71,7 @@ channel to the service when float runs low, if the operator turns that on.
 | `VOUCHER_STORE_FILE`             | required            | The voucher records (JSON), outside the repository         |
 | `OPERATOR_TOKEN`                 | required            | Bearer token for issuing vouchers, 32 characters or more   |
 | `VOUCHER_CKB_RATE_...` (below)   | `100000`            | Price of one CKB in millionths of a US cent; simulated     |
-| `REDEEM_CONFIRM_WAIT_SEC`        | `90`                | How long a redemption waits for the commit (1 to 600)      |
+| `REDEEM_CONFIRM_WAIT_SEC`        | `45`                | How long a redemption waits for the commit (1 to 600)      |
 | `RESELLER_HOST`, `RESELLER_PORT` | `127.0.0.1`, `8090` | Where the kit listens                                      |
 | `APP_ORIGIN`                     | none                | The app's origin, sent CORS headers on the public routes   |
 | `FIBER_RPC_URL`                  | required            | The reseller's own Fiber node; keep it on localhost        |
