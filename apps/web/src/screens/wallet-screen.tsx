@@ -423,7 +423,6 @@ export function WalletScreen({
               <AmountParts shannons={balance} />
             </p>
             <p className={styles.cardDeposit} data-deposit-note="">
-              <Icon name="lock" size={14} />
               {t("wallet.depositNote")}
             </p>
           </>
