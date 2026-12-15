@@ -13,6 +13,7 @@ import type { JSX, ReactNode, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
 import { useBackupState, type BackupState } from "#src/components/backup-prompt.tsx";
 import { Icon } from "#src/components/icon.tsx";
+import { ckbParts } from "#src/format-ckb-short.ts";
 import { PasswordInput } from "#src/components/password-input.tsx";
 import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -348,16 +349,17 @@ function SafetyRow(props: {
 }
 
 // The number large, its unit small, so a long balance still fits one line on a phone.
-function AmountParts({ text }: { readonly text: string }): JSX.Element {
-  const space = text.lastIndexOf(" ");
-  if (space < 0) return <>{text}</>;
+/** Whole CKB large, then the two decimals and the unit smaller; every shannon in the title. */
+function AmountParts({ shannons }: { readonly shannons: bigint }): JSX.Element {
+  const parts = ckbParts(shannons);
   return (
-    <>
-      <span key={text} className={styles.amountNumber}>
-        {text.slice(0, space)}
-      </span>{" "}
-      <span className={styles.amountUnit}>{text.slice(space + 1)}</span>
-    </>
+    <span title={parts.exact}>
+      <span key={parts.exact} className={styles.amountNumber}>
+        {parts.whole}
+      </span>
+      <span className={styles.amountFraction}>{parts.fraction}</span>
+      <span className={styles.amountUnit}>{parts.unit}</span>
+    </span>
   );
 }
 
@@ -402,7 +404,14 @@ export function WalletScreen({
     <section className={styles.screen}>
       <PageHeader title={t("wallet.title")} />
       <div className={styles.card}>
-        <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
+        <div className={styles.cardHead}>
+          <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
+          {nodeId !== undefined && (
+            <p className={styles.cardId} translate="no">
+              {t("wallet.id", { id: nodeId.slice(0, NODE_ID_SHOWN_CHARS) })}
+            </p>
+          )}
+        </div>
         {balance === undefined ? (
           <>
             <p className={styles.cardEmpty}>{t("wallet.noBalance")}</p>
@@ -411,17 +420,13 @@ export function WalletScreen({
         ) : (
           <>
             <p className={styles.cardAmount} data-wallet-balance="">
-              <AmountParts text={formatCkb(balance)} />
+              <AmountParts shannons={balance} />
             </p>
-            <p className={styles.cardHint} data-deposit-note="">
+            <p className={styles.cardDeposit} data-deposit-note="">
+              <Icon name="lock" size={14} />
               {t("wallet.depositNote")}
             </p>
           </>
-        )}
-        {nodeId !== undefined && (
-          <p className={styles.cardId} translate="no">
-            {t("wallet.id", { id: nodeId.slice(0, NODE_ID_SHOWN_CHARS) })}
-          </p>
         )}
       </div>
       <ul className={styles.actions} aria-label={t("wallet.actions")}>

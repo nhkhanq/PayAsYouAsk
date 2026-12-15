@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCkbShort } from "#src/format-ckb-short.ts";
+import { ckbParts, formatCkbShort } from "#src/format-ckb-short.ts";
 
 describe("formatCkbShort", () => {
   it("rounds down to two decimals so it never shows more than the channel holds", () => {
@@ -14,5 +14,20 @@ describe("formatCkbShort", () => {
 
   it("says less than a hundredth instead of zero for dust", () => {
     expect(formatCkbShort(999_999n)).toBe("< 0.01 CKB");
+  });
+});
+
+describe("ckbParts", () => {
+  it("splits the short amount into whole, two decimals and unit, with the exact amount", () => {
+    expect(ckbParts(5_404_800_113_488n)).toEqual({
+      whole: "54,048",
+      fraction: ".00",
+      unit: "CKB",
+      exact: "54,048.00113488 CKB",
+    });
+  });
+
+  it("keeps dust readable as less than a hundredth", () => {
+    expect(ckbParts(999_999n)).toMatchObject({ whole: "< 0.01", fraction: "", unit: "CKB" });
   });
 });

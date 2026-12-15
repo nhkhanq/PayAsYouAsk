@@ -10,7 +10,7 @@ import { LanguageSwitch } from "#src/components/language-switch.tsx";
 import { LogoMark, Wordmark, type MarkLight } from "#src/components/logo.tsx";
 import { NodeStatus } from "#src/components/node-status.tsx";
 import { classNames } from "#src/class-names.ts";
-import { formatCkbShort } from "#src/format-ckb-short.ts";
+import { ckbParts, formatCkbShort } from "#src/format-ckb-short.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { channelFunds } from "#src/images/image-session.ts";
@@ -132,6 +132,7 @@ function BalancePill({
   // A voucher joining the user's channel moves the balance in the background: it stays shown.
   const shannons = shownBalance(balanceOf(status), useRedeemSetupState(getPageRedeemSetup()));
   if (shannons === undefined) return null;
+  const parts = ckbParts(shannons);
   return (
     <a
       className={styles.balance}
@@ -142,7 +143,15 @@ function BalancePill({
     >
       <Icon name="wallet" size={16} />
       <span key={shannons.toString()} className={styles.amount}>
-        {isCompact ? formatCkbShort(shannons) : formatCkb(shannons)}
+        {isCompact ? (
+          formatCkbShort(shannons)
+        ) : (
+          <>
+            {parts.whole}
+            <span className={styles.amountFraction}>{parts.fraction}</span>
+            <span className={styles.amountUnit}>{parts.unit}</span>
+          </>
+        )}
       </span>
       <span className={styles.balanceLabel}>{t("shell.inChannel")}</span>
     </a>
