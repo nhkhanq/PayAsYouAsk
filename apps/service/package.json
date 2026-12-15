@@ -13,6 +13,7 @@
     "smoke:image-hold": "node src/smoke/image-hold-smoke.ts",
     "smoke:chat": "node src/smoke/chat-provider-smoke.ts",
     "smoke:image": "node src/smoke/image-provider-smoke.ts",
+    "smoke:video": "node src/smoke/video-provider-smoke.ts",
     "smoke:catalog": "node src/smoke/model-catalog-smoke.ts"
   },
   "devDependencies": {

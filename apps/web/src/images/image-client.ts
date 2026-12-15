@@ -5,11 +5,14 @@ import {
   type ChatChallenge,
 } from "#src/chat/service-client.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
+import type { ImageAspectRatio } from "#src/images/aspect-ratio.ts";
 
 export type ImageRequest = {
   readonly model: string;
   readonly prompt: string;
   readonly idempotencyKey: string;
+  /** Square when left out. */
+  readonly aspectRatio?: ImageAspectRatio;
 };
 
 export type ImageReply =
@@ -40,7 +43,13 @@ export type ImageContent =
 const UNAVAILABLE = { unavailable: "SERVICE_UNAVAILABLE" } as const;
 const CODE_PATTERN = /^[A-Z_]{1,64}$/;
 const OUTPOINT_PATTERN = /^0x[0-9a-f]{72}$/;
-const IMAGE_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/webp"]);
+// A video is delivered on the same paid-on-delivery path as an image.
+const IMAGE_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "video/mp4",
+]);
 const OPEN_STATUSES: readonly OpenStatus[] = [
   "awaiting_payment",
   "generating",
@@ -74,7 +83,11 @@ export async function requestImage(
     const response = await fetchFn(`${baseUrl}/v1/images`, {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": request.idempotencyKey },
-      body: JSON.stringify({ model: request.model, prompt: request.prompt }),
+      body: JSON.stringify({
+        model: request.model,
+        prompt: request.prompt,
+        ...(request.aspectRatio === undefined ? {} : { aspectRatio: request.aspectRatio }),
+      }),
       ...FETCH_OPTIONS,
     });
     const body: unknown = await response.json();
@@ -86,6 +99,8 @@ export async function requestImage(
     return response.status >= 500 || code === undefined ? UNAVAILABLE : { refuse: code };
   } catch {
     // No invoice was handed out, so nothing can have been paid.
+    // A lost status reply is read again; it never changes what was paid.
+    // The image can be fetched again with the same token until it expires; it is charged once.
     return UNAVAILABLE;
   }
 }
@@ -108,7 +123,6 @@ export async function fetchImageStatus(
     if (response.status === 404) return { unknown: "JOB_UNKNOWN" };
     return response.ok ? readStatus(await response.json()) : UNAVAILABLE;
   } catch {
-    // A lost status reply is read again; it never changes what was paid.
     return UNAVAILABLE;
   }
 }
@@ -134,16 +148,28 @@ export async function fetchImageContent(
     const isSimulated = response.headers.get("x-simulated") === "true";
     return { ok: await response.blob(), isSimulated };
   } catch {
-    // The image can be fetched again with the same token until it expires; it is charged once.
     return UNAVAILABLE;
   }
 }
 
 /** The service's hold channel for this reseller, or undefined to pay without pinning. */
-export async function fetchHoldChannel(
+export function fetchHoldChannel(
   fetchFn: FetchFn,
   baseUrl: string,
   resellerPubkey: string,
+): Promise<string | undefined> {
+  return fetchServiceChannel(fetchFn, baseUrl, resellerPubkey, "holdChannelOutpoint");
+}
+
+/**
+ * The service's channel from this reseller for one kind of payment: chat goes where the reseller
+ * has the most to forward, holds take another. Undefined: pay without pinning.
+ */
+export async function fetchServiceChannel(
+  fetchFn: FetchFn,
+  baseUrl: string,
+  resellerPubkey: string,
+  field: "chatChannelOutpoint" | "holdChannelOutpoint",
 ): Promise<string | undefined> {
   try {
     const response = await fetchFn(`${baseUrl}/v1/routes`, { method: "GET", ...FETCH_OPTIONS });
@@ -154,7 +180,7 @@ export async function fetchHoldChannel(
     const route = routes.find(
       (listed) => isRecord(listed) && listed.resellerPubkey === resellerPubkey,
     );
-    const outpoint = isRecord(route) ? route.holdChannelOutpoint : undefined;
+    const outpoint = isRecord(route) ? route[field] : undefined;
     return typeof outpoint === "string" && OUTPOINT_PATTERN.test(outpoint) ? outpoint : undefined;
   } catch {
     // Without the route the payment is not pinned; it is still one payment of the same invoice.

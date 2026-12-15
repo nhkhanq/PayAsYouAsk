@@ -5,11 +5,16 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createChatHistory } from "#src/chat/chat-history.ts";
 import type { ChatMessage, ChatSession, ChatState } from "#src/chat/chat-session.ts";
 import type { ChatQuote } from "#src/chat/service-client.ts";
 import type { Spending, SpendingStore } from "#src/chat/spending-store.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
+import "#src/test/ant-dom.ts";
+import { getPageWorkspaces } from "#src/workspace/page-workspaces.ts";
+import type { ToolRunner } from "#src/tools/tool-run.ts";
+import { PERSONAL, PERSONAL_ID, type Workspace } from "#src/workspace/workspace.ts";
 
 const HASH = `0x${"12".repeat(32)}`;
 const QUOTE: ChatQuote = {
@@ -21,6 +26,7 @@ const QUOTE: ChatQuote = {
   validUntilMs: 1_800_000_060_000,
 };
 const READY: ChatState = {
+  chatId: "chat-1",
   quote: { kind: "ready", isSimulated: true, quotes: [QUOTE], model: "fast-chat", quote: QUOTE },
   messages: [],
   balanceShannons: 100_000_000_000n,
@@ -57,27 +63,46 @@ const memorySpending: SpendingStore = {
   forgetSpend: () => true,
 };
 
-function fixedSession(state: ChatState): ChatSession {
+function fixedSession(state: ChatState, sent?: string[]): ChatSession {
   return {
     getState: () => state,
     subscribe: () => () => undefined,
     start: () => Promise.resolve(),
     selectModel: () => undefined,
-    send: () => Promise.resolve(),
+    send: (prompt) => {
+      sent?.push(prompt);
+      return Promise.resolve();
+    },
     checkAgain: () => Promise.resolve(),
+    newChat: () => true,
+    openChat: () => true,
     stop: () => undefined,
   };
 }
 
-async function show(state: ChatState): Promise<void> {
+const IDLE_TOOL_STATE: ReturnType<ToolRunner["getState"]> = { status: "idle" };
+const IDLE_TOOLS: ToolRunner = {
+  getState: () => IDLE_TOOL_STATE,
+  subscribe: () => () => undefined,
+  run: () => Promise.resolve(),
+  checkAgain: () => Promise.resolve(),
+  reset: () => true,
+};
+
+async function show(state: ChatState, sent?: string[], tools?: ToolRunner): Promise<void> {
   await act(async () => {
     root.render(
       <I18nProvider>
         <ChatScreen
           services={{
-            session: fixedSession(state),
+            session: fixedSession(state, sent),
+            history: createChatHistory(
+              () => window.localStorage,
+              () => 1_800_000_000_000,
+            ),
             spending: memorySpending,
             nowMs: () => 1_800_000_000_000,
+            ...(tools === undefined ? {} : { tools }),
           }}
         />
       </I18nProvider>,
@@ -110,10 +135,40 @@ afterEach(() => {
 });
 
 describe("ChatScreen", () => {
+  it("shows an attached file as a chip, and sends its text with the message", async () => {
+    const sent: string[] = [];
+    await show(READY, sent);
+    const input = container.querySelector<HTMLInputElement>('input[data-action="attach-file"]');
+    if (input === null) throw new Error("no file input");
+    Object.defineProperty(input, "files", {
+      value: [new File(["const a = 1;"], "a.js", { type: "text/javascript" })],
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(container.querySelector("[data-file-chip]")?.textContent).toContain("a.js");
+    const area = container.querySelector("textarea");
+    expect(area?.value).toBe("");
+    act(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+      setValue?.set?.call(area, "Explain it");
+      area?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[data-action="send"]')?.click();
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Explain it");
+    expect(sent[0]).toContain("[Attached file: a.js]");
+    expect(sent[0]).toContain("const a = 1;");
+    expect(container.querySelector("[data-file-chip]")).toBeNull();
+  });
+
   it("refuses to send a prompt above the cap and says by how much", async () => {
     await show(READY);
     const area = container.querySelector("textarea");
-    const send = container.querySelector('button[type="submit"]');
+    const send = container.querySelector(`button[data-action="send"]`);
     const type = (text: string) => {
       act(() => {
         const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
@@ -174,40 +229,121 @@ describe("ChatScreen", () => {
       isSimulated: false,
       limit: "MODEL_LIMIT_REACHED",
     };
-    await show({ ...READY, messages: [stopped] });
+    const sent: string[] = [];
+    await show({ ...READY, messages: [stopped] }, sent);
     const status = container.querySelector('[data-code="MODEL_LIMIT_REACHED"]');
     expect(status?.textContent).toBe(
       "Not sent: over your daily limit for fast-chat. Nothing was paid.",
     );
+    // What it costs, where to raise the limit, and a way to send it once raised.
+    const actions = container.querySelector("[data-limit-actions]");
+    expect(actions?.textContent).toContain("This message costs up to");
+    expect(actions?.querySelector("a")?.getAttribute("href")).toBe("#/wallet");
+    act(() => {
+      [...(actions?.querySelectorAll("button") ?? [])]
+        .find((button) => button.textContent === "Send it again")
+        ?.click();
+    });
+    expect(sent).toEqual(["Hello"]);
     expect(await seriousViolations()).toEqual([]);
   });
+});
 
-  it("saves the daily and per-model limits typed in CKB, and refuses other text", async () => {
-    await show(READY);
-    const field = (name: string): HTMLInputElement => {
-      const input = container.querySelector<HTMLInputElement>(`input[name="${name}"]`);
-      if (input === null) throw new Error(`no ${name} field`);
-      return input;
+describe("chat screen: workspaces", () => {
+  const CRYPTO: Workspace = {
+    ...PERSONAL,
+    id: "ws-crypto",
+    name: "Crypto & DeFi",
+    icon: "🪙",
+    domain: "Crypto",
+    isFinance: true,
+    agents: [
+      {
+        id: "a",
+        name: "Market Analyst",
+        role: "Describe moves.",
+        skills: ["web-search", "charts"],
+      },
+    ],
+    starters: ["@Market Analyst What moved today?"],
+    createdAtMs: 1,
+    updatedAtMs: 1,
+  };
+
+  beforeEach(async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    spending = { limits: { perModelShannons: new Map() }, spends: [] };
+    await getPageWorkspaces().save(CRYPTO);
+    getPageWorkspaces().open(CRYPTO.id);
+  });
+
+  afterEach(async () => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    getPageWorkspaces().open(PERSONAL_ID);
+    await getPageWorkspaces().remove(CRYPTO.id);
+  });
+
+  it("names the workspace on the message, the agent on the answer, and adds the advice note", async () => {
+    const message: ChatMessage = {
+      ...MESSAGE,
+      workspaceId: CRYPTO.id,
+      agentName: "Market Analyst",
     };
-    field("daily").value = "2.5";
-    field("model:fast-chat").value = "1";
-    await act(async () => {
-      field("daily").form?.requestSubmit();
-      await Promise.resolve();
-    });
-    expect(spending.limits).toEqual({
-      dailyShannons: 250_000_000n,
-      perModelShannons: new Map([["fast-chat", 100_000_000n]]),
-    });
-    expect(container.querySelector('[data-state="limits-saved"]')).not.toBeNull();
-    field("daily").value = "lots";
-    await act(async () => {
-      field("daily").form?.requestSubmit();
-      await Promise.resolve();
-    });
-    expect(container.querySelector('[data-state="limits-invalid"]')?.getAttribute("role")).toBe(
-      "alert",
+    await show({ ...READY, messages: [message] });
+    expect(container.querySelector("[data-workspace-tag]")?.textContent).toContain("Crypto & DeFi");
+    expect(container.querySelector("[data-agent-name]")?.textContent).toBe("Market Analyst");
+    expect(container.querySelector("[data-not-advice]")?.textContent).toContain(
+      "Not investment advice",
     );
-    expect(spending.limits.dailyShannons).toBe(250_000_000n);
+  });
+
+  it("opens on the workspace's own name and starting prompts", async () => {
+    await show(READY);
+    expect(container.querySelector("[data-workspace]")?.getAttribute("data-workspace")).toBe(
+      CRYPTO.id,
+    );
+    expect(container.textContent).toContain("@Market Analyst What moved today?");
+  });
+
+  it("shows the workspace's paid skills above the composer, without the free charts skill", async () => {
+    await show(READY, undefined, IDLE_TOOLS);
+    const bar = container.querySelector("[data-skill-bar]");
+    expect(
+      [...(bar?.querySelectorAll("[data-skill]") ?? [])].map((button) =>
+        button.getAttribute("data-skill"),
+      ),
+    ).toEqual(["web-search"]);
+  });
+
+  it("lists the workspaces in the general chat, and opens one from there", async () => {
+    getPageWorkspaces().open(PERSONAL_ID);
+    await show(READY);
+    const mode = container.querySelector<HTMLButtonElement>(`[data-mode="${CRYPTO.id}"]`);
+    expect(mode?.textContent).toContain("Crypto & DeFi");
+    await act(async () => {
+      mode?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(getPageWorkspaces().opened().id).toBe(CRYPTO.id);
+  });
+
+  it("offers a send-once past the workspace budget, with the budget to raise", async () => {
+    const message: ChatMessage = {
+      ...MESSAGE,
+      status: "limit-reached",
+      limit: "WORKSPACE_BUDGET_REACHED",
+      answer: "",
+      workspaceId: CRYPTO.id,
+    };
+    await show({ ...READY, messages: [message] });
+    const actions = container.querySelector("[data-limit-actions]");
+    expect(actions?.textContent).toContain("Raise the budget");
+    expect(actions?.textContent).toContain("Send once");
+    expect(actions?.querySelector("a")?.getAttribute("href")).toBe("#/workspace");
   });
 });

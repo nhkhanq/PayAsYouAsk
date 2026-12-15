@@ -419,13 +419,11 @@ describe("openings not yet funded", () => {
     expect(again.lifecycle.getSnapshot()).toMatchObject({ phase: "ready" });
   });
 
-  it("still saves an AwaitingChannelReady channel: it is funded", async () => {
+  it("does not save an AwaitingChannelReady channel: its funding tx can still be rejected", async () => {
     const { lifecycle, store } = setup({ stored: empty(), extra: listing("AwaitingChannelReady") });
     await lifecycle.start();
     await until(lifecycle, isPhase("ready"));
-    expect(store.saved.at(-1)?.knownChannels).toEqual([
-      { channelId: CHANNEL_ID, peerPubkey: RESELLER },
-    ]);
+    expect(store.saved).toEqual([]);
   });
 });
 
@@ -591,6 +589,40 @@ describe("pay", () => {
     expect(lifecycle.getSnapshot()).toMatchObject({
       payment: { paymentHash: INVOICE_HASH, state: "reached", payment: { status: "Success" } },
     });
+  });
+
+  it("lists the channels again once a payment settles, so the shown balance follows", async () => {
+    let lists = 0;
+    const { lifecycle } = setup({
+      extra: {
+        ...payHandlers(() => GET_PAYMENT_SUCCESS.reply.result),
+        ["list_channels"]: () => {
+          lists += 1;
+          return { channels: lists === 1 ? [] : [channelJson(CHANNEL_ID, "ChannelReady")] };
+        },
+      },
+    });
+    await lifecycle.start();
+    await until(lifecycle, isPhase("ready"));
+    await lifecycle.pay(PAY_INPUT);
+    await until(lifecycle, (snapshot) => "channels" in snapshot && snapshot.channels.length === 1);
+    expect(lists).toBe(2);
+  });
+
+  it("lists the channels again on a timer, so a close by the peer shows", async () => {
+    let lists = 0;
+    const { lifecycle } = setup({
+      extra: {
+        ["list_channels"]: () => {
+          lists += 1;
+          return { channels: lists === 1 ? [channelJson(CHANNEL_ID, "ChannelReady")] : [] };
+        },
+      },
+      overrides: { channelRefreshMs: 5 },
+    });
+    await lifecycle.start();
+    await until(lifecycle, (snapshot) => "channels" in snapshot && snapshot.channels.length === 0);
+    await lifecycle.stop();
   });
 
   it("tracks Failed as failed", async () => {

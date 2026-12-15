@@ -1,6 +1,9 @@
+import { DOCUMENT_SUFFIX } from "#src/chat-models.ts";
 import type { QuoteEntry, QuoteTable } from "#src/quote.ts";
 
 export const AUTO_MODEL = "auto";
+/** Auto for a long document: it picks the same way among the document variants. */
+export const AUTO_DOCUMENT_MODEL = `${AUTO_MODEL}${DOCUMENT_SUFFIX}`;
 
 // Cheapest first within each tier. A light prompt goes to a small fast model; code, maths,
 // analysis or a long prompt goes to a stronger one. Only offered models are picked.
@@ -21,8 +24,9 @@ export type AutoModel = {
   readonly ceiling: () => QuoteEntry | undefined;
 };
 
-export function createAutoModel(prices: QuoteTable): AutoModel {
-  const offered = (names: readonly string[]): string[] => names.filter((name) => prices.has(name));
+export function createAutoModel(prices: QuoteTable, suffix = ""): AutoModel {
+  const offered = (names: readonly string[]): string[] =>
+    names.map((name) => `${name}${suffix}`).filter((name) => prices.has(name));
   const cheapest = (names: readonly string[]): string | undefined => {
     let best: { name: string; price: bigint } | undefined;
     for (const name of names) {
@@ -53,18 +57,22 @@ export function createAutoModel(prices: QuoteTable): AutoModel {
   };
 }
 
-/** The price table with `auto` listed at its ceiling, for the quote list only. */
-export function withAutoQuote(prices: QuoteTable, auto: AutoModel): QuoteTable {
+/** The price table with `auto` (or another alias) listed at its ceiling, for the quote list only. */
+export function withAutoQuote(
+  prices: QuoteTable,
+  auto: AutoModel,
+  alias: string = AUTO_MODEL,
+): QuoteTable {
   const entries = (): [string, QuoteEntry][] => {
     const ceiling = auto.ceiling();
     return [
-      ...(ceiling === undefined ? [] : [[AUTO_MODEL, ceiling] as [string, QuoteEntry]]),
+      ...(ceiling === undefined ? [] : [[alias, ceiling] as [string, QuoteEntry]]),
       ...prices,
     ];
   };
   const view: QuoteTable = {
-    get: (name) => (name === AUTO_MODEL ? auto.ceiling() : prices.get(name)),
-    has: (name) => (name === AUTO_MODEL ? auto.ceiling() !== undefined : prices.has(name)),
+    get: (name) => (name === alias ? auto.ceiling() : prices.get(name)),
+    has: (name) => (name === alias ? auto.ceiling() !== undefined : prices.has(name)),
     get size() {
       return entries().length;
     },

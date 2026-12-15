@@ -152,7 +152,7 @@
 }
 
 .accent {
-  background: var(--gradient-brand);
+  background: var(--gradient-wordmark, linear-gradient(135deg, #14c4b8, #0b7c75));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;

@@ -19,6 +19,7 @@ import {
   IMAGE_MIME_TYPES,
   type GeneratedImage,
   type ImageGenerator,
+  type ImageAspectRatio,
   type ImageRequest,
 } from "#src/image-generator.ts";
 import type { HoldInvoiceNode } from "#src/invoice-node.ts";
@@ -65,6 +66,7 @@ export type ImageJobs = {
   readonly challenge: (request: {
     readonly model: string;
     readonly prompt: string;
+    readonly aspectRatio?: ImageAspectRatio;
     readonly bodyHash: string;
     readonly idempotencyKey?: string;
     /** The caller's address, to limit how many unpaid challenges one client holds. */
@@ -421,7 +423,7 @@ export function createImageJobs(options: {
   }
 
   return {
-    async challenge({ model, prompt, bodyHash, idempotencyKey, client }) {
+    async challenge({ model, prompt, aspectRatio, bodyHash, idempotencyKey, client }) {
       const nowMs = now();
       prune(nowMs);
       // A retry keeps the invoice and quote it was first issued with, even if the rate has gone stale.
@@ -436,7 +438,7 @@ export function createImageJobs(options: {
       if ("refuse" in quoted) return quoted;
       const draft: Draft = {
         quote: quoted.ok,
-        request: { model, prompt },
+        request: { model, prompt, ...(aspectRatio === undefined ? {} : { aspectRatio }) },
         preimage: randomBytes(PREIMAGE_BYTES),
         tokenId: randomBytes(L402_TOKEN_ID_BYTES),
         client,
@@ -490,7 +492,9 @@ export function createImageJobs(options: {
       if (!Buffer.from(check.ok.paymentHash).equals(job.paymentHash)) {
         return { refuse: "TOKEN_JOB_MISMATCH" };
       }
-      return job.status === "delivered" && job.image !== undefined
+      // A valid preimage proves the hold was settled: the payer learns it only then. So the image
+      // is handed over even while get_invoice has not shown Paid yet, as a settle that just landed.
+      return job.image !== undefined && job.status !== "not_charged"
         ? { ok: job.image, ...(job.isSimulated ? { simulated: true } : {}) }
         : { refuse: "IMAGE_NOT_DELIVERED" };
     },

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Preview</title>
+  </head>
+  <body>
+    <script>
+      // Runs a built app sent by the page that framed this one. The frame is sandboxed without
+      // allow-same-origin, so this page and the app have no origin and can read nothing of it.
+      window.addEventListener("message", function (event) {
+        var data = event.data;
+        if (event.source !== window.parent || !data || data.type !== "payasyouask-preview:show") {
+          return;
+        }
+        document.open();
+        document.write(String(data.html));
+        document.close();
+      });
+      window.parent.postMessage({ source: "payasyouask-preview", kind: "ready", message: "" }, "*");
+    </script>
+  </body>
+</html>

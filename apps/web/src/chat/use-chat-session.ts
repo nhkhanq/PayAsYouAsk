@@ -1,5 +1,5 @@
 // One chat session per page, kept outside React so leaving the screen never stops a payment.
-import type { NodeLifecycle } from "@payasyouask/fiber";
+import type { NodeLifecycle, PinnedRoute } from "@payasyouask/fiber";
 import { useSyncExternalStore } from "react";
 import {
   channelBalanceShannons,
@@ -9,12 +9,15 @@ import {
   type ChatSessionPorts,
   type ChatState,
 } from "#src/chat/chat-session.ts";
+import { getPageChatHistory, keepChatsIn } from "#src/chat/chat-history.ts";
 import { fetchQuotes, requestChat } from "#src/chat/service-client.ts";
 import { configuredServicePubkey, SERVICE_PROXY_PATH } from "#src/chat/service-config.ts";
 import { getPageSpendingStore } from "#src/chat/spending-store.ts";
+import { fetchServiceChannel } from "#src/images/image-client.ts";
 import { getNodeRuntime, getPageNodeStore } from "#src/node/node-runtime.ts";
 import { configuredResellerNode } from "#src/redeem/reseller-node.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
+import { getPageWorkspaces } from "#src/workspace/page-workspaces.ts";
 
 const PAGE_INTERVALS: ChatIntervals = {
   balancePollMs: 1000,
@@ -22,6 +25,7 @@ const PAGE_INTERVALS: ChatIntervals = {
   answerRetryMs: 3000,
   answerAttempts: 3,
   quoteRefreshMinMs: 5000,
+  resumeWaitMs: 10_000,
 };
 
 const browserFetch: FetchFn = (input, init) => fetch(input, init);
@@ -49,23 +53,57 @@ function payTracked(lifecycle: NodeLifecycle): ChatSessionPorts["pay"] {
   };
 }
 
+// Read again after a minute: the service moves chat to the channel with the most to forward.
+const CHAT_ROUTE_MAX_AGE_MS = 60_000;
+
 function createPagePorts(): ChatSessionPorts {
   const runtime = getNodeRuntime();
   const store = getPageNodeStore();
   const reseller = configuredResellerNode();
+  const servicePubkey = configuredServicePubkey();
+  let cachedRoute: { readonly route: PinnedRoute | undefined; readonly atMs: number } | undefined;
+  // Pinned to the service's chat channel: left to itself, the payer's node may pick a channel
+  // the reseller has little left to forward on, and the payment fails.
+  const chatRoute = async (): Promise<PinnedRoute | undefined> => {
+    if ("refuse" in reseller || servicePubkey === undefined) return undefined;
+    if (cachedRoute !== undefined && Date.now() - cachedRoute.atMs < CHAT_ROUTE_MAX_AGE_MS) {
+      return cachedRoute.route;
+    }
+    const outpoint = await fetchServiceChannel(
+      browserFetch,
+      SERVICE_PROXY_PATH,
+      reseller.ok.pubkey,
+      "chatChannelOutpoint",
+    );
+    const route =
+      outpoint === undefined
+        ? undefined
+        : {
+            hops: [
+              { pubkey: reseller.ok.pubkey },
+              { pubkey: servicePubkey, channel_outpoint: outpoint },
+            ],
+          };
+    cachedRoute = { route, atMs: Date.now() };
+    return route;
+  };
   return {
-    servicePubkey: configuredServicePubkey(),
+    servicePubkey,
     fetchQuotes: () => fetchQuotes(browserFetch, SERVICE_PROXY_PATH),
     requestChat: (request) => requestChat(browserFetch, SERVICE_PROXY_PATH, request),
-    pay: (input, onPaymentHash) => {
+    pay: async (input, onPaymentHash) => {
       const lifecycle = runtime.lifecycle();
-      if (lifecycle === undefined) return Promise.resolve({ wait: "NODE_NOT_READY" });
-      return payTracked(lifecycle)(input, onPaymentHash);
+      if (lifecycle === undefined) return { wait: "NODE_NOT_READY" };
+      const route = await chatRoute();
+      return payTracked(lifecycle)(
+        route === undefined ? input : { ...input, route },
+        onPaymentHash,
+      );
     },
-    waitForPayment: (paymentHash) => {
+    waitForPayment: (paymentHash, options) => {
       const ops = runtime.lifecycle()?.channelOps();
       if (ops === undefined) return Promise.resolve({ wait: "NODE_NOT_READY" });
-      return ops.waitForPayment(paymentHash);
+      return ops.waitForPayment(paymentHash, options);
     },
     readBalanceShannons: async () => {
       const ops = runtime.lifecycle()?.channelOps();
@@ -91,6 +129,7 @@ function createPagePorts(): ChatSessionPorts {
       };
     },
     intervals: PAGE_INTERVALS,
+    workspace: () => getPageWorkspaces().opened(),
   };
 }
 
@@ -109,9 +148,18 @@ export function startWhenNodeReady(session: { readonly start: () => Promise<void
   });
 }
 
+let pagePorts: ChatSessionPorts | undefined;
+
+/** The page's payment ports: the node, the service and the spending store the chat pays through. */
+export function getPagePayPorts(): ChatSessionPorts {
+  pagePorts ??= createPagePorts();
+  return pagePorts;
+}
+
 export function getPageChatSession(): ChatSession {
   if (pageSession === undefined) {
-    pageSession = createChatSession(createPagePorts());
+    pageSession = createChatSession(getPagePayPorts());
+    keepChatsIn(getPageChatHistory(), pageSession);
     startWhenNodeReady(pageSession);
   }
   return pageSession;
@@ -119,4 +167,12 @@ export function getPageChatSession(): ChatSession {
 
 export function useChatSessionState(session: ChatSession): ChatState {
   return useSyncExternalStore(session.subscribe, session.getState, session.getState);
+}
+
+const NO_SESSION_SUBSCRIBE = (): (() => void) => () => undefined;
+
+/** Whether a message is not settled yet; false when there is no session to ask. */
+export function useHasPending(session: ChatSession | undefined): boolean {
+  const read = (): boolean => session?.getState().hasPending ?? false;
+  return useSyncExternalStore(session?.subscribe ?? NO_SESSION_SUBSCRIBE, read, read);
 }

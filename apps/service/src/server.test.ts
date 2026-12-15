@@ -1,12 +1,23 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { creditAccountId, formatCreditKey, type L402Grant } from "@payasyouask/core";
+import {
+  APP_PROMPT_MAX_BYTES,
+  creditAccountId,
+  formatCreditKey,
+  PROMPT_MAX_BYTES,
+  type L402Grant,
+} from "@payasyouask/core";
 import { FiberRpcError, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ChannelRoutesResult } from "#src/channel-routes.ts";
 import { createChatGateway, type ChatRoute } from "#src/chat-gateway.ts";
-import { CHAT_MODELS, chatQuoteTable, offeredChatModels } from "#src/chat-models.ts";
+import {
+  CHAT_MODELS,
+  chatQuoteTable,
+  offeredChatModels,
+  promptMaxBytesOf,
+} from "#src/chat-models.ts";
 import { ChatProviderError, type ChatProvider } from "#src/chat-provider.ts";
 import { loadServiceConfig } from "#src/config.ts";
 import { createCreditLedger, type TopUpLimits } from "#src/credit-ledger.ts";
@@ -33,6 +44,7 @@ import {
   type ServeFreeTry,
   type ServeUse,
 } from "#src/server.ts";
+import { createShareStore, DEFAULT_SHARE_LIMITS, MEMORY_SHARE_FILES } from "#src/share-store.ts";
 import { createUsageLedger, type LedgerLimits, type UsageLedger } from "#src/usage-ledger.ts";
 import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
@@ -179,6 +191,7 @@ async function startService(
     readonly gate?: L402Gate;
     readonly serveUse?: ServeUse;
     readonly moderation?: Moderation;
+    readonly promptMaxBytesOf?: (model: string) => number;
   } = {},
 ): Promise<string> {
   return listen(
@@ -188,6 +201,7 @@ async function startService(
       gate: chat.gate ?? testGate(fakeInvoiceNode().node),
       serveUse: chat.serveUse ?? echoUse,
       ...(chat.moderation === undefined ? {} : { moderation: chat.moderation }),
+      ...(chat.promptMaxBytesOf === undefined ? {} : { promptMaxBytesOf: chat.promptMaxBytesOf }),
       ...(healthProbeTimeoutMs === undefined ? {} : { healthProbeTimeoutMs }),
     }),
   );
@@ -321,13 +335,18 @@ const refuseAll: Moderation = () =>
 
 const CHAT_BODY = JSON.stringify({ model: "test-model", prompt: "a private prompt" });
 
-async function startChat(serveUse: ServeUse = echoUse, moderation?: Moderation) {
+async function startChat(
+  serveUse: ServeUse = echoUse,
+  moderation?: Moderation,
+  promptMaxBytesOf?: (model: string) => number,
+) {
   const fake = fakeInvoiceNode();
   const { lines, logger } = captureLogger();
   const service = await startService(() => Promise.resolve("reachable"), logger, undefined, {
     gate: testGate(fake.node),
     serveUse,
     ...(moderation === undefined ? {} : { moderation }),
+    ...(promptMaxBytesOf === undefined ? {} : { promptMaxBytesOf }),
   });
   const post = (headers: Record<string, string> = {}, body = CHAT_BODY): Promise<Response> =>
     fetch(`${service}/v1/chat`, { method: "POST", headers, body });
@@ -661,7 +680,7 @@ describe("POST /v1/chat", () => {
       [{}, JSON.stringify({ model: 7, prompt: "x" }), "BODY_INVALID"],
       [
         {},
-        JSON.stringify({ model: "test-model", prompt: "x".repeat(17 * 1024) }),
+        JSON.stringify({ model: "test-model", prompt: "x".repeat(257 * 1024) }),
         "BODY_TOO_LARGE",
       ],
       [{}, JSON.stringify({ model: "test-model", prompt: "x".repeat(4097) }), "PROMPT_TOO_LONG"],
@@ -675,6 +694,21 @@ describe("POST /v1/chat", () => {
       expect(await response.json()).toEqual({ error: code });
     }
     expect(chat.preimages.size).toBe(0);
+  });
+
+  it("takes a prompt up to an app model's own cap, and the usual cap for other models", async () => {
+    const chat = await startChat(echoUse, undefined, promptMaxBytesOf);
+    const long = "x".repeat(PROMPT_MAX_BYTES + 1);
+    const app = await chat.post({}, JSON.stringify({ model: "test-model:app", prompt: long }));
+    expect(app.status).toBe(402);
+    const plain = await chat.post({}, JSON.stringify({ model: "test-model", prompt: long }));
+    expect(plain.status).toBe(400);
+    expect(await plain.json()).toEqual({ error: "PROMPT_TOO_LONG" });
+    const tooLong = "x".repeat(APP_PROMPT_MAX_BYTES + 1);
+    const over = await chat.post({}, JSON.stringify({ model: "test-model:app", prompt: tooLong }));
+    expect(over.status).toBe(400);
+    expect(await over.json()).toEqual({ error: "PROMPT_TOO_LONG" });
+    expect(chat.preimages.size).toBe(1);
   });
 
   it("logs the payment hash but never the token, preimage, invoice or prompt", async () => {
@@ -864,6 +898,21 @@ describe("image routes", () => {
     expect(images.preimages).toHaveLength(0);
   });
 
+  it("takes a known aspect ratio for an image, and refuses any other", async () => {
+    const images = await startImages();
+    const wide = await images.create(
+      {},
+      JSON.stringify({ model: "test-image-model", prompt: "sky", aspectRatio: "16:9" }),
+    );
+    expect(wide.response.status).toBe(402);
+    const odd = await images.create(
+      {},
+      JSON.stringify({ model: "test-image-model", prompt: "sky", aspectRatio: "7:5" }),
+    );
+    expect(odd.response.status).toBe(400);
+    expect(odd.body.error).toBe("BODY_INVALID");
+  });
+
   it("answers an image request with 402, a challenge, the price and the payment hash", async () => {
     const images = await startImages();
     const { response, body, hash, token } = await images.create();
@@ -998,7 +1047,11 @@ describe("image routes", () => {
 });
 
 describe("GET /v1/quotes", () => {
-  const prices = new Map([...PLACEHOLDER_QUOTE_TABLE, ...PLACEHOLDER_IMAGE_QUOTE_TABLE]);
+  const prices = new Map([
+    ...PLACEHOLDER_QUOTE_TABLE,
+    ...PLACEHOLDER_IMAGE_QUOTE_TABLE,
+    ["test-video", { priceUsdMicros: 240_000n, outputCapTokens: 0, videoSeconds: 4 }],
+  ]);
   const NOW_MS = 1_800_000_000_000;
 
   // Assumption of the fake: the clock moves only when a test moves it; the rate is a plain value.
@@ -1052,12 +1105,48 @@ describe("GET /v1/quotes", () => {
           validUntilMs: NOW_MS + 60_000,
         },
         {
+          model: "test-model:doc",
+          kind: "chat",
+          priceUsdMicros: "40000",
+          priceShannons: "400000000",
+          feeShannons: "40000000",
+          totalShannons: "440000000",
+          rate: "1000000",
+          quotedAtMs: NOW_MS,
+          validUntilMs: NOW_MS + 60_000,
+        },
+        {
+          model: "test-model:app",
+          kind: "chat",
+          priceUsdMicros: "100000",
+          priceShannons: "1000000000",
+          feeShannons: "100000000",
+          totalShannons: "1100000000",
+          rate: "1000000",
+          quotedAtMs: NOW_MS,
+          validUntilMs: NOW_MS + 60_000,
+        },
+        {
           model: "test-image-model",
           kind: "image",
           priceUsdMicros: "40000",
           priceShannons: "400000000",
           feeShannons: "40000000",
           totalShannons: "440000000",
+          rate: "1000000",
+          quotedAtMs: NOW_MS,
+          validUntilMs: NOW_MS + 60_000,
+        },
+        {
+          // A video is sold on the image path, and says it is a video of so many seconds.
+          model: "test-video",
+          kind: "image",
+          media: "video",
+          videoSeconds: 4,
+          priceUsdMicros: "240000",
+          priceShannons: "2400000000",
+          feeShannons: "240000000",
+          totalShannons: "2640000000",
           rate: "1000000",
           quotedAtMs: NOW_MS,
           validUntilMs: NOW_MS + 60_000,
@@ -2136,5 +2225,88 @@ describe("moderation before charging", () => {
     expect(response.status).toBe(422);
     expect(body).toMatchObject({ error: "CONTENT_REFUSED", category: "hate" });
     expect(images.created).toHaveLength(0);
+  });
+});
+
+describe("shared apps", () => {
+  async function startShares(moderation?: Moderation) {
+    let counter = 0;
+    const store = createShareStore({
+      limits: { ...DEFAULT_SHARE_LIMITS, maxBytes: 2000, perClientPerHour: 3 },
+      now: () => 1_800_000_000_000,
+      randomId: () => `shared-app-${String((counter += 1)).padStart(11, "0")}`,
+      files: MEMORY_SHARE_FILES,
+    });
+    const service = await listen(
+      createServiceServer({
+        logger: captureLogger().logger,
+        probeNode: () => Promise.resolve("reachable"),
+        gate: testGate(fakeInvoiceNode().node),
+        serveUse: echoUse,
+        shares: store,
+        ...(moderation === undefined ? {} : { moderation }),
+      }),
+    );
+    const share = (body: string) =>
+      fetch(`${service}/v1/shares`, { method: "POST", body, headers: { "x-test": "1" } });
+    return { service, share };
+  }
+
+  const APP = "<!doctype html><html><body><h1>My app</h1></body></html>";
+
+  it("keeps a page and serves it sandboxed, with no origin, labelled as someone's app", async () => {
+    const { service, share } = await startShares();
+    const created = await share(JSON.stringify({ html: APP }));
+    expect(created.status).toBe(201);
+    const { id, expiresAtMs } = (await created.json()) as { id: string; expiresAtMs: number };
+    expect(id).toBe("shared-app-00000000001");
+    expect(expiresAtMs).toBe(1_800_000_000_000 + DEFAULT_SHARE_LIMITS.ttlMs);
+    const page = await fetch(`${service}/v1/shares/${id}`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    const policy = page.headers.get("content-security-policy") ?? "";
+    expect(policy).toMatch(/^sandbox allow-scripts /);
+    expect(policy).not.toContain("allow-same-origin");
+    expect(page.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    const html = await page.text();
+    expect(html).toContain("<h1>My app</h1>");
+    expect(html).toContain("data-shared-app-label");
+    expect(html.indexOf("data-shared-app-label")).toBeLessThan(html.indexOf("</body>"));
+  });
+
+  it("answers 404 for an unknown or malformed id", async () => {
+    const { service } = await startShares();
+    expect((await fetch(`${service}/v1/shares/shared-app-00000000099`)).status).toBe(404);
+    expect((await fetch(`${service}/v1/shares/..%2F..%2Fetc`)).status).toBe(404);
+  });
+
+  it("refuses a bad body, a page too large, and a client sharing too often", async () => {
+    const { share } = await startShares();
+    const invalid = await share("not json");
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toEqual({ error: "BODY_INVALID" });
+    const large = await share(JSON.stringify({ html: "x".repeat(2001) }));
+    expect(large.status).toBe(413);
+    expect(await large.json()).toEqual({ error: "SHARE_TOO_LARGE" });
+    for (let index = 0; index < 3; index += 1) {
+      expect((await share(JSON.stringify({ html: APP }))).status).toBe(201);
+    }
+    const limited = await share(JSON.stringify({ html: APP }));
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "SHARE_RATE_LIMITED" });
+  });
+
+  it("screens the page's text with moderation before keeping it", async () => {
+    const seen: string[] = [];
+    const moderation: Moderation = (text) => {
+      seen.push(text);
+      return Promise.resolve({ refuse: "CONTENT_REFUSED", category: "hate" });
+    };
+    const { share } = await startShares(moderation);
+    const refused = await share(JSON.stringify({ html: APP }));
+    expect(refused.status).toBe(422);
+    expect(seen[0]).toContain("My app");
+    expect(seen[0]).not.toContain("<h1>");
   });
 });

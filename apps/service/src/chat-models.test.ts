@@ -1,10 +1,16 @@
-import { INPUT_CAP_TOKENS } from "@payasyouask/core";
+import { APP_PROMPT_MAX_BYTES, INPUT_CAP_TOKENS, PROMPT_MAX_BYTES } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 import {
+  APP_MODEL_NAMES,
+  APP_OUTPUT_CAP_TOKENS,
   CHAT_MODELS,
   chatCostAtCapUsdMicros,
   chatQuoteTable,
   offeredChatModels,
+  DOCUMENT_OUTPUT_CAP_TOKENS,
+  promptMaxBytesOf,
+  withDocumentVariants,
+  withUseVariants,
 } from "#src/chat-models.ts";
 
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/;
@@ -41,6 +47,68 @@ describe("chatCostAtCapUsdMicros", () => {
   });
 });
 
+describe("withDocumentVariants", () => {
+  it("adds each model again for a long document, priced at the larger cap", () => {
+    const models = withDocumentVariants(CHAT_MODELS);
+    expect(models).toHaveLength(2 * CHAT_MODELS.length);
+    const [base, document] = models;
+    expect(document).toMatchObject({
+      name: `${base?.name ?? ""}:doc`,
+      providerModelId: base?.providerModelId,
+      outputUsdMicrosPerMillionTokens: base?.outputUsdMicrosPerMillionTokens,
+      outputCapTokens: DOCUMENT_OUTPUT_CAP_TOKENS,
+    });
+    const offered = offeredChatModels(models, { openrouter: "key" }, MARKUP_PERCENT);
+    for (const model of models) {
+      const listed = offered.find((entry) => entry.name === model.name);
+      expect(listed?.outputCapTokens).toBe(model.outputCapTokens);
+      // Never below what the provider may bill at this model's own cap.
+      expect(listed?.priceUsdMicros).toBeGreaterThanOrEqual(chatCostAtCapUsdMicros(model));
+    }
+    const priceOf = (name: string) => offered.find((entry) => entry.name === name)?.priceUsdMicros;
+    expect(priceOf(`${base?.name ?? ""}:doc`)).toBeGreaterThan(priceOf(base?.name ?? "") ?? 0n);
+  });
+});
+
+describe("withUseVariants", () => {
+  it("adds an app variant only for the models listed for building apps", () => {
+    const models = withUseVariants(CHAT_MODELS);
+    const apps = models.filter((model) => model.name.endsWith(":app"));
+    expect(apps.map((model) => model.name.slice(0, -4)).sort()).toEqual(
+      CHAT_MODELS.map((model) => model.name)
+        .filter((name) => APP_MODEL_NAMES.has(name))
+        .sort(),
+    );
+    expect(apps.length).toBeGreaterThan(0);
+    expect(models.filter((model) => model.name.endsWith(":doc"))).toHaveLength(CHAT_MODELS.length);
+  });
+
+  it("sells an app use at its larger prompt and answer caps, never below that cost", () => {
+    const models = withUseVariants(CHAT_MODELS);
+    const app = models.find((model) => model.name === "claude-haiku-5.5:app");
+    const base = models.find((model) => model.name === "claude-haiku-5.5");
+    expect(app).toMatchObject({
+      providerModelId: base?.providerModelId,
+      outputCapTokens: APP_OUTPUT_CAP_TOKENS,
+      promptMaxBytes: APP_PROMPT_MAX_BYTES,
+    });
+    if (app === undefined || base === undefined) return;
+    const sameAnswerCap = { ...base, outputCapTokens: APP_OUTPUT_CAP_TOKENS };
+    expect(chatCostAtCapUsdMicros(app)).toBeGreaterThan(chatCostAtCapUsdMicros(sameAnswerCap));
+    const offered = offeredChatModels(models, { openrouter: "key" }, MARKUP_PERCENT);
+    const listed = offered.find((entry) => entry.name === app.name);
+    expect(listed?.priceUsdMicros).toBeGreaterThanOrEqual(chatCostAtCapUsdMicros(app));
+    expect(listed?.outputCapTokens).toBe(APP_OUTPUT_CAP_TOKENS);
+  });
+
+  it("gives the larger prompt cap to app model names only", () => {
+    expect(promptMaxBytesOf("claude-haiku-5.5:app")).toBe(APP_PROMPT_MAX_BYTES);
+    expect(promptMaxBytesOf("claude-haiku-5.5")).toBe(PROMPT_MAX_BYTES);
+    expect(promptMaxBytesOf("claude-haiku-5.5:doc")).toBe(PROMPT_MAX_BYTES);
+    expect(promptMaxBytesOf("auto")).toBe(PROMPT_MAX_BYTES);
+  });
+});
+
 describe("offeredChatModels", () => {
   it("offers only the simulated test-model without a provider key", () => {
     expect(offeredChatModels(CHAT_MODELS, {}, MARKUP_PERCENT)).toEqual([
@@ -48,6 +116,20 @@ describe("offeredChatModels", () => {
         name: "test-model",
         priceUsdMicros: 10_000n,
         outputCapTokens: 1024,
+        simulated: true,
+        connection: undefined,
+      },
+      {
+        name: "test-model:doc",
+        priceUsdMicros: 40_000n,
+        outputCapTokens: 4096,
+        simulated: true,
+        connection: undefined,
+      },
+      {
+        name: "test-model:app",
+        priceUsdMicros: 100_000n,
+        outputCapTokens: 12_288,
         simulated: true,
         connection: undefined,
       },
@@ -61,7 +143,7 @@ describe("offeredChatModels", () => {
   });
 
   it("ignores keys of providers no model uses", () => {
-    expect(offeredChatModels(CHAT_MODELS, { example: "key" }, MARKUP_PERCENT)).toHaveLength(1);
+    expect(offeredChatModels(CHAT_MODELS, { example: "key" }, MARKUP_PERCENT)).toHaveLength(3);
   });
 
   it("never sells a use below its cost at the caps plus the markup", () => {
@@ -87,6 +169,7 @@ describe("offeredChatModels", () => {
       ["gpt-5.6-luna", 2500n],
       ["llama-4-maverick", 3000n],
       ["command-a-plus", 3400n],
+      ["gemini-3.5-flash-lite", 4600n],
       ["deepseek-v4-pro", 5300n],
       ["mistral-large-4", 6100n],
       ["minimax-m4", 7900n],

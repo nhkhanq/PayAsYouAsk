@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import type { RateReading } from "@payasyouask/core";
 import { createFiberRpcClient } from "@payasyouask/fiber";
 import {
   ChatAnswerError,
@@ -7,13 +9,18 @@ import {
   type ChatRoute,
 } from "#src/chat-gateway.ts";
 import {
+  APP_SUFFIX,
   CHAT_MODELS,
   chatQuoteTable,
+  DOCUMENT_SUFFIX,
+  withUseVariants,
   OPENROUTER_BASE_URL,
   offeredChatModels,
+  promptMaxBytesOf,
+  type ChatModel,
   type OfferedChatModel,
 } from "#src/chat-models.ts";
-import { createSimulatedChatProvider } from "#src/chat-provider.ts";
+import { createSimulatedAppProvider, createSimulatedChatProvider } from "#src/chat-provider.ts";
 import { loadServiceConfig, ServiceConfigError, type ServiceConfig } from "#src/config.ts";
 import { createCreditLedger, type CreditState } from "#src/credit-ledger.ts";
 import { createCreditSpender } from "#src/credit-spender.ts";
@@ -23,17 +30,34 @@ import { createHttpRateSource, createUsdPerCkbParser } from "#src/http-rate-sour
 import { createSimulatedImageGenerator } from "#src/image-generator.ts";
 import { createImageJobs } from "#src/image-jobs.ts";
 import { IMAGE_MODELS, imageQuoteTable, offeredImageModels } from "#src/image-models.ts";
+import { createOpenRouterVideoGenerator } from "#src/openrouter-video-generator.ts";
+import { offeredVideoModels, VIDEO_MODELS, videoQuoteTable } from "#src/video-models.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
 import { createL402Gate } from "#src/l402-gate.ts";
+import { createPageFetcher } from "#src/safe-fetch.ts";
+import { createTools, toolQuoteTable, type Summarizer } from "#src/tools.ts";
+import { createSyncFiles, createSyncStore, DEFAULT_SYNC_LIMITS } from "#src/sync-store.ts";
+import { createOpenRouterWebSearcher, type WebSearcher } from "#src/web-search.ts";
 import {
   createChatProbe,
   createLiveTables,
   createModelCatalogUpdater,
   type ModelCatalogUpdater,
 } from "#src/live-models.ts";
-import { AUTO_MODEL, createAutoModel, withAutoQuote } from "#src/auto-model.ts";
+import {
+  AUTO_DOCUMENT_MODEL,
+  AUTO_MODEL,
+  createAutoModel,
+  withAutoQuote,
+} from "#src/auto-model.ts";
 import { createProviderCreditGuard, type ProviderCreditGuard } from "#src/provider-credit.ts";
-import { createLogger } from "#src/logger.ts";
+import {
+  createPauseBook,
+  GEMINI_FIRST_DELTA_TIMEOUT_MS,
+  GEMINI_PAUSE_MS,
+  geminiRouteFor,
+} from "#src/gemini-direct.ts";
+import { createLogger, type Logger } from "#src/logger.ts";
 import { buildOperatorView } from "#src/operator-view.ts";
 import { createNodeInfoProbe } from "#src/node-probe.ts";
 import { createOpenAiCompatibleModeration } from "#src/moderation.ts";
@@ -46,7 +70,13 @@ import { createQuoteBook } from "#src/quote-book.ts";
 import type { QuoteTable } from "#src/quote.ts";
 import { createRateProvider, createSingleFlight, type RateSource } from "#src/rate-source.ts";
 import { startupLogFields } from "#src/startup-log.ts";
-import { createServiceServer, serveFromGateway, type ServeFreeTry } from "#src/server.ts";
+import {
+  createServiceServer,
+  serveFromGateway,
+  type ServeFreeTry,
+  type ToolsOptions,
+  type SyncOptions,
+} from "#src/server.ts";
 import { createUsageLedger, type UsageState } from "#src/usage-ledger.ts";
 import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
 import {
@@ -58,6 +88,14 @@ import {
 } from "#src/used-tokens.ts";
 import { createUsageWriter, type UsageWriter } from "#src/usage-writer.ts";
 import { createChannelRoutes } from "#src/channel-routes.ts";
+import {
+  createShareFiles,
+  createShareStore,
+  DEFAULT_SHARE_LIMITS,
+  MEMORY_SHARE_FILES,
+  type ShareFiles,
+  type ShareStore,
+} from "#src/share-store.ts";
 
 const NODE_PROBE_TIMEOUT_MS = 2000;
 const RATE_FETCH_TIMEOUT_MS = 5000;
@@ -78,16 +116,23 @@ const PROVIDER_CREDIT_CHECK_MS = 5 * 60_000;
 const CHAT_TIMEOUTS = {
   firstDeltaTimeoutMs: 30_000,
   idleTimeoutMs: 30_000,
-  answerTimeoutMs: 120_000,
+  // A document answer of 4096 tokens from a slow model can take over two minutes, and an app's file
+  // of 12,288 tokens three times that.
+  answerTimeoutMs: 600_000,
 };
 
 function chatRoutes(offered: readonly OfferedChatModel[]): Map<string, ChatRoute> {
   const simulated = createSimulatedChatProvider();
+  const simulatedApp = createSimulatedAppProvider();
   return new Map(
     offered.map(({ name, connection }): [string, ChatRoute] => [
       name,
       connection === undefined
-        ? { provider: simulated, providerModelId: name, simulated: true }
+        ? {
+            provider: name.endsWith(APP_SUFFIX) ? simulatedApp : simulated,
+            providerModelId: name,
+            simulated: true,
+          }
         : {
             provider: createOpenAiCompatibleChatProvider({
               baseUrl: connection.model.baseUrl,
@@ -113,6 +158,73 @@ const serveFreeTryFrom =
     const { outputCapTokens } = entry;
     return gateway.answer({ ...request, outputCapTokens }, sink, signal);
   };
+
+// The free-try model writes summaries: the cheapest the service offers. A summary is priced at one
+// use of it, so its cap on prompt bytes bounds how much of a page it reads.
+function summarizerFrom(
+  gateway: ChatGateway,
+  prices: QuoteTable,
+  model: string,
+): Summarizer | undefined {
+  const entry = prices.get(model);
+  if (entry === undefined) return undefined;
+  return {
+    model,
+    priceUsdMicros: entry.priceUsdMicros,
+    promptMaxBytes: promptMaxBytesOf(model),
+    answer: async (prompt, signal) => {
+      let text = "";
+      await gateway.answer(
+        { model, prompt, outputCapTokens: entry.outputCapTokens },
+        {
+          begin: () => undefined,
+          write: (delta) => {
+            text += delta;
+          },
+        },
+        signal,
+      );
+      return text;
+    },
+  };
+}
+
+// The cheapest curated model with tool use; Exa does the searching, it only writes the answer.
+const WEB_SEARCH_MODEL_ID = "anthropic/claude-haiku-5.5";
+
+// Tools have a gate and caps of their own, so an agent's many small calls never use up the caps
+// that bound chat and image spending. Their counts are kept in memory only.
+function toolsFor(options: {
+  readonly config: ServiceConfig;
+  readonly gateOptions: Omit<Parameters<typeof createL402Gate>[0], "quotes" | "budget">;
+  readonly bookFor: (prices: QuoteTable) => ReturnType<typeof createQuoteBook>;
+  readonly rate: () => RateReading | undefined;
+  readonly isRateSimulated: boolean;
+  readonly summarizer: Summarizer | undefined;
+  readonly webSearcher: WebSearcher | undefined;
+  readonly pausedUntil: (nowMs: number) => number | undefined;
+}): ToolsOptions | undefined {
+  const { config, summarizer, webSearcher } = options;
+  if (config.toolDailyCap === 0) return undefined;
+  const list = createTools({
+    pages: createPageFetcher(),
+    rate: options.rate,
+    isRateSimulated: options.isRateSimulated,
+    ...(summarizer === undefined ? {} : { summarizer }),
+    ...(webSearcher === undefined ? {} : { webSearcher }),
+  });
+  const book = options.bookFor(toolQuoteTable(list));
+  const budget = createUsageLedger({
+    limits: {
+      ...config.usageLimits,
+      modelDailyCaps: new Map(),
+      defaultModelDailyCap: config.toolDailyCap,
+      globalDailyCap: config.toolDailyCap * list.length,
+    },
+    pausedUntil: options.pausedUntil,
+  });
+  return { gate: createL402Gate({ ...options.gateOptions, quotes: book, budget }), book, list };
+}
 
 function readConfig(): ServiceConfig | undefined {
   try {
@@ -168,6 +280,55 @@ function readCreditState(config: ServiceConfig): CreditState | undefined {
     process.exitCode = 1;
     return undefined;
   }
+}
+
+// Without a usable folder, sync is not offered: snapshots kept only in memory would vanish on a
+// restart while the devices believed them saved.
+function syncFor(config: ServiceConfig, logger: Logger): SyncOptions | undefined {
+  try {
+    mkdirSync(config.syncDir, { recursive: true, mode: 0o700 });
+    return {
+      store: createSyncStore({ files: createSyncFiles(config.syncDir) }),
+      maxBytes: DEFAULT_SYNC_LIMITS.maxBytes,
+    };
+  } catch (error) {
+    logger.error("sync folder unusable; sync not offered", { error });
+    return undefined;
+  }
+}
+
+// A folder that cannot be used only costs shared apps their life past a restart.
+function shareStoreFor(config: ServiceConfig, logger: Logger): ShareStore {
+  let files: ShareFiles = MEMORY_SHARE_FILES;
+  try {
+    mkdirSync(config.shareDir, { recursive: true });
+    const onDisk = createShareFiles(config.shareDir);
+    files = {
+      load: () => onDisk.load(),
+      save: (share) => {
+        try {
+          onDisk.save(share);
+        } catch (error) {
+          logger.error("shared app not written; kept in memory only", { error });
+        }
+      },
+      remove: (id) => {
+        try {
+          onDisk.remove(id);
+        } catch (error) {
+          logger.error("expired shared app not removed", { error });
+        }
+      },
+    };
+  } catch (error) {
+    logger.error("SHARE_DIR cannot be used; shared apps are kept in memory only", { error });
+  }
+  return createShareStore({
+    limits: DEFAULT_SHARE_LIMITS,
+    now: () => Date.now(),
+    randomId: () => randomBytes(16).toString("base64url").slice(0, 22),
+    files,
+  });
 }
 
 function main(): void {
@@ -292,6 +453,12 @@ function main(): void {
     config.providerApiKeys,
     config.priceMarkupPercent,
   );
+  // What the fixed tables sell: each model, its document and app variants. The catalog adds its own.
+  const offeredChatWithDocuments = offeredChatModels(
+    withUseVariants(CHAT_MODELS),
+    config.providerApiKeys,
+    config.priceMarkupPercent,
+  );
   const offeredImages = offeredImageModels(
     IMAGE_MODELS,
     config.providerApiKeys,
@@ -321,16 +488,94 @@ function main(): void {
       creditGuard?.recordSpend(costUsd);
     },
   });
+  const geminiPauses = createPauseBook({ now: nowMs, pauseMs: GEMINI_PAUSE_MS });
+  // A Gemini model is answered by Google with the operator's keys in order, then by OpenRouter.
+  // Its cost is priced from Google's token counts and never counted against the OpenRouter credit.
+  const withGemini = (
+    model: ChatModel,
+    route: ChatRoute,
+    onCost?: (costUsd: number) => void,
+  ): ChatRoute =>
+    geminiRouteFor({
+      model,
+      fallback: route,
+      keys: config.geminiApiKeys,
+      pauses: geminiPauses,
+      createProvider: (direct, providerApiKey) =>
+        createOpenAiCompatibleChatProvider({
+          baseUrl: direct.baseUrl,
+          providerApiKey,
+          fetch,
+          maxTokensField: direct.maxTokensField,
+          extraBody: direct.extraBody,
+          timeouts: { ...CHAT_TIMEOUTS, firstDeltaTimeoutMs: GEMINI_FIRST_DELTA_TIMEOUT_MS },
+          tokenPrices: direct,
+          onCost: (costUsd) => {
+            logger.info("gemini direct use", { model: direct.name, listPriceUsd: costUsd });
+            onCost?.(costUsd);
+          },
+        }),
+      onLegFailed: (leg, error) => {
+        logger.warn("chat provider failed before answering", {
+          model: model.name,
+          provider: leg.label,
+          error,
+        });
+      },
+    }) ?? route;
+  if (config.geminiApiKeys.length > 0) {
+    logger.info("gemini models answered by Google first", {
+      keys: config.geminiApiKeys.length,
+    });
+  }
+  // Videos are sold on the image path: paid by a hold, settled only once the clip is downloaded.
+  // There is no simulated video, so none is offered while prices are simulated.
+  const offeredVideos = isPriceSimulated
+    ? []
+    : offeredVideoModels(VIDEO_MODELS, config.providerApiKeys, config.priceMarkupPercent);
+  const videoRoutes = new Map(offeredVideos.map((video) => [video.name, video.connection]));
+  const takeVideoOffSale = (name: string): void => {
+    tables.imagePrices.delete(name);
+    tables.allPrices.delete(name);
+  };
+  const videoGenerator = createOpenRouterVideoGenerator({
+    models: videoRoutes,
+    fetch,
+    onCost: (model, costUsd) => {
+      logger.info("video provider cost", { model, costUsd });
+      creditGuard?.recordSpend(costUsd);
+      const costUsdMicros = videoRoutes.get(model)?.model.costUsdMicros;
+      const billedUsdMicros = BigInt(Math.ceil(costUsd * 1e6 - 1e-9));
+      if (costUsdMicros !== undefined && billedUsdMicros > costUsdMicros) {
+        takeVideoOffSale(model);
+        logger.error("video model taken off sale: billed above its cost", {
+          model,
+          billedUsdMicros: billedUsdMicros.toString(),
+          costUsdMicros: costUsdMicros.toString(),
+        });
+      }
+    },
+  });
   const openRouterKey = config.providerApiKeys.openrouter;
   if (isPriceSimulated || openRouterKey === undefined) {
     for (const [name, entry] of [
-      ...chatQuoteTable(offeredChat),
+      ...chatQuoteTable(offeredChatWithDocuments),
       ...imageQuoteTable(offeredImages),
     ]) {
       tables.allPrices.set(name, entry);
     }
-    for (const [name, entry] of chatQuoteTable(offeredChat)) tables.chatPrices.set(name, entry);
-    for (const [name, route] of chatRoutes(offeredChat)) tables.chatRoutes.set(name, route);
+    for (const [name, entry] of chatQuoteTable(offeredChatWithDocuments)) {
+      tables.chatPrices.set(name, entry);
+    }
+    const connectedChat = new Map(
+      offeredChatWithDocuments.flatMap((offered) =>
+        offered.connection === undefined ? [] : [[offered.name, offered.connection.model] as const],
+      ),
+    );
+    for (const [name, route] of chatRoutes(offeredChatWithDocuments)) {
+      const model = connectedChat.get(name);
+      tables.chatRoutes.set(name, model === undefined ? route : withGemini(model, route));
+    }
     for (const [name, entry] of imageQuoteTable(offeredImages)) tables.imagePrices.set(name, entry);
     for (const model of offeredImages) {
       if (model.connection !== undefined) tables.imageRoutes.set(model.name, model.connection);
@@ -379,22 +624,28 @@ function main(): void {
       curatedChat: offeredChat.flatMap((model) => model.connection?.model ?? []),
       curatedImages: offeredImages.flatMap((model) => model.connection?.model ?? []),
       blocked: config.modelCatalog.blocked,
-      chatRouteFor: (model, onCost) => ({
-        provider: createOpenAiCompatibleChatProvider({
-          baseUrl: model.baseUrl,
-          providerApiKey: openRouterKey,
-          fetch,
-          maxTokensField: model.maxTokensField,
-          extraBody: model.extraBody,
-          timeouts: CHAT_TIMEOUTS,
-          onCost: (costUsd) => {
-            onCost(costUsd);
-            creditGuard?.recordSpend(costUsd);
+      keptImageNames: new Set(videoRoutes.keys()),
+      chatRouteFor: (model, onCost) =>
+        withGemini(
+          model,
+          {
+            provider: createOpenAiCompatibleChatProvider({
+              baseUrl: model.baseUrl,
+              providerApiKey: openRouterKey,
+              fetch,
+              maxTokensField: model.maxTokensField,
+              extraBody: model.extraBody,
+              timeouts: CHAT_TIMEOUTS,
+              onCost: (costUsd) => {
+                onCost(costUsd);
+                creditGuard?.recordSpend(costUsd);
+              },
+            }),
+            providerModelId: model.providerModelId,
+            simulated: false,
           },
-        }),
-        providerModelId: model.providerModelId,
-        simulated: false,
-      }),
+          onCost,
+        ),
       imageGenerator: providerGenerator,
       fetch,
       now: nowMs,
@@ -427,13 +678,22 @@ function main(): void {
       setInterval(refreshModels, config.modelCatalog.refreshMs).unref();
     }
   }
+  // Listed after the images, so a client that takes the first image model gets an image.
+  for (const [name, entry] of videoQuoteTable(offeredVideos)) {
+    tables.imagePrices.set(name, entry);
+    tables.allPrices.set(name, entry);
+    tables.imageGenerators.set(name, videoGenerator);
+  }
   const chatPrices = tables.chatPrices;
   const autoModel = createAutoModel(chatPrices);
+  const autoDocumentModel = createAutoModel(chatPrices, DOCUMENT_SUFFIX);
   // The free-try model is preferred when it fits, so an Auto message can be a free try.
-  const resolveModel = (model: string, prompt: string): string =>
-    model === AUTO_MODEL
-      ? (autoModel.resolve(prompt, config.usageLimits.freeTryModel) ?? model)
-      : model;
+  const resolveModel = (model: string, prompt: string): string => {
+    if (model === AUTO_MODEL) {
+      return autoModel.resolve(prompt, config.usageLimits.freeTryModel) ?? model;
+    }
+    return model === AUTO_DOCUMENT_MODEL ? (autoDocumentModel.resolve(prompt) ?? model) : model;
+  };
   const imagePrices = tables.imagePrices;
   const chatGateway = createChatGateway({ routes: tables.chatRoutes });
   const gate = createL402Gate({
@@ -445,6 +705,34 @@ function main(): void {
     randomBytes: (size) => new Uint8Array(randomBytes(size)),
     budget: ledger,
   });
+  const tools = toolsFor({
+    config,
+    gateOptions: {
+      l402RootKey: config.l402RootKey,
+      node: invoiceNode,
+      usedTokens,
+      now: () => Date.now(),
+      randomBytes: (size) => new Uint8Array(randomBytes(size)),
+    },
+    bookFor,
+    rate: rates.current,
+    isRateSimulated,
+    summarizer: summarizerFrom(chatGateway, chatPrices, config.usageLimits.freeTryModel),
+    // Only with a real provider key: a simulated price table sells no search it cannot run.
+    webSearcher:
+      isPriceSimulated || openRouterKey === undefined
+        ? undefined
+        : createOpenRouterWebSearcher({
+            baseUrl: OPENROUTER_BASE_URL,
+            providerApiKey: openRouterKey,
+            providerModelId: WEB_SEARCH_MODEL_ID,
+            fetch,
+          }),
+    pausedUntil: (nowMs) => creditGuard?.pausedUntil(nowMs),
+  });
+  if (tools !== undefined) {
+    logger.info("tools offered", { tools: tools.list.map((tool) => tool.name) });
+  }
   const imageGenerator = routeImageGenerators(tables.imageGenerators);
   const images = createImageJobs({
     node: invoiceNode,
@@ -484,14 +772,25 @@ function main(): void {
       now: nowMs,
       randomBytes: randomUint8,
     });
+  const sync = syncFor(config, logger);
   const server = createServiceServer({
     logger,
     probeNode,
     gate,
     serveUse: serveFromGateway(chatGateway),
     images,
-    quotes: bookFor(withAutoQuote(tables.allPrices, autoModel)),
+    quotes: bookFor(
+      withAutoQuote(
+        withAutoQuote(tables.allPrices, autoModel),
+        autoDocumentModel,
+        AUTO_DOCUMENT_MODEL,
+      ),
+    ),
     resolveModel,
+    promptMaxBytesOf,
+    shares: shareStoreFor(config, logger),
+    ...(sync === undefined ? {} : { sync }),
+    ...(tools === undefined ? {} : { tools }),
     freeTries: {
       ledger,
       deviceKey: config.l402RootKey,

@@ -6,10 +6,12 @@
     "#src/*": "./src/*"
   },
   "bin": {
-    "payasyouask": "./src/cli.ts"
+    "payasyouask": "./src/cli.ts",
+    "payasyouask-mcp": "./src/mcp.ts"
   },
   "scripts": {
     "ask": "node src/cli.ts",
+    "mcp": "node src/mcp.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

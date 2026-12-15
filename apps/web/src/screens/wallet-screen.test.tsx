@@ -161,12 +161,21 @@ async function show(services: WalletServices): Promise<void> {
   });
 }
 
-async function withdrawTo(address: string): Promise<void> {
+const confirmWithdrawButton = (): HTMLButtonElement | null =>
+  document.body.querySelector<HTMLButtonElement>("button[data-action=confirm-withdraw]");
+
+/** Asks to withdraw; the close starts only once the dialog is confirmed, unless told not to. */
+async function withdrawTo(address: string, isConfirmed = true): Promise<void> {
   const input = container.querySelector<HTMLInputElement>("#withdraw-address");
   if (input === null) throw new Error("no address field");
   input.value = address;
   await settle(() => {
     input.form?.requestSubmit();
+  });
+  await settle();
+  if (!isConfirmed) return;
+  await settle(() => {
+    confirmWithdrawButton()?.click();
   });
   await settle();
 }
@@ -398,6 +407,21 @@ describe("wallet screen: withdraw", () => {
     expect(submit?.disabled).toBe(true);
     await withdrawTo(ADDRESS);
     expect(calls.filter((call) => call === "closeChannel")).toHaveLength(1);
+  });
+
+  it("closes nothing until the user confirms, and closes nothing when they cancel", async () => {
+    const { services, calls } = fakeServices({ status: ready });
+    await show(services);
+    await withdrawTo(ADDRESS, false);
+    expect(confirmWithdrawButton()).not.toBeNull();
+    expect(calls.filter((call) => call === "closeChannel")).toEqual([]);
+    await settle(() => {
+      [...document.body.querySelectorAll("button")]
+        .find((button) => button.textContent === "Cancel")
+        ?.click();
+    });
+    await settle();
+    expect(calls.filter((call) => call === "closeChannel")).toEqual([]);
   });
 
   it("refuses a mainnet address before anything is closed", async () => {

@@ -2,117 +2,102 @@
   composes: screen from "../styles/ui.module.css";
 }
 
-.form {
-  composes: section form from "../styles/ui.module.css";
+.screen .sender {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
 }
 
 .field {
-  composes: field from "../styles/ui.module.css";
-}
-
-.label {
-  composes: label from "../styles/ui.module.css";
-}
-
-.textarea {
-  composes: textarea from "../styles/ui.module.css";
-}
-
-.input {
-  composes: input from "../styles/ui.module.css";
-}
-
-.row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--space-4);
-}
-
-.note {
-  composes: note from "../styles/ui.module.css";
-}
-
-.actions {
-  composes: actions from "../styles/ui.module.css";
-}
-
-.button {
-  composes: button from "../styles/ui.module.css";
-}
-
-.stop {
-  composes: button secondary from "../styles/ui.module.css";
-}
-
-.meter {
-  composes: section from "../styles/ui.module.css";
-  gap: var(--space-3);
-}
-
-.meterHead {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.bar {
-  height: 10px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--surface-sunken);
-}
-
-.fill {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--gradient-brand);
-  transition: width 400ms var(--ease-out);
-}
-
-.steps {
   display: flex;
   flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.screen .card {
+  border-radius: var(--radius-card);
+}
+
+.screen .options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.documents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+.screen .documentsTitle {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.documentList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.step {
-  composes: section from "../styles/ui.module.css";
-  gap: var(--space-2);
-  animation: global(stagger-in) 420ms var(--ease-out) both;
-}
-
-.stepHead {
+.documentItem {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
 }
 
-.stepTitle {
+.documentItem:hover {
+  border-color: var(--border-strong);
+}
+
+.documentOpen {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--target-min);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.documentText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.documentName {
+  overflow: hidden;
   font-weight: var(--weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.chip {
-  composes: tag from "../styles/ui.module.css";
-}
-
-.answer {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--text);
-}
-
-.meta {
+.documentMeta {
+  color: var(--text-subtle);
   font-size: var(--text-sm);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
-.result {
-  composes: result from "../styles/ui.module.css";
+.screen .waiting {
+  border-color: var(--aqua-600);
 }

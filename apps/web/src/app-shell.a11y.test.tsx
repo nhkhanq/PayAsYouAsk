@@ -11,6 +11,7 @@ import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { en } from "#src/i18n/messages/en.ts";
 import { pendingVoucher } from "#src/pending-voucher.ts";
 import { ROUTES } from "#src/routes.ts";
+import "#src/test/ant-dom.ts";
 
 const fiberJs = vi.hoisted(() => ({ isImported: false }));
 vi.mock("#src/node/fiber-js-instance.ts", () => {
@@ -57,7 +58,26 @@ afterEach(async () => {
 });
 
 describe("app shell", () => {
-  it("lists Chat, Images, Agent, Wallet and Help in order and marks the current one", async () => {
+  it("closes the sidebar and opens it again, and keeps the choice on this device", async () => {
+    window.location.hash = "#/wallet";
+    await render(<App />);
+    const shell = container.querySelector(".ant-layout");
+    expect(shell?.hasAttribute("data-collapsed")).toBe(false);
+    await act(() => {
+      container.querySelector<HTMLButtonElement>('[data-action="collapse-sidebar"]')?.click();
+      return Promise.resolve();
+    });
+    expect(shell?.hasAttribute("data-collapsed")).toBe(true);
+    expect(localStorage.getItem("payasyouask.sidebarCollapsed")).toBe("1");
+    await act(() => {
+      container.querySelector<HTMLButtonElement>('[data-action="expand-sidebar"]')?.click();
+      return Promise.resolve();
+    });
+    expect(shell?.hasAttribute("data-collapsed")).toBe(false);
+    expect(container.querySelector('[data-action="expand-sidebar"]')).toBeNull();
+  });
+
+  it("lists Chat, Images, Agent, Build, Wallet and Help in order and marks the current one", async () => {
     window.location.hash = "#/wallet";
     await render(<App />);
     const links = [...container.querySelectorAll("nav a")];
@@ -65,10 +85,12 @@ describe("app shell", () => {
       "Chat",
       "Images",
       "Agent",
+      "Build",
       "Wallet",
       "Help",
     ]);
     expect(links.map((link) => link.getAttribute("aria-current"))).toEqual([
+      null,
       null,
       null,
       null,

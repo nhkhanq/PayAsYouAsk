@@ -117,7 +117,7 @@ export function createOpenRouterImageGenerator(options: {
         model: model.providerModelId,
         prompt: request.prompt,
         n: 1,
-        aspect_ratio: "1:1",
+        aspect_ratio: request.aspectRatio ?? "1:1",
         ...(model.resolution === undefined ? {} : { resolution: model.resolution }),
         ...(model.quality === undefined ? {} : { quality: model.quality }),
         ...(model.outputFormat === undefined ? {} : { output_format: model.outputFormat }),

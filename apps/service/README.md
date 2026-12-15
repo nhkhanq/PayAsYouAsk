@@ -22,41 +22,48 @@ enforces free tries and daily budget caps.
 
 ## Contents
 
-| Module                                   | What                                                                                    |
-| ---------------------------------------- | --------------------------------------------------------------------------------------- |
-| `src/main.ts`                            | Entry point: reads the configuration, starts the HTTP server                            |
-| `src/config.ts`                          | Reads and validates the environment; a bad value stops the start                        |
-| `src/logger.ts`                          | JSON log lines with every secret value redacted                                         |
-| `src/node-probe.ts`                      | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                  |
-| `src/server.ts`                          | HTTP server: health, chat and image routes, a request id per response                   |
-| `src/l402-gate.ts`                       | Issues the `402` challenge and serves a paid token once                                 |
-| `src/invoice-node.ts`                    | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel  |
-| `src/image-jobs.ts`                      | Image holds: watch, generate, settle on delivery, cancel otherwise                      |
-| `src/chat-provider.ts`                   | Chat provider interface, its error codes and the simulated provider                     |
-| `src/openai-compatible-chat-provider.ts` | Streams one answer from an OpenAI-format chat completions endpoint over `fetch`         |
-| `src/chat-gateway.ts`                    | Model to provider, retries before the first delta, the local output cap                 |
-| `src/chat-models.ts`                     | Chat models: provider, model id, price and output cap; which are offered                |
-| `src/moderation.ts`                      | Moderation interface and the OpenAI-format `/moderations` check over `fetch`            |
-| `src/image-generator.ts`                 | Image generator interface and the simulated generator                                   |
-| `src/channel-routes.ts`                  | Per reseller, which of its channels to the service carries chat and which carries holds |
-| `src/quote.ts`                           | Price in millionths of a US dollar and output cap per model (simulated placeholders)    |
-| `src/quote-book.ts`                      | Quotes each model from the cached rate: price, fee estimate, validity                   |
-| `src/rate-source.ts`                     | Rate source interface, fallback chain with the last good reading, a fake for tests      |
-| `src/http-rate-source.ts`                | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading  |
-| `src/usage-ledger.ts`                    | Daily uses per model, free tries per device, reservations, caps (in memory)             |
-| `src/usage-store.ts`                     | Saves and loads the usage counts as one JSON file, written atomically                   |
-| `src/usage-writer.ts`                    | Saves the counts in the background: changes within a second in one write, one at a time |
-| `src/operator-view.ts`                   | The operator's report of uses per model per day                                         |
-| `src/used-tokens.ts`                     | Tokens claimed or served; served ones saved to a JSON file until they expire            |
-| `src/pending-challenges.ts`              | Challenges already issued per `Idempotency-Key`, in memory                              |
-| `src/credit-ledger.ts`                   | Prepaid credit per account: balances, pending top-ups, held uses, history (in memory)   |
-| `src/credit-store.ts`                    | Saves and loads the credit as one JSON file, synced and written atomically              |
-| `src/credit-topups.ts`                   | Issues a top-up invoice under the cap and credits it once the node reports it `Paid`    |
-| `src/credit-spender.ts`                  | Charges one use to credit at its table price, only once it is served                    |
-| `src/smoke/l402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                               |
-| `src/smoke/image-hold-smoke.ts`          | Real-node test: holds pinned to the hold channel; delivered, failed and stuck images    |
-| `src/smoke/chat-provider-smoke.ts`       | Manual test against the real provider: a streamed answer and a cut at a small cap       |
-| `src/package-manifest.test.ts`           | Checks that dependencies are exact and stay server-side                                 |
+| Module                                   | What                                                                                         |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `src/main.ts`                            | Entry point: reads the configuration, starts the HTTP server                                 |
+| `src/config.ts`                          | Reads and validates the environment; a bad value stops the start                             |
+| `src/logger.ts`                          | JSON log lines with every secret value redacted                                              |
+| `src/node-probe.ts`                      | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                       |
+| `src/server.ts`                          | HTTP server: health, chat, image and tool routes, a request id per response                  |
+| `src/l402-gate.ts`                       | Issues the `402` challenge and serves a paid token once                                      |
+| `src/invoice-node.ts`                    | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel       |
+| `src/image-jobs.ts`                      | Image holds: watch, generate, settle on delivery, cancel otherwise                           |
+| `src/chat-provider.ts`                   | Chat provider interface, its error codes and the simulated provider                          |
+| `src/openai-compatible-chat-provider.ts` | Streams one answer from an OpenAI-format chat completions endpoint over `fetch`              |
+| `src/chat-gateway.ts`                    | Model to provider, retries before the first delta, the local output cap                      |
+| `src/chat-models.ts`                     | Chat models: provider, model id, price and output cap; which are offered                     |
+| `src/moderation.ts`                      | Moderation interface and the OpenAI-format `/moderations` check over `fetch`                 |
+| `src/image-generator.ts`                 | Image generator interface and the simulated generator                                        |
+| `src/openrouter-video-generator.ts`      | Submits a video job, polls it, downloads and checks the MP4                                  |
+| `src/video-models.ts`                    | Video models: provider id, clip length, size, sound and price                                |
+| `src/channel-routes.ts`                  | Per reseller, which of its channels to the service carries chat and which carries holds      |
+| `src/quote.ts`                           | Price in millionths of a US dollar and output cap per model (simulated placeholders)         |
+| `src/quote-book.ts`                      | Quotes each model from the cached rate: price, fee estimate, validity                        |
+| `src/rate-source.ts`                     | Rate source interface, fallback chain with the last good reading, a fake for tests           |
+| `src/http-rate-source.ts`                | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading       |
+| `src/usage-ledger.ts`                    | Daily uses per model, free tries per device, reservations, caps (in memory)                  |
+| `src/usage-store.ts`                     | Saves and loads the usage counts as one JSON file, written atomically                        |
+| `src/usage-writer.ts`                    | Saves the counts in the background: changes within a second in one write, one at a time      |
+| `src/operator-view.ts`                   | The operator's report of uses per model per day                                              |
+| `src/used-tokens.ts`                     | Tokens claimed or served; served ones saved to a JSON file until they expire                 |
+| `src/share-store.ts`                     | Shared apps: size cap, expiry, a limit per client per hour, one file each written atomically |
+| `src/pending-challenges.ts`              | Challenges already issued per `Idempotency-Key`, in memory                                   |
+| `src/credit-ledger.ts`                   | Prepaid credit per account: balances, pending top-ups, held uses, history (in memory)        |
+| `src/credit-store.ts`                    | Saves and loads the credit as one JSON file, synced and written atomically                   |
+| `src/credit-topups.ts`                   | Issues a top-up invoice under the cap and credits it once the node reports it `Paid`         |
+| `src/credit-spender.ts`                  | Charges one use to credit at its table price, only once it is served                         |
+| `src/tools.ts`                           | Paid tools for agents: input checks before the charge, the call once paid                    |
+| `src/safe-fetch.ts`                      | Fetches a public page only: every address checked, redirects followed by hand                |
+| `src/page-text.ts`                       | The readable text and title of a fetched page                                                |
+| `src/smoke/l402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                                    |
+| `src/smoke/image-hold-smoke.ts`          | Real-node test: holds pinned to the hold channel; delivered, failed and stuck images         |
+| `src/smoke/chat-provider-smoke.ts`       | Manual test against the real provider: a streamed answer and a cut at a small cap            |
+| `src/smoke/video-provider-smoke.ts`      | Manual test: one real clip and what the provider billed                                      |
+| `src/package-manifest.test.ts`           | Checks that dependencies are exact and stay server-side                                      |
 
 ## Configuration
 
@@ -70,6 +77,7 @@ the variable, never its value.
 | `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                                |
 | `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                                      |
 | `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models             |
+| `GEMINI_API_KEYS`                                         | No       | Google API keys, comma-separated: Gemini models are answered by Google first (Gemini direct)                                |
 | `PRICE_MARKUP_PERCENT`                                    | No       | Added to a provider model's cost at its caps to set its price, 0 to 300, default `20`                                       |
 | `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                                   |
 | `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                               |
@@ -86,11 +94,14 @@ the variable, never its value.
 | `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default the first offered chat model (`claude-haiku-5.5`, or `test-model` without a key) |
 | `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                         |
 | `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                              |
+| `VIDEO_DAILY_CAP`                                         | No       | Videos per video model per day unless `MODEL_DAILY_CAPS` names it, default `10`                                             |
+| `TOOL_DAILY_CAP`                                          | No       | Paid calls per tool per day, counted apart from chat and images (in memory), default `1000`; `0` takes the tools off sale   |
 | `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                                  |
 | `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                                                 |
 | `USED_TOKENS_FILE`                                        | No       | Where served tokens are saved until they expire, default `data/used-tokens.json`                                            |
 | `CREDIT_CAP_USD_CENTS`                                    | No       | Most credit one account may hold, 1 to 100000 US cents, default `1000` (placeholder for one large voucher)                  |
 | `CREDIT_FILE`                                             | No       | Where prepaid credit is saved, default `data/credit.json`; an unreadable file stops the start (`CREDIT_FILE_CORRUPT`)       |
+| `SHARE_DIR`                                               | No       | Where shared apps are kept, one JSON file each, default `data/shares`; each expires after 7 days                            |
 | `CREDIT_UNPAID_TOPUPS_PER_CLIENT`                         | No       | Unpaid top-ups one client address may hold at once, 1 or more, default `20`                                                 |
 | `CREDIT_UNPAID_TOPUPS_MAX`                                | No       | Unpaid top-ups held at once over all clients, 1 or more, default `10000`                                                    |
 | `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                                        |
@@ -148,15 +159,16 @@ A simulated answer carries `"simulated": true` in its last line and the header `
 
 Models, priced in US dollars and converted to CKB at the current rate:
 
-| Model                 | Answered by                                                  | Price (20% markup) | Output cap   | Offered when                         |
-| --------------------- | ------------------------------------------------------------ | ------------------ | ------------ | ------------------------------------ |
-| `test-model`          | The simulated provider (a fixed answer)                      | 1 US cent          | 1,024 tokens | No provider key is set               |
-| `claude-haiku-5.5`    | OpenRouter, `anthropic/claude-haiku-5.5`, reasoning off      | 0.12 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `deepseek-v4.1-flash` | OpenRouter, `deepseek/deepseek-v4.1-flash`, reasoning off    | 0.1 US cent        | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `gpt-5.6-luna`        | OpenRouter, `openai/gpt-5.6-luna`, reasoning off             | 0.25 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `gemini-3.8-flash`    | OpenRouter, `google/gemini-3.8-flash`, minimal reasoning     | 0.92 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `gpt-5.6-terra`       | OpenRouter, `openai/gpt-5.6-terra`, reasoning off            | 2.48 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
-| `claude-sonnet-5.5`   | OpenRouter, `anthropic/claude-sonnet-5.5`, minimal reasoning | 2.23 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| Model                   | Answered by                                                  | Price (20% markup) | Output cap   | Offered when                         |
+| ----------------------- | ------------------------------------------------------------ | ------------------ | ------------ | ------------------------------------ |
+| `test-model`            | The simulated provider (a fixed answer)                      | 1 US cent          | 1,024 tokens | No provider key is set               |
+| `claude-haiku-5.5`      | OpenRouter, `anthropic/claude-haiku-5.5`, reasoning off      | 0.12 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `deepseek-v4.1-flash`   | OpenRouter, `deepseek/deepseek-v4.1-flash`, reasoning off    | 0.1 US cent        | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gpt-5.6-luna`          | OpenRouter, `openai/gpt-5.6-luna`, reasoning off             | 0.25 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gemini-3.8-flash`      | OpenRouter, `google/gemini-3.8-flash`, minimal reasoning     | 0.92 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gemini-3.5-flash-lite` | OpenRouter, `google/gemini-3.5-flash-lite`, reasoning unset  | 0.46 US cent       | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `gpt-5.6-terra`         | OpenRouter, `openai/gpt-5.6-terra`, reasoning off            | 2.48 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
+| `claude-sonnet-5.5`     | OpenRouter, `anthropic/claude-sonnet-5.5`, minimal reasoning | 2.23 US cents      | 1,024 tokens | `PROVIDER_OPENROUTER_API_KEY` is set |
 
 A provider model's price is what the provider charges for the most one use can cost, a prompt of `PROMPT_MAX_BYTES`
 (4,096 UTF-8 bytes; a token covers at least one byte, and 64 tokens are allowed for the message template, an
@@ -165,6 +177,25 @@ estimate) and an answer at the output cap, plus
 use is sold below its cost. The provider prices are those OpenRouter listed on 2026-12-12; a change on their side is
 not followed until the table in `src/chat-models.ts` is updated. A prompt above the cap is refused with
 `400 PROMPT_TOO_LONG` before any invoice, hold, free try or credit.
+
+### Gemini direct
+
+With `GEMINI_API_KEYS` set, every offered Gemini model (an OpenRouter id `google/gemini-*`, Gemma excluded) is
+answered by Google's OpenAI-compatible endpoint (`https://generativelanguage.googleapis.com/v1beta/openai`) under the
+same name and price, which saves OpenRouter's fee on credit purchases. The models are still offered only with
+`PROVIDER_OPENROUTER_API_KEY`, which also serves as the fallback.
+
+- Each key is tried in order, then OpenRouter. A use moves on only while nothing has been written, so it is never
+  answered twice. A key that answers 429 (quota spent), 5xx or nothing within 10 s is left out for that model for
+  5 minutes; a refusal (400, 401, 404) is not.
+- Google reports token counts, not a cost: a use is priced at the listed price from `total_tokens - prompt_tokens`
+  as output, since `completion_tokens` leaves out thinking, and logged as `gemini direct use`. A free-tier key is
+  billed nothing. This cost is never counted against the OpenRouter credit.
+- Thinking counts against `max_tokens`, so `reasoning_effort` is kept low: `low` for `gemini-3.8-flash` (it
+  refuses `minimal`), no field for the lite models (they refuse `none`), otherwise `none` where OpenRouter's
+  setting turns reasoning off and `low` where it asks for minimal.
+- On a free-tier key, Google may use prompts to improve its products, and Pro and image models have a quota of 0.
+  Quotas are counted per Google Cloud project, not per key.
 
 The output cap is bound in the token when the price is quoted: a paid request gets the cap it paid for, even if the
 table changes. It is sent to the provider, and the service itself stops forwarding at 8 UTF-16 code units per token of
@@ -397,6 +428,81 @@ What is not guaranteed:
   worst-case hold is then about 8 hours (480 minutes) rather than 160 minutes. If fnn still refuses the route, it is
   built with fnn's default final expiry, and a forgotten routed hold could last about 24 hours or more.
 
+### Videos
+
+A video is sold on the same path as an image: `POST /v1/images` with a video model, the same hold invoice, the same
+status polls, and `GET /v1/images/<paymentHash>/content` returns `video/mp4`. The hold is settled only once the clip
+has been downloaded and checked to be an MP4; any failure, refusal or `IMAGE_HOLD_LIMIT_SEC` passing first cancels
+it. `GET /v1/quotes` marks a video model with `"media": "video"` and its length in `"videoSeconds"`; its `kind`
+stays `"image"`, so older clients treat it as an image model. Videos are listed after the image models.
+
+| Model             | Made by                                                  | Clip                   | Price (20% markup) |
+| ----------------- | -------------------------------------------------------- | ---------------------- | ------------------ |
+| `grok-video-lite` | OpenRouter Video API, `x-ai/grok-imagine-video-1.5-lite` | 4 s, 480p, 16:9        | 9.6 US cents       |
+| `veo-3.1-lite`    | OpenRouter Video API, `google/veo-3.1-lite`              | 4 s, 720p, 16:9, sound | 24 US cents        |
+| `veo-3.1-fast`    | OpenRouter Video API, `google/veo-3.1-fast`              | 4 s, 720p, 16:9, sound | 48 US cents        |
+
+They are offered only when `PROVIDER_OPENROUTER_API_KEY` is set and prices are not simulated; there is no simulated
+video. Each clip is asked at a fixed length, size and sound, so it costs the per-second price OpenRouter listed on
+2026-12-14 times its length; the model catalog never takes these off sale. The service submits a job, polls it every
+10 s (five failed polls in a row end it), and downloads at most 64 MiB. What the provider billed is logged as
+`video provider cost`; a clip billed above its cost takes that model off sale until a restart. Each video model has
+its own daily cap (`VIDEO_DAILY_CAP`).
+
+What is not guaranteed, beyond the image list above:
+
+- A clip takes from about 30 seconds to several minutes. If `IMAGE_HOLD_LIMIT_SEC` passes first the hold is cancelled
+  and the user is not charged, but OpenRouter may still bill the service for the aborted job.
+- OpenRouter does not document a refusal code; a failed job whose error mentions moderation or safety ends as
+  `CONTENT_REFUSED`, any other as `GENERATION_FAILED`.
+
+## Tools for agents: `/v1/tools`
+
+Small tools an AI agent pays for per call over L402, as it pays for a chat answer. Each tool is sold under its own name
+with its own gate: a tool's token never buys a chat use, nor a chat token a tool call (`TOKEN_MODEL_MISMATCH`).
+
+`GET /v1/tools` lists each tool: `name`, `description`, `inputSchema` (JSON Schema), and its quote as in
+`GET /v1/quotes` with `"kind": "tool"` (`model` is the name the token is bound to).
+
+`POST /v1/tools/<name>` with the input as a JSON object, at most 16 KiB; `Idempotency-Key` as for chat.
+
+1. The input is checked first: `400 INPUT_INVALID`, `URL_INVALID`, `URL_NOT_ALLOWED` or `HOST_UNKNOWN`, each with a
+   `message` ending "Not charged.", and no invoice. An unknown tool is `404 TOOL_UNKNOWN`.
+2. Without `Authorization`: `402` with the L402 challenge and the price, as for chat.
+3. With `Authorization: L402 <token>:<preimage>`: the call runs once, `200 {"tool", "paymentHash", "output"}`. A
+   token is served once (`401 TOKEN_REUSED` after). If the call fails on the service's side, `503 TOOL_UNAVAILABLE`
+   with `Retry-After`: the same `Authorization` is served on a retry and not charged twice.
+
+| Tool             | Input           | Output                                                            | Price                       |
+| ---------------- | --------------- | ----------------------------------------------------------------- | --------------------------- |
+| `fetch-page`     | `url`           | `url` (after redirects), `status`, `contentType`, `title`, `text` | 0.1 US cent                 |
+| `summarize-page` | `url`, `focus`? | `url`, `status`, `model`, `title`, `summary`                      | One use of the model + 0.1¢ |
+| `ckb-price`      | none            | `usdPerCkb` (8 decimals), `observedAt`, `simulated`?              | 0.05 US cent                |
+
+- `fetch-page` takes http and https on the default ports only, with no credentials in the URL. The name must resolve
+  only to public addresses: private, loopback, link-local, shared (100.64/10), documentation, multicast and reserved
+  ranges, IPv4-mapped and NAT64 addresses are refused, before the charge and again when the connection is made, so a
+  name cannot resolve to a private address after the check. At most three redirects, each checked the same way; 10 s;
+  2 MiB read (gzip, deflate and br decoded); the text is cut at 20,000 characters (`truncated: true`).
+- `summarize-page` uses the free-try model (`FREE_TRY_MODEL`), priced at one use of it plus a fetch; it reads only as
+  much of the page as fits that model's prompt cap (4 KiB for a usual model). The page is given to the model as data,
+  and the model is told to ignore instructions in it; that is asked, not enforced. It is not offered when the free-try
+  model has no price.
+- Tool calls have caps of their own (`TOOL_DAILY_CAP` per tool, and that times the number of tools for all), counted
+  in memory: a restart starts them again. They also hold the unpaid-challenge limit per client.
+
+What is not guaranteed:
+
+- **A page that fails is a paid call.** What can be checked before the charge is refused there; a page that is down,
+  times out, redirects to a private address or sends an unknown encoding after the payment is answered `200` with
+  `error` (`PAGE_UNREACHABLE`, `PAGE_TIMEOUT`, `ADDRESS_NOT_ALLOWED`, `TOO_MANY_REDIRECTS`, `ENCODING_UNSUPPORTED`,
+  `NOT_TEXT`). On the paid retry the name is not resolved again before the call: a host that stopped resolving is such
+  a failure, not a refusal of a call already paid.
+- The token is bound to the tool, not to its input: a paid token buys one call of that tool with the input sent then.
+- The page text is the page's own content and may hold instructions aimed at an agent; an agent should treat it as
+  data.
+- Tool calls are not sold for prepaid credit.
+
 ## Prepaid credit: `/v1/credit`
 
 Where a browser cannot run a Fiber node (iPhone), a voucher can be redeemed to **credit held by PayAsYouAsk**, valued in
@@ -579,6 +685,13 @@ lists. It sends no key and costs nothing.
 
 ```sh
 pnpm --filter @payasyouask/service smoke:catalog
+```
+
+`smoke:video` makes one real clip of `grok-video-lite` (about 8 US cents), or of each model named in
+`VIDEO_SMOKE_MODELS`, and prints its type, size and time, and whether what OpenRouter billed is within its cost.
+
+```sh
+PROVIDER_OPENROUTER_API_KEY=... pnpm --filter @payasyouask/service smoke:video
 ```
 
 ## Model catalog

@@ -118,7 +118,15 @@ export function createQuoteBook(options: {
     if (entry === undefined) return { refuse: "MODEL_UNKNOWN" };
     const built = priced(entry.priceUsdMicros, feeRatePpm, model, isCharge);
     if ("refuse" in built) return built;
-    return { ok: { ...built.ok, model, outputCapTokens: entry.outputCapTokens } };
+    const { outputCapTokens, videoSeconds } = entry;
+    return {
+      ok: {
+        ...built.ok,
+        model,
+        outputCapTokens,
+        ...(videoSeconds === undefined ? {} : { videoSeconds }),
+      },
+    };
   }
 
   return {

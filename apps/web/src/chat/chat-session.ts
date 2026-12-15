@@ -1,10 +1,12 @@
 // One paid message at a time: quote, 402 challenge, check, save, pay, poll, answer, receipt.
 import {
+  APP_PROMPT_MAX_BYTES,
   checkSpendingLimits,
   formatL402Authorization,
   hasSpendingLimit,
+  PROMPT_MAX_BYTES,
   readL402TokenPaymentHash,
-  type Spend,
+  spentTodayShannons,
   type SpendingLimitRefusalCode,
 } from "@payasyouask/core";
 import type { Channel, LifecyclePayResult, PaymentOutcome, PayInput } from "@payasyouask/fiber";
@@ -18,7 +20,21 @@ import type {
   ContentCategory,
   QuotesResult,
 } from "#src/chat/service-client.ts";
-import type { SpendingStore } from "#src/chat/spending-store.ts";
+import {
+  baseModelOf,
+  DOCUMENT_SUFFIX,
+  isAppModel,
+  isDocumentModel,
+} from "#src/chat/service-client.ts";
+import type { SpendingStore, TaggedSpend } from "#src/chat/spending-store.ts";
+import {
+  isPersonal,
+  withContext,
+  withoutContext,
+  workspaceContext,
+  type Workspace,
+  type WorkspaceAgent,
+} from "#src/workspace/workspace.ts";
 
 // The reseller's fee is a commission above Fiber's default cap of 5 per thousand.
 export const MAX_FEE_RATE_PER_THOUSAND = 150n;
@@ -47,7 +63,8 @@ export type Receipt = {
   readonly paidAtMs: number;
 };
 
-export type SpendingRefusal = SpendingLimitRefusalCode | "SPENDING_UNREADABLE";
+export type SpendingRefusal =
+  SpendingLimitRefusalCode | "SPENDING_UNREADABLE" | "WORKSPACE_BUDGET_REACHED";
 
 export type ChatMessage = {
   readonly id: string;
@@ -60,6 +77,21 @@ export type ChatMessage = {
   readonly refusal?: string;
   readonly limit?: SpendingRefusal;
   readonly contentCategory?: ContentCategory;
+  /** The answer reached the length one message allows and stops there. */
+  readonly isCut?: true;
+  /** The workspace it was sent in; absent in Personal. */
+  readonly workspaceId?: string;
+  /** The workspace agent the message named, whose role went with it. */
+  readonly agentName?: string;
+};
+
+export type SendOptions = {
+  readonly isDocument?: boolean;
+  readonly appModel?: string;
+  /** A workspace agent the message names: its role goes along, and its model when sold. */
+  readonly agent?: WorkspaceAgent;
+  /** Sent once past the workspace's daily budget; the global limits still apply. */
+  readonly isBudgetWaived?: boolean;
 };
 
 export type QuoteView =
@@ -70,9 +102,22 @@ export type QuoteView =
       readonly quotes: readonly ChatQuote[];
       readonly model: string;
       readonly quote: ChatQuote;
+      /** Each model's long-document variant, apart from the models one can pick. */
+      readonly documentQuotes?: readonly ChatQuote[];
+      /** The app-building variants the service sells, apart from the models one can pick. */
+      readonly appQuotes?: readonly ChatQuote[];
     };
 
+/** What a long document from the picked model costs, if the service sells one. */
+export function documentQuoteOf(quote: QuoteView): ChatQuote | undefined {
+  if (quote.kind !== "ready") return undefined;
+  const name = `${quote.model}${DOCUMENT_SUFFIX}`;
+  return quote.documentQuotes?.find((listed) => listed.model === name);
+}
+
 export type ChatState = {
+  /** The conversation on screen; a new chat gets a new id. */
+  readonly chatId: string;
   readonly quote: QuoteView;
   readonly messages: readonly ChatMessage[];
   readonly balanceShannons?: bigint;
@@ -93,6 +138,8 @@ export type ChatIntervals = {
   readonly answerAttempts: number;
   /** Floor for every quote refresh, and the wait before asking again after a failed read. */
   readonly quoteRefreshMinMs: number;
+  /** How long a payment saved before a reload is polled when the page starts. */
+  readonly resumeWaitMs?: number;
 };
 
 export type WaitResult = PaymentOutcome | { readonly wait: "NODE_NOT_READY" };
@@ -105,16 +152,22 @@ export type ChatSessionPorts = {
     input: PayInput,
     onPaymentHash: (paymentHash: string) => void,
   ) => Promise<LifecyclePayResult>;
-  readonly waitForPayment: (paymentHash: string) => Promise<WaitResult>;
+  readonly waitForPayment: (
+    paymentHash: string,
+    options?: { readonly timeoutMs?: number },
+  ) => Promise<WaitResult>;
   readonly readBalanceShannons: () => Promise<bigint | undefined>;
   readonly store: PendingChatStore;
   readonly spending: SpendingStore;
   readonly nowMs: () => number;
   readonly newMessageId: () => string;
+  readonly newChatId?: () => string;
   readonly sleep: (ms: number) => Promise<void>;
   readonly scheduleQuoteRefresh: (run: () => void, delayMs: number) => () => void;
   readonly intervals: ChatIntervals;
   readonly logger?: (line: string) => void;
+  /** The open workspace, whose context goes in front of every message; Personal adds none. */
+  readonly workspace?: () => Workspace;
 };
 
 export type ChatSession = {
@@ -122,19 +175,29 @@ export type ChatSession = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly start: () => Promise<void>;
   readonly selectModel: (model: string) => void;
-  readonly send: (prompt: string) => Promise<void>;
+  /**
+   * A document is sent as the picked model's document variant, when the service sells one. An app
+   * step names the app variant it is sent to; it is not sent when that variant is not sold.
+   */
+  readonly send: (prompt: string, options?: SendOptions) => Promise<void>;
   readonly checkAgain: () => Promise<void>;
+  /** Starts an empty chat; refused (false) while a message is not settled. */
+  readonly newChat: () => boolean;
+  /** Shows a saved chat; refused (false) while a message is not settled. */
+  readonly openChat: (chatId: string, messages: readonly ChatMessage[]) => boolean;
   readonly stop: () => void;
 };
 
-export const isChannelGone = (channel: Channel): boolean =>
-  channel.state.state_name === "Closed" || channel.state.state_name === "ShuttingDown";
+// A channel whose funding never confirmed holds nothing the user can spend.
+export const isChannelReady = (channel: Channel): boolean =>
+  channel.state.state_name === "ChannelReady";
 
 export function channelBalanceShannons(channels: readonly Channel[]): bigint {
-  return channels
-    .filter((channel) => !isChannelGone(channel))
-    .reduce((sum, channel) => sum + channel.local_balance, 0n);
+  return channels.filter(isChannelReady).reduce((sum, channel) => sum + channel.local_balance, 0n);
 }
+
+// Service chat invoices expire after 10 minutes; well past that, a saved payment is long expired.
+const LONG_EXPIRED_MS = 30 * 60_000;
 
 const errorName = (error: unknown): string => (error instanceof Error ? error.name : "unknown");
 
@@ -157,8 +220,10 @@ function receiptOf(record: PendingChat): Receipt | undefined {
 
 export function createChatSession(ports: ChatSessionPorts): ChatSession {
   const { store, spending, intervals, logger } = ports;
+  const newChatId = ports.newChatId ?? (() => crypto.randomUUID());
   const listeners = new Set<() => void>();
   let state: ChatState = {
+    chatId: newChatId(),
     quote: ports.servicePubkey === undefined ? { kind: "not-configured" } : { kind: "loading" },
     messages: [],
     hasPending: false,
@@ -186,7 +251,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     return "refuse" in check ? check.refuse : undefined;
   }
 
-  function keepSpend(spend: Spend): void {
+  function keepSpend(spend: TaggedSpend): void {
     if (!spending.recordSpend(spend)) logger?.(`spend not saved ${spend.id}`);
   }
 
@@ -208,13 +273,26 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       return;
     }
     const { isSimulated } = result.ok;
-    const quotes = result.ok.quotes.filter((listed) => listed.kind === "chat");
+    const chat = result.ok.quotes.filter((listed) => listed.kind === "chat");
+    const quotes = chat.filter(
+      (listed) => !isDocumentModel(listed.model) && !isAppModel(listed.model),
+    );
+    const documentQuotes = chat.filter((listed) => isDocumentModel(listed.model));
+    const appQuotes = chat.filter((listed) => isAppModel(listed.model));
     const shown = state.quote.kind === "ready" ? state.quote.model : undefined;
     const quote = quotes.find((listed) => listed.model === shown) ?? quotes[0];
     if (quote === undefined) return;
     setState({
       ...state,
-      quote: { kind: "ready", isSimulated, quotes, model: quote.model, quote },
+      quote: {
+        kind: "ready",
+        isSimulated,
+        quotes,
+        model: quote.model,
+        quote,
+        documentQuotes,
+        appQuotes,
+      },
     });
     schedule(quote.validUntilMs - ports.nowMs());
   }
@@ -261,6 +339,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
           status: "done",
           isSimulated: line.isSimulated,
           ...(line.model === undefined ? {} : { model: line.model }),
+          ...(line.isCut === true ? { isCut: true as const } : {}),
         });
         return true;
       }
@@ -345,10 +424,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     await store.save(paid);
     keepSpend({
       id,
-      model: record.model,
+      model: baseModelOf(record.model),
       totalShannons: record.priceShannons + observed.fee,
       atMs: record.askedAtMs,
       isConfirmed: true,
+      ...(record.workspaceId === undefined ? {} : { workspaceId: record.workspaceId }),
     });
     logger?.(`chat payment ${result.paymentHash} reached`);
     const receipt = receiptOf(paid);
@@ -392,6 +472,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     await settle(record, result, balanceBefore);
   }
 
+  // Past its invoice's life a payment the node never reported cannot go out any more: tried once
+  // with the same invoice, it is refused as expired before anything is sent, and the chat is free.
+  const isLongExpired = (record: PendingChat): boolean =>
+    record.isPaymentObserved !== true && ports.nowMs() - record.askedAtMs > LONG_EXPIRED_MS;
+
   // Always polls first; sends again only the same invoice, and only when the node has never
   // reported its payment, neither before nor in this poll.
   async function resolvePending(record: PendingChat, canResend: boolean): Promise<void> {
@@ -403,19 +488,24 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       return;
     }
     updateMessage(record.messageId, { status: "paying" });
-    const polled = await ports.waitForPayment(hash);
+    // A long-expired payment is polled briefly: one that had gone out is known to the node by now.
+    const resumeWaitMs = canResend && !isLongExpired(record) ? undefined : intervals.resumeWaitMs;
+    const polled = await ports.waitForPayment(
+      hash,
+      resumeWaitMs === undefined ? undefined : { timeoutMs: resumeWaitMs },
+    );
     const isNeverSeen =
       "outcome" in polled &&
       polled.outcome === "timeout" &&
       polled.lastObserved === undefined &&
       record.isPaymentObserved !== true;
-    if (canResend && isNeverSeen) {
+    if (isNeverSeen) {
       // Never reported by the node and more than the channel holds: it cannot have gone out.
       if (await cannotCover(record.priceShannons + record.quotedFeeShannons)) {
         dropSpend(record.messageId);
         return finish(record.messageId, { status: "no-funds" });
       }
-      return pay(record);
+      if (canResend) return pay(record);
     }
     return settle(record, polled, undefined);
   }
@@ -441,11 +531,13 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     return {
       id: record.messageId,
       model: record.model,
-      prompt: record.prompt,
+      prompt: withoutContext(record.prompt),
       status: "paying",
       answer: "",
       isSimulated: false,
       ...(receipt === undefined ? {} : { receipt }),
+      ...(record.workspaceId === undefined ? {} : { workspaceId: record.workspaceId }),
+      ...(record.agentName === undefined ? {} : { agentName: record.agentName }),
     };
   }
 
@@ -454,11 +546,46 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     return balanceShannons !== undefined && balanceShannons < totalShannons;
   }
 
-  async function sendPrompt(prompt: string): Promise<void> {
+  // Past the workspace's own daily budget: every use made in it today, paid or maybe paid, counts.
+  function budgetReached(workspace: Workspace | undefined, nextShannons: bigint): boolean {
+    const budget = workspace?.dailyBudgetShannons;
+    if (workspace === undefined || budget === undefined) return false;
+    const spends = (spending.load()?.spends ?? []).filter(
+      (spend) => spend.workspaceId === workspace.id,
+    );
+    return spentTodayShannons(spends, ports.nowMs()) + nextShannons > budget;
+  }
+
+  async function sendPrompt(prompt: string, options: SendOptions): Promise<void> {
     const shown = state.quote;
     if (state.hasPending || shown.kind !== "ready" || prompt.trim() === "") return;
-    const { quote } = shown;
+    const { appModel, isDocument = false } = options;
+    const appQuote =
+      appModel === undefined
+        ? undefined
+        : shown.appQuotes?.find((listed) => listed.model === appModel);
+    if (appModel !== undefined && appQuote === undefined) return;
+    const opened = ports.workspace?.();
+    const workspace = opened === undefined || isPersonal(opened) ? undefined : opened;
+    const agent = workspace === undefined ? undefined : options.agent;
+    // The agent's model when the service sells it; a document or app step keeps its own variant.
+    const agentQuote =
+      agent?.model === undefined || isDocument || appQuote !== undefined
+        ? undefined
+        : shown.quotes.find((listed) => listed.model === agent.model);
+    // Without a document variant the document is asked of the picked model at its usual cap.
+    const quote =
+      appQuote ?? (isDocument ? documentQuoteOf(shown) : undefined) ?? agentQuote ?? shown.quote;
+    const maxBytes = isAppModel(quote.model) ? APP_PROMPT_MAX_BYTES : PROMPT_MAX_BYTES;
+    const outgoing =
+      workspace === undefined
+        ? prompt
+        : withContext(workspaceContext(workspace, agent), prompt, maxBytes);
     const id = ports.newMessageId();
+    const tags = {
+      ...(workspace === undefined ? {} : { workspaceId: workspace.id }),
+      ...(agent === undefined ? {} : { agentName: agent.name }),
+    };
     const message: ChatMessage = {
       id,
       model: quote.model,
@@ -466,8 +593,14 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       status: "paying",
       answer: "",
       isSimulated: false,
+      ...tags,
     };
-    const limit = limitReached(quote.model, quote.priceShannons + quote.feeShannons);
+    const nextShannons = quote.priceShannons + quote.feeShannons;
+    const limit =
+      limitReached(baseModelOf(quote.model), nextShannons) ??
+      (options.isBudgetWaived !== true && budgetReached(workspace, nextShannons)
+        ? "WORKSPACE_BUDGET_REACHED"
+        : undefined);
     if (limit !== undefined) {
       setState({
         ...state,
@@ -480,7 +613,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       return;
     }
     setState({ ...state, messages: [...state.messages, message], hasPending: true });
-    const reply = await ports.requestChat({ model: quote.model, prompt, idempotencyKey: id });
+    const reply = await ports.requestChat({
+      model: quote.model,
+      prompt: outgoing,
+      idempotencyKey: id,
+    });
     if ("contentRefused" in reply) {
       updateMessage(id, { status: "content-refused", contentCategory: reply.contentRefused });
       setState({ ...state, hasPending: false });
@@ -508,7 +645,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     const record: PendingChat = {
       messageId: id,
       model: quote.model,
-      prompt,
+      prompt: outgoing,
       invoice: challenge.invoice,
       token: challenge.token,
       priceUsdMicros: quote.priceUsdMicros,
@@ -516,13 +653,15 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       quotedFeeShannons: challenge.feeShannons,
       askedAtMs: ports.nowMs(),
       paymentHash,
+      ...tags,
     };
-    const spend: Spend = {
+    const spend: TaggedSpend = {
       id,
-      model: quote.model,
+      model: baseModelOf(quote.model),
       totalShannons: challenge.priceShannons + challenge.feeShannons,
       atMs: record.askedAtMs,
       isConfirmed: false,
+      ...(workspace === undefined ? {} : { workspaceId: workspace.id }),
     };
     // Counted as spent before paying, so an unconfirmed payment still counts against a limit.
     const limits = spending.load()?.limits;
@@ -563,19 +702,29 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
         const record = await store.load();
         if (record === undefined || isStopped) return;
         setState({ ...state, messages: [...state.messages, messageOf(record)], hasPending: true });
-        await resolvePending(record, false);
+        await resolvePending(record, isLongExpired(record));
       }),
     selectModel(model) {
       if (state.quote.kind !== "ready") return;
       const quote = state.quote.quotes.find((listed) => listed.model === model);
       if (quote !== undefined) setState({ ...state, quote: { ...state.quote, model, quote } });
     },
-    send: (prompt) => exclusive(() => sendPrompt(prompt)),
+    send: (prompt, options) => exclusive(() => sendPrompt(prompt, options ?? {})),
     checkAgain: () =>
       exclusive(async () => {
         const record = await store.load();
         if (record !== undefined) await resolvePending(record, true);
       }),
+    newChat() {
+      if (state.hasPending) return false;
+      setState({ ...state, chatId: newChatId(), messages: [] });
+      return true;
+    },
+    openChat(chatId, messages) {
+      if (state.hasPending) return false;
+      setState({ ...state, chatId, messages });
+      return true;
+    },
     stop() {
       isStopped = true;
       cancelRefresh();

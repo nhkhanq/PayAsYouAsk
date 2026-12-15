@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
 import styles from "#src/components/popover.module.css";
 import { Icon, type IconName } from "#src/components/icon.tsx";
@@ -12,7 +12,11 @@ type PopoverProps = {
   readonly align?: "start" | "end";
   readonly children: ReactNode;
   readonly "data-receipt"?: string;
+  /** Closes once a button inside is pressed, as a menu does. */
+  readonly closesOnPick?: boolean;
 };
+
+const EDGE_PX = 12;
 
 // A small card that opens from a button. Its content stays in the page while closed.
 export function Popover(props: PopoverProps): JSX.Element {
@@ -20,6 +24,18 @@ export function Popover(props: PopoverProps): JSX.Element {
   const [isOpen, setIsOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!isOpen || panel === null) return;
+    panel.style.translate = "";
+    const box = panel.getBoundingClientRect();
+    const right = document.documentElement.clientWidth - EDGE_PX;
+    const shift = box.right > right ? right - box.right : 0;
+    const offset = box.left + shift < EDGE_PX ? EDGE_PX - box.left : shift;
+    if (offset !== 0) panel.style.translate = `${offset.toString()}px 0`;
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -56,6 +72,7 @@ export function Popover(props: PopoverProps): JSX.Element {
         {props.isIconOnly === true ? null : <span>{props.label}</span>}
       </button>
       <div
+        ref={panelRef}
         id={panelId}
         className={classNames(
           styles.panel,
@@ -64,6 +81,11 @@ export function Popover(props: PopoverProps): JSX.Element {
         )}
         hidden={!isOpen}
         data-receipt={props["data-receipt"]}
+        onClick={(event) => {
+          if (props.closesOnPick === true && (event.target as Element).closest("button") !== null) {
+            setIsOpen(false);
+          }
+        }}
       >
         {props.children}
       </div>

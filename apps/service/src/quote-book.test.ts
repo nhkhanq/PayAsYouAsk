@@ -8,6 +8,7 @@ const MAX_AGE_MS = 120_000;
 const PRICES: QuoteTable = new Map([
   ["test-model", { priceUsdMicros: 10_000n, outputCapTokens: 1024 }],
   ["test-image-model", { priceUsdMicros: 40_000n, outputCapTokens: 0 }],
+  ["test-video", { priceUsdMicros: 240_000n, outputCapTokens: 0, videoSeconds: 4 }],
 ]);
 
 function setup(initial: RateReading | undefined) {
@@ -42,6 +43,15 @@ describe("createQuoteBook", () => {
         validUntilMs: NOW_MS + 60_000,
       },
     });
+  });
+
+  it("carries a video's length into its quote, and gives none to other models", () => {
+    const { book } = setup(at(1_000_000n));
+    expect(book.quote("test-video")).toMatchObject({
+      ok: { model: "test-video", videoSeconds: 4 },
+    });
+    const chat = book.quote("test-model");
+    expect("ok" in chat && "videoSeconds" in chat.ok).toBe(false);
   });
 
   it("quotes a given number of US cents with no routing fee, for a top-up", () => {
@@ -112,6 +122,7 @@ describe("createQuoteBook", () => {
     expect("ok" in listed && listed.ok.map((quote) => quote.model)).toEqual([
       "test-model",
       "test-image-model",
+      "test-video",
     ]);
   });
 

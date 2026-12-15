@@ -24,7 +24,8 @@ env/reseller.env           the reseller kit's settings (apps/reseller/README.md)
 env/web.env                WEB_PORT, WEB_DIST, CKB_RPC_URL, SERVICE_URL, RESELLER_URL,
                            CKB_RATE_LIMIT (default 300) per CKB_RATE_WINDOW_SEC (default 60)
 wallets/voucher-a.key      the reseller's voucher wallet key
-data/                      usage, served tokens, credit, vouchers, fee ledger
+data/                      usage, served tokens, credit, vouchers, fee ledger;
+                           data/shares holds shared apps (SHARE_DIR), one file each, 7 days
 ```
 
 Both nodes keep their RPC on `127.0.0.1`. Their P2P port accepts plain TCP and WebSocket on the same address.
@@ -33,6 +34,11 @@ Every page is sent with `Document-Isolation-Policy: isolate-and-require-corp`, a
 `Cross-Origin-Opener-Policy`, which would cut the JoyID pop-up off from the page. The policy allows what fiber-js needs:
 a worker made from a blob, WebAssembly, and `wss` peers on any host. `/ckb` answers `429` with `Retry-After` to a client
 that passes `CKB_RATE_LIMIT` requests in one window.
+
+`/preview.html` is the one page sent without `Document-Isolation-Policy`: the app builder runs the apps it writes there,
+in a frame sandboxed without `allow-same-origin`, and its own policy (`sandbox` plus `frame-ancestors 'self'`) lets
+those apps load packages from esm.sh. A shared app, `/service/v1/shares/<id>`, is passed through with the service's own
+sandboxing policy and no isolation header.
 
 ## Reseller node
 
@@ -69,9 +75,17 @@ bound the spending before turning it on.
 - Set `GLOBAL_DAILY_CAP`, `MODEL_DAILY_CAPS` (for example `flux-3:30,claude-sonnet-5.5:200`) and
   `FREE_TRY_DAILY_CAP` in `env/service.env`; a free try uses `claude-haiku-5.5`.
 - Set `MODERATION_PROVIDER` with its key so prompts are checked before any charge.
+- Set `GEMINI_API_KEYS` (Google API keys, comma-separated) to answer Gemini models through Google first, OpenRouter
+  second (`apps/service/README.md`, Gemini direct). With `FREE_TRY_MODEL=gemini-3.5-flash-lite`, free tries cost
+  nothing while a free-tier key has quota.
 - The model catalog adds OpenRouter's newest models on its own, some at up to 11 US cents a use: `MODEL_DAILY_CAP`
   bounds each model per day, `MODEL_BLOCKLIST` keeps one off, and `MODEL_AUTO_UPDATE=off` keeps the curated list only
   (`apps/service/README.md`, Model catalog). Run `smoke:catalog` (free) to see what it would offer.
+- Videos (`grok-video-lite`, `veo-3.1-lite`, `veo-3.1-fast`, 9.6 to 48 US cents a clip) are offered with the same key;
+  `VIDEO_DAILY_CAP` (default 10 per model a day) bounds them, and `MODEL_BLOCKLIST` does not apply to them.
+- Paid tools for agents (`/v1/tools`: `fetch-page`, `summarize-page`, `ckb-price`) are on by default; the service
+  then fetches public web pages that callers name. `TOOL_DAILY_CAP=0` turns them off. An agent reaches them through
+  `payasyouask-mcp` (`apps/agent-cli/README.md`).
 - Run `smoke:chat` and `smoke:image` once with the key (`apps/service/README.md`), then `pm2 restart service`.
 
 ## nginx
@@ -112,3 +126,5 @@ A browser then dials `/dns4/<node name>/tcp/443/wss/p2p/<reseller peer id>`, the
   `CLIENT_ADDRESS_HEADER`. A caller who reaches the server without passing through Cloudflare can set that header.
 - Without a `PROVIDER_<NAME>_API_KEY`, the service offers only the simulated `test-model` and `test-image-model`,
   labelled as such.
+- A shared app is checked by the moderation model on its visible text only, once, when it is shared; its scripts are
+  not reviewed. It runs sandboxed, with no origin, and is labelled as made by a user.

@@ -415,6 +415,18 @@ describe("createImageJobs", () => {
     expect(statusOf(jobs, hash)).toEqual({ status: "delivered" });
   });
 
+  it("hands the image to a client holding the preimage while the settle is still confirming", async () => {
+    const { fake, jobs, open, pay, tokenOf } = setup();
+    fake.settleFailures.push(lost());
+    const hash = await open();
+    pay(hash);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(statusOf(jobs, hash)).toEqual({ status: "unconfirmed" });
+    const preimage = fake.settles[0]?.preimageHex ?? "";
+    // The preimage reaches the payer only once the hold is settled: it proves the payment.
+    expect(jobs.content(`L402 ${tokenOf(hash)}:${preimage}`, hash)).toEqual({ ok: PNG });
+  });
+
   it("retries the same cancel after a lost reply, unconfirmed until Cancelled", async () => {
     const { fake, jobs, open, pay } = setup(() => Promise.reject(new Error("provider down")));
     fake.cancelFailures.push(lost(), lost());

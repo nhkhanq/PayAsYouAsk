@@ -19,6 +19,10 @@ import {
   type FundingCell,
   type SpendRefusalCode,
 } from "#src/wallet/funding-checks.ts";
+import {
+  SELF_TRANSFER_FEE_SHANNONS,
+  type SelfTransferChain,
+} from "#src/wallet/free-joyid-coins.ts";
 import type { ConnectResult, SigningSession, SignRequest } from "#src/wallet/joyid-popup.ts";
 import { toCccScript, toFiberScript } from "#src/wallet/withdraw-address.ts";
 
@@ -38,6 +42,7 @@ export type FundRefusalCode =
   | "JOYID_SUB_KEY_UNSUPPORTED"
   | "JOYID_BALANCE_TOO_LOW"
   | "FUND_OPEN_REFUSED"
+  | "FUND_WALLET_CELLS_HELD"
   | "FUND_TX_CHANGED"
   | SpendRefusalCode;
 
@@ -93,7 +98,7 @@ export type FundingOps = Pick<
 
 export type FundFromJoyIdDeps = {
   readonly joyId: JoyIdPort;
-  readonly chain: FundingChain;
+  readonly chain: FundingChain & Partial<SelfTransferChain>;
   readonly ops: () => FundingOps | undefined;
   readonly rememberChannel: (channel: KnownChannel) => Promise<void>;
   readonly reseller: ResellerNode | undefined;
@@ -107,6 +112,11 @@ const refused = (code: FundRefusalCode): FundOutcome => ({ kind: "refused", code
 
 const isRpcRefusal = (error: unknown): boolean =>
   error instanceof FiberRpcError && error.code === "RPC_ERROR";
+
+// The node found too little of the wallet's CKB to spend: the balance check passed, so its coins
+// are still held as inputs of an earlier funding transaction the node keeps re-sending.
+const isWalletCellsHeld = (error: unknown): boolean =>
+  isRpcRefusal(error) && error instanceof Error && /need more capacity/i.test(error.message);
 
 function afterAbandon(outcome: PollOutcome<Channel | undefined>, channelId: string): FundOutcome {
   if (outcome.outcome === "reached") return { kind: "not-funded" };
@@ -174,6 +184,7 @@ export async function prepareFunding(
     });
   } catch (error) {
     // Converted to an outcome: after three refusals nothing was opened; other errors are rethrown.
+    if (isWalletCellsHeld(error)) return refused("FUND_WALLET_CELLS_HELD");
     if (isRpcRefusal(error)) return refused("FUND_OPEN_REFUSED");
     throw error;
   }
@@ -269,8 +280,10 @@ function createSession(input: {
         ? { kind: "not-funded" }
         : { kind: "unconfirmed", stage: "abandon", channelId };
     }
-    // Without the hash the opening may still vanish; the node remembers it once listed as funded.
-    if (submitted.submitted.fundingTxHash !== undefined) {
+    const ready = await ops.waitForFunding(channelId);
+    // Remembered only once ready: a submitted funding tx can still be rejected, and the opening
+    // then vanishes from both nodes; remembered earlier, it would stop the wallet as lost data.
+    if (ready.outcome === "reached") {
       try {
         await deps.rememberChannel({
           channelId,
@@ -278,11 +291,11 @@ function createSession(input: {
           peerAddress: reseller.address,
         });
       } catch {
-        // Recovered: the node saves a funded channel it lists at its next start.
+        // Recovered: the node saves a ready channel it lists at its next start.
         deps.logger?.(`funding ${channelId} remember failed`);
       }
     }
-    return afterReady(await ops.waitForFunding(channelId), channelId);
+    return afterReady(ready, channelId);
   }
 
   function onSigned(signed: unknown): Promise<FundOutcome> {
@@ -388,16 +401,47 @@ async function requireCell(client: ccc.Client, input: ccc.CellInput): Promise<cc
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
 
-export function createCccFundingChain(client: ccc.Client): FundingChain {
+export function createCccFundingChain(client: ccc.Client): FundingChain & SelfTransferChain {
   return {
+    async buildSelfTransfer(lock) {
+      const walletLock = toCccScript(lock);
+      const tx = ccc.Transaction.from({ outputs: [{ lock: walletLock }], outputsData: ["0x"] });
+      const added = await tx.completeInputsAll(new ccc.SignerCkbScriptReadonly(client, walletLock));
+      if (added === 0) return undefined;
+      // Resolved by type id, like the funding: JoyID's code cell moves on upgrade.
+      await tx.addCellDepsOfKnownScripts(client, ccc.KnownScript.JoyId);
+      const inShannons = await tx.getInputsCapacity(client);
+      const output = tx.outputs[0];
+      if (output === undefined || inShannons <= SELF_TRANSFER_FEE_SHANNONS) return undefined;
+      output.capacity = inShannons - SELF_TRANSFER_FEE_SHANNONS;
+      return fromCccTransaction(tx);
+    },
+    async inputCapacity(tx) {
+      const cells = await Promise.all(
+        toCccTransaction(tx).inputs.map((input) => requireCell(client, input)),
+      );
+      return cells.reduce((sum, cell) => sum + cell.cellOutput.capacity, 0n);
+    },
+    // CCC 1.23's TransactionLike rejects its own Transaction under exactOptionalPropertyTypes.
+    sendTransaction: (tx) =>
+      client.sendTransaction(toCccTransaction(tx) as unknown as ccc.TransactionLike),
+    async transactionStatus(txHash) {
+      return (await client.getTransaction(txHash))?.status;
+    },
     async lockOf(address) {
       const script = toFiberScript((await ccc.Address.fromString(address, client)).script);
       if (script === undefined) throw new Error("the JoyID address has an unknown script");
       return script;
     },
     async joyIdCellDeps() {
+      // JoyID's testnet code cell moves on upgrade: resolve each dep by its type id.
       const info = await client.getKnownScript(ccc.KnownScript.JoyId);
-      return info.cellDeps.map(({ cellDep }) => toFiberCellDep(cellDep));
+      const deps = await client.getCellDeps(
+        info.cellDeps.map(({ cellDep, type }) =>
+          type === undefined ? { cellDep } : { cellDep, type },
+        ),
+      );
+      return deps.map(toFiberCellDep);
     },
     balanceShannons: (lock) => client.getBalanceSingle(toCccScript(lock)),
     async inputCells(tx) {

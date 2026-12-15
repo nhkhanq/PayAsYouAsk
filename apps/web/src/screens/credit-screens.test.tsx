@@ -12,6 +12,7 @@ import type { FetchFn } from "#src/reseller-client.ts";
 import { CreditChatScreen } from "#src/screens/credit-chat-screen.tsx";
 import { CreditScreen, type CreditServices } from "#src/screens/credit-screen.tsx";
 import { CreditWalletScreen } from "#src/screens/credit-wallet-screen.tsx";
+import "#src/test/ant-dom.ts";
 
 let container: HTMLDivElement;
 let root: Root;

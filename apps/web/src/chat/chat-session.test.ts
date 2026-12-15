@@ -7,18 +7,25 @@ import type {
 import {
   mintL402Token,
   NO_SPENDING_LIMITS,
+  PROMPT_MAX_BYTES,
+  promptByteLength,
   type Spend,
   type SpendingLimits,
 } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
+import type { Channel } from "@payasyouask/fiber";
 import {
+  channelBalanceShannons,
   createChatSession,
+  documentQuoteOf,
   type ChatSession,
   type ChatSessionPorts,
   type ChatState,
 } from "#src/chat/chat-session.ts";
 import type { PendingChat } from "#src/chat/pending-chat.ts";
 import type { ChatChallenge, ChatLine, ChatQuote, ChatReply } from "#src/chat/service-client.ts";
+import type { TaggedSpend } from "#src/chat/spending-store.ts";
+import { CONTEXT_END, CONTEXT_START, PERSONAL, type Workspace } from "#src/workspace/workspace.ts";
 
 const SERVICE_PUBKEY = `02${"bb".repeat(32)}`;
 const INVOICE = "fibt1example0invoice";
@@ -117,6 +124,7 @@ function harness(options: Options = {}) {
   };
   const spending = { limits: options.limits ?? NO_SPENDING_LIMITS, spends: options.spends ?? [] };
   let balanceShannons = options.balanceShannons ?? BALANCE_SHANNONS;
+  const paidShannons = (options.challenge ?? CHALLENGE).priceShannons + PAID_FEE_SHANNONS;
   const waits = [...(options.waits ?? [])];
   const paidReplies = [...(options.paidReplies ?? [answered()])];
   const ports: ChatSessionPorts = {
@@ -142,7 +150,7 @@ function harness(options: Options = {}) {
       const run = options.pay ?? (() => Promise.resolve(REACHED));
       return run(input, onHash).then((result) => {
         if ("outcome" in result && result.outcome === "reached") {
-          balanceShannons -= QUOTE.priceShannons + PAID_FEE_SHANNONS;
+          balanceShannons -= paidShannons;
         }
         return result;
       });
@@ -150,7 +158,7 @@ function harness(options: Options = {}) {
     waitForPayment: (paymentHash) => {
       calls.wait.push(paymentHash);
       const outcome = waits.shift() ?? STALLED;
-      if (outcome.outcome === "reached") balanceShannons -= QUOTE.priceShannons + PAID_FEE_SHANNONS;
+      if (outcome.outcome === "reached") balanceShannons -= paidShannons;
       return Promise.resolve(outcome);
     },
     readBalanceShannons: () => Promise.resolve(balanceShannons),
@@ -205,6 +213,111 @@ async function started(ports: ChatSessionPorts): Promise<ChatSession> {
 }
 
 const lastMessage = (state: ChatState) => state.messages.at(-1);
+
+describe("chat session: document mode", () => {
+  const DOCUMENT: ChatQuote = {
+    ...QUOTE,
+    model: "fast-chat:doc",
+    priceUsdMicros: 40_000n,
+    priceShannons: 6_000_000_000n,
+  };
+
+  function documentHarness(quotes: readonly ChatQuote[]) {
+    const { ports, spending } = harness({
+      challenge: { ...CHALLENGE, priceShannons: DOCUMENT.priceShannons },
+    });
+    const models: string[] = [];
+    const documentPorts: ChatSessionPorts = {
+      ...ports,
+      fetchQuotes: () => Promise.resolve({ ok: { isSimulated: true, quotes } }),
+      requestChat: (request) => {
+        if (request.authorization === undefined) models.push(request.model);
+        return ports.requestChat(request);
+      },
+    };
+    return { ports: documentPorts, spending, models };
+  }
+
+  it("sends a document as the picked model's document variant, counted against that model", async () => {
+    const { ports, spending, models } = documentHarness([QUOTE, DOCUMENT]);
+    const session = await started(ports);
+    const { quote } = session.getState();
+    // The variant is never offered as a model of its own.
+    expect(quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : []).toEqual([
+      "fast-chat",
+    ]);
+    expect(documentQuoteOf(quote)).toEqual(DOCUMENT);
+    await session.send("A report", { isDocument: true });
+    expect(models).toEqual(["fast-chat:doc"]);
+    expect(spending.spends.map((spend) => [spend.model, spend.totalShannons])).toEqual([
+      ["fast-chat", DOCUMENT.priceShannons + PAID_FEE_SHANNONS],
+    ]);
+    expect(lastMessage(session.getState())?.status).toBe("done");
+  });
+
+  it("sends a plain message at the message price, and a document at it when no variant is sold", async () => {
+    const withVariant = documentHarness([QUOTE, DOCUMENT]);
+    await (await started(withVariant.ports)).send("Hi");
+    expect(withVariant.models).toEqual(["fast-chat"]);
+    const withoutVariant = documentHarness([QUOTE]);
+    const session = await started(withoutVariant.ports);
+    expect(documentQuoteOf(session.getState().quote)).toBeUndefined();
+    await session.send("A report", { isDocument: true });
+    expect(withoutVariant.models).toEqual(["fast-chat"]);
+  });
+});
+
+describe("chat session: app mode", () => {
+  const APP: ChatQuote = {
+    ...QUOTE,
+    model: "fast-chat:app",
+    priceUsdMicros: 100_000n,
+    priceShannons: 9_000_000_000n,
+  };
+
+  function appHarness(quotes: readonly ChatQuote[]) {
+    const { ports, spending } = harness({
+      challenge: { ...CHALLENGE, priceShannons: APP.priceShannons },
+    });
+    const models: string[] = [];
+    const appPorts: ChatSessionPorts = {
+      ...ports,
+      fetchQuotes: () => Promise.resolve({ ok: { isSimulated: true, quotes } }),
+      requestChat: (request) => {
+        if (request.authorization === undefined) models.push(request.model);
+        return ports.requestChat(request);
+      },
+    };
+    return { ports: appPorts, spending, models };
+  }
+
+  it("lists app variants apart from the models one can pick, and sends to the one asked for", async () => {
+    const { ports, spending, models } = appHarness([QUOTE, APP]);
+    const session = await started(ports);
+    const { quote } = session.getState();
+    expect(quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : []).toEqual([
+      "fast-chat",
+    ]);
+    expect(quote.kind === "ready" ? quote.appQuotes : undefined).toEqual([APP]);
+    await session.send("Build a timer", { appModel: "fast-chat:app" });
+    expect(models).toEqual(["fast-chat:app"]);
+    // Counted against the model it was sold as.
+    expect(spending.spends.map((spend) => [spend.model, spend.totalShannons])).toEqual([
+      ["fast-chat", APP.priceShannons + PAID_FEE_SHANNONS],
+    ]);
+    const message = lastMessage(session.getState());
+    expect(message?.model).toBe("fast-chat:app");
+    expect(message?.status).toBe("done");
+  });
+
+  it("sends nothing when the app model asked for is not sold", async () => {
+    const { ports, models } = appHarness([QUOTE]);
+    const session = await started(ports);
+    await session.send("Build a timer", { appModel: "fast-chat:app" });
+    expect(models).toEqual([]);
+    expect(session.getState().messages).toEqual([]);
+  });
+});
 
 describe("chat session: price and receipt", () => {
   it("shows the quote before any message is sent", async () => {
@@ -354,6 +467,24 @@ describe("chat session: never pays twice", () => {
     expect(lastMessage(session.getState())?.status).toBe("done");
   });
 
+  it("keeps an unconfirmed payment on screen: no new chat until it settles", async () => {
+    const { ports } = harness({
+      pay: () => Promise.resolve(STALLED),
+      waits: [REACHED],
+    });
+    const session = await started(ports);
+    const firstChat = session.getState().chatId;
+    await session.send("Hello");
+    expect(session.getState().hasPending).toBe(true);
+    expect(session.newChat()).toBe(false);
+    expect(session.openChat("old", [])).toBe(false);
+    expect(session.getState().chatId).toBe(firstChat);
+    await session.checkAgain();
+    expect(session.newChat()).toBe(true);
+    expect(session.getState().chatId).not.toBe(firstChat);
+    expect(session.getState().messages).toEqual([]);
+  });
+
   it("pays nothing and asks for no invoice when the channel holds less than the price", async () => {
     const { ports, calls, store } = harness({ balanceShannons: 0n });
     const session = await started(ports);
@@ -465,6 +596,64 @@ describe("chat session: never pays twice", () => {
     expect(lastMessage(resumed.getState())?.status).toBe("done");
   });
 
+  it("ends a reloaded payment the node never saw as not paid when the channel cannot cover it", async () => {
+    const first = harness({
+      pay: (_, onHash) => {
+        onHash(HASH);
+        return new Promise<LifecyclePayResult>(() => undefined);
+      },
+    });
+    const session = await started(first.ports);
+    void session.send("Hello");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const reloaded = harness({
+      record: first.store.record,
+      waits: [NEVER_SEEN],
+      balanceShannons: 0n,
+    });
+    const resumed = await started(reloaded.ports);
+    expect(reloaded.calls.pay).toHaveLength(0);
+    expect(reloaded.calls.wait).toEqual([HASH]);
+    expect(lastMessage(resumed.getState())?.status).toBe("no-funds");
+    expect(reloaded.store.record).toBeUndefined();
+    expect(resumed.getState().hasPending).toBe(false);
+  });
+
+  it("on reload, tries a long-expired payment the node never saw once, and lets the chat go", async () => {
+    const first = harness({ pay: () => new Promise<LifecyclePayResult>(() => undefined) });
+    const session = await started(first.ports);
+    void session.send("Hello");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const saved = first.store.record;
+    if (saved === undefined) throw new Error("nothing was saved");
+
+    const reloaded = harness({
+      record: { ...saved, askedAtMs: NOW_MS - 2 * 60 * 60_000 },
+      waits: [NEVER_SEEN],
+      pay: () => Promise.resolve({ refuse: "INVOICE_EXPIRED" }),
+    });
+    const resumed = await started(reloaded.ports);
+    expect(reloaded.calls.pay.map((input) => input.invoice)).toEqual([saved.invoice]);
+    expect(lastMessage(resumed.getState())).toMatchObject({
+      status: "refused",
+      refusal: "INVOICE_EXPIRED",
+    });
+    expect(resumed.getState().hasPending).toBe(false);
+    expect(reloaded.store.record).toBeUndefined();
+  });
+
+  it("on reload, only polls a recent payment the node never saw", async () => {
+    const first = harness({ pay: () => new Promise<LifecyclePayResult>(() => undefined) });
+    const session = await started(first.ports);
+    void session.send("Hello");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const reloaded = harness({ record: first.store.record });
+    const resumed = await started(reloaded.ports);
+    expect(reloaded.calls.pay).toHaveLength(0);
+    expect(resumed.getState().hasPending).toBe(true);
+  });
+
   it("asks for the answer again with the same payment after ANSWER_UNAVAILABLE", async () => {
     const { ports, calls } = harness({
       paidReplies: [{ unavailable: "ANSWER_UNAVAILABLE" }, answered()],
@@ -574,5 +763,179 @@ describe("chat session: spending limits", () => {
     const session = await started(ports);
     await session.send("Hello");
     expect(spending.spends).toEqual([]);
+  });
+});
+
+describe("channelBalanceShannons", () => {
+  const channel = (stateName: string, localBalance: bigint): Channel =>
+    ({ state: { state_name: stateName }, local_balance: localBalance }) as unknown as Channel;
+
+  it("counts only ready channels, so an unconfirmed funding shows nothing to spend", () => {
+    const channels = [
+      channel("ChannelReady", 50n),
+      channel("AwaitingChannelReady", 200n),
+      channel("Closed", 30n),
+    ];
+    expect(channelBalanceShannons(channels)).toBe(50n);
+  });
+});
+
+describe("chat session: workspaces", () => {
+  const AGENT_QUOTE: ChatQuote = { ...QUOTE, model: "smart-chat" };
+  const WORKSPACE: Workspace = {
+    ...PERSONAL,
+    id: "ws-crypto",
+    name: "Crypto",
+    instructions: "Explain the risks first.",
+    notes: "I follow CKB.",
+    agents: [
+      { id: "a1", name: "Market Analyst", role: "Describe what moved.", model: "smart-chat" },
+      { id: "a2", name: "Helper", role: "Help.", model: "not-sold" },
+    ],
+  };
+
+  function workspaceHarness(workspace: Workspace, options: Options = {}) {
+    const { ports, spending, calls } = harness(options);
+    const sent: { model: string; prompt: string }[] = [];
+    const workspacePorts: ChatSessionPorts = {
+      ...ports,
+      workspace: () => workspace,
+      fetchQuotes: () =>
+        Promise.resolve({ ok: { isSimulated: true, quotes: [QUOTE, AGENT_QUOTE] } }),
+      requestChat: (request) => {
+        sent.push({ model: request.model, prompt: request.prompt });
+        return ports.requestChat(request);
+      },
+    };
+    return { ports: workspacePorts, spending, calls, sent };
+  }
+
+  it("sends the workspace's instructions and notes in front, and shows only what was typed", async () => {
+    const { ports, sent, spending } = workspaceHarness(WORKSPACE);
+    const session = await started(ports);
+    await session.send("What is CKB?");
+    expect(sent[0]?.prompt).toContain("Explain the risks first.");
+    expect(sent[0]?.prompt).toContain("I follow CKB.");
+    expect(sent[0]?.prompt.endsWith("What is CKB?")).toBe(true);
+    // The paid retry sends the very prompt the token was bought for.
+    expect(sent[1]?.prompt).toBe(sent[0]?.prompt);
+    const message = lastMessage(session.getState());
+    expect(message?.prompt).toBe("What is CKB?");
+    expect(message?.workspaceId).toBe("ws-crypto");
+    expect(message?.status).toBe("done");
+    expect(spending.spends.map((spend) => (spend as TaggedSpend).workspaceId)).toEqual([
+      "ws-crypto",
+    ]);
+  });
+
+  it("adds nothing in Personal", async () => {
+    const { ports, sent } = workspaceHarness(PERSONAL);
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(sent[0]?.prompt).toBe("Hello");
+    expect(lastMessage(session.getState())?.workspaceId).toBeUndefined();
+  });
+
+  it("sends a named agent's role, to its model when that model is sold", async () => {
+    const { ports, sent } = workspaceHarness(WORKSPACE);
+    const session = await started(ports);
+    const analyst = WORKSPACE.agents[0];
+    await session.send("@Market Analyst today?", analyst === undefined ? {} : { agent: analyst });
+    expect(sent[0]?.model).toBe("smart-chat");
+    expect(sent[0]?.prompt).toContain("Describe what moved.");
+    expect(lastMessage(session.getState())?.agentName).toBe("Market Analyst");
+  });
+
+  it("keeps the picked model when the agent's model is not sold", async () => {
+    const { ports, sent } = workspaceHarness(WORKSPACE);
+    const session = await started(ports);
+    const helper = WORKSPACE.agents[1];
+    await session.send("@Helper hi", helper === undefined ? {} : { agent: helper });
+    expect(sent[0]?.model).toBe(QUOTE.model);
+  });
+
+  it("never lets the context push a message past the prompt cap", async () => {
+    const long = { ...WORKSPACE, notes: "n".repeat(PROMPT_MAX_BYTES) };
+    const { ports, sent } = workspaceHarness(long);
+    const session = await started(ports);
+    const typed = "q".repeat(PROMPT_MAX_BYTES - 100);
+    await session.send(typed);
+    expect(promptByteLength(sent[0]?.prompt ?? "")).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
+    expect(sent[0]?.prompt.endsWith(typed)).toBe(true);
+  });
+
+  it("refuses a message past the workspace's daily budget before asking for an invoice", async () => {
+    const price = QUOTE.priceShannons + QUOTE.feeShannons;
+    const budgeted = { ...WORKSPACE, dailyBudgetShannons: price + 1n };
+    const earlier: TaggedSpend = {
+      id: "earlier",
+      model: "fast-chat",
+      totalShannons: 2n,
+      atMs: NOW_MS - 1000,
+      isConfirmed: true,
+      workspaceId: "ws-crypto",
+    };
+    const { ports, sent, calls } = workspaceHarness(budgeted, { spends: [earlier] });
+    const session = await started(ports);
+    await session.send("Hello");
+    const message = lastMessage(session.getState());
+    expect(message?.status).toBe("limit-reached");
+    expect(message?.limit).toBe("WORKSPACE_BUDGET_REACHED");
+    expect(sent).toEqual([]);
+    expect(calls.pay).toEqual([]);
+  });
+
+  it("counts only the workspace's own spends against its budget", async () => {
+    const price = QUOTE.priceShannons + QUOTE.feeShannons;
+    const budgeted = { ...WORKSPACE, dailyBudgetShannons: price };
+    const elsewhere: Spend = {
+      id: "elsewhere",
+      model: "fast-chat",
+      totalShannons: price,
+      atMs: NOW_MS - 1000,
+      isConfirmed: true,
+    };
+    const { ports } = workspaceHarness(budgeted, { spends: [elsewhere] });
+    const session = await started(ports);
+    await session.send("Hello");
+    expect(lastMessage(session.getState())?.status).toBe("done");
+  });
+
+  it("sends once past the budget when asked, but never past a global limit", async () => {
+    const price = QUOTE.priceShannons + QUOTE.feeShannons;
+    const budgeted = { ...WORKSPACE, dailyBudgetShannons: 1n };
+    const waived = workspaceHarness(budgeted);
+    const session = await started(waived.ports);
+    await session.send("Hello", { isBudgetWaived: true });
+    expect(lastMessage(session.getState())?.status).toBe("done");
+
+    const limited = workspaceHarness(budgeted, {
+      limits: { dailyShannons: price - 1n, perModelShannons: new Map() },
+    });
+    const capped = await started(limited.ports);
+    await capped.send("Hello", { isBudgetWaived: true });
+    expect(lastMessage(capped.getState())?.limit).toBe("DAILY_LIMIT_REACHED");
+    expect(limited.calls.pay).toEqual([]);
+  });
+
+  it("shows a reloaded payment without the context and with its workspace", async () => {
+    const record: PendingChat = {
+      messageId: "message-1",
+      model: QUOTE.model,
+      prompt: `${CONTEXT_START}Crypto]\nNotes: x${CONTEXT_END}What is CKB?`,
+      invoice: INVOICE,
+      token: TOKEN,
+      priceUsdMicros: QUOTE.priceUsdMicros,
+      priceShannons: QUOTE.priceShannons,
+      quotedFeeShannons: QUOTE.feeShannons,
+      askedAtMs: NOW_MS,
+      paymentHash: HASH,
+      workspaceId: "ws-crypto",
+    };
+    const { ports } = workspaceHarness(WORKSPACE, { record, waits: [STALLED] });
+    const session = await started(ports);
+    const message = lastMessage(session.getState());
+    expect(message?.prompt).toBe("What is CKB?");
+    expect(message?.workspaceId).toBe("ws-crypto");
   });
 });

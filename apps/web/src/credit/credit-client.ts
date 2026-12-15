@@ -29,7 +29,7 @@ export type GetCreditResult =
 
 export type CreditQuote = {
   readonly model: string;
-  readonly kind: "chat" | "image";
+  readonly kind: "chat" | "image" | "video";
   readonly priceUsdMicros: bigint;
 };
 
@@ -155,7 +155,9 @@ function readQuote(value: unknown): CreditQuote | undefined {
   if (!isRecord(value) || typeof value.model !== "string") return undefined;
   const priceUsdMicros = readUsdCents(value.priceUsdMicros);
   if (priceUsdMicros === undefined) return undefined;
-  return { model: value.model, kind: value.kind === "image" ? "image" : "chat", priceUsdMicros };
+  // A video is sold on the image path; credit images are pictures only, so it is told apart.
+  const kind = value.media === "video" ? "video" : value.kind === "image" ? "image" : "chat";
+  return { model: value.model, kind, priceUsdMicros };
 }
 
 export async function getCreditQuotes(fetchFn: FetchFn): Promise<GetQuotesResult> {

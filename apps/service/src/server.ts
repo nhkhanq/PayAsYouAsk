@@ -6,6 +6,8 @@ import {
   formatL402Challenge,
   isPromptWithinCap,
   parseCreditKey,
+  PROMPT_MAX_BYTES,
+  syncIdOfToken,
   type L402Grant,
 } from "@payasyouask/core";
 import {
@@ -23,13 +25,21 @@ import type {
   CreditWaitCode,
   TopUpRefusalCode,
 } from "#src/credit-topups.ts";
-import type { GeneratedImage, ImageGenerator } from "#src/image-generator.ts";
+import {
+  isImageAspectRatio,
+  type GeneratedImage,
+  type ImageAspectRatio,
+  type ImageGenerator,
+} from "#src/image-generator.ts";
 import type { ImageContentRefusal, ImageJobs } from "#src/image-jobs.ts";
 import type { AuthorizeResult, ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
 import type { Logger } from "#src/logger.ts";
 import { ModerationUnavailableError, type Moderation } from "#src/moderation.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
+import { SHARE_ID_PATTERN, type ShareRefusalCode, type ShareStore } from "#src/share-store.ts";
+import type { SyncStore } from "#src/sync-store.ts";
+import type { Tool, ToolOutput } from "#src/tools.ts";
 import { clientKeyFromHeader, clientKeyOf, isLocalAddress } from "#src/client-address.ts";
 import type { ChannelRoutesResult } from "#src/channel-routes.ts";
 import type { NodeProbe, NodeReachability } from "#src/node-probe.ts";
@@ -121,10 +131,34 @@ export type ServiceServerOptions = {
   readonly credit?: CreditOptions;
   /** Checks every chat and image prompt before anything is charged; without it, none is checked. */
   readonly moderation?: Moderation;
+  /**
+   * The longest chat prompt a model name is sold for; without it, every model takes
+   * `PROMPT_MAX_BYTES`. The token binds the model, so a long prompt is paid at its own price.
+   */
+  readonly promptMaxBytesOf?: (model: string) => number;
+  /** Without it, the `/v1/shares` routes do not exist. */
+  readonly shares?: ShareStore;
+  /** Without it, `/v1/sync` does not exist. */
+  readonly sync?: SyncOptions;
+  /** Without it, the `/v1/tools` routes do not exist. */
+  readonly tools?: ToolsOptions;
+};
+
+export type SyncOptions = { readonly store: SyncStore; readonly maxBytes: number };
+
+/** Paid tools for agents: a gate and a quote book of their own, priced by tool name. */
+export type ToolsOptions = {
+  readonly gate: L402Gate;
+  readonly book: QuoteBook;
+  readonly list: readonly Tool[];
+  /** The longest a paid call may run before it is answered as not served yet. */
+  readonly runTimeoutMs?: number;
 };
 
 const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 3000;
-const CHAT_BODY_MAX_BYTES = 16 * 1024;
+const BODY_MAX_BYTES = 16 * 1024;
+// An app-building prompt carries a project's files; JSON escaping can more than double its bytes.
+const CHAT_BODY_MAX_BYTES = 256 * 1024;
 const RETRY_AFTER_SEC = 2;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
@@ -132,7 +166,25 @@ const OPERATOR_DAYS = { min: 1, max: 31, fallback: 7 };
 // A served free try is remembered, without its answer, for a retry with the same Idempotency-Key.
 const FREE_TRY_REPLAY_MS = 600_000;
 const MAX_FREE_TRY_REPLAYS = 10_000;
+// A page of up to 512 KiB, JSON-escaped.
+const SHARE_BODY_MAX_BYTES = 2 * 1024 * 1024;
+const SHARE_PATH_PATTERN = /^\/v1\/shares\/([^/]+)$/;
+// The page is someone's own code: it runs with no origin, so it can read nothing of this site.
+const SHARE_POLICY =
+  "sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads";
+const SHARE_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": SHARE_POLICY,
+  "referrer-policy": "no-referrer",
+  "x-robots-tag": "noindex",
+  "cache-control": "no-store",
+} as const;
 const IMAGE_PATH_PATTERN = /^\/v1\/images\/(?:0x)?([0-9a-f]{64})(\/content)?$/;
+const TOOL_PATH_PATTERN = /^\/v1\/tools\/([a-z0-9-]{1,64})$/;
+const DEFAULT_TOOL_RUN_TIMEOUT_MS = 60_000;
+const TOOL_UNAVAILABLE_MESSAGE =
+  "Paid, but the tool could not run. Send the same request with the same Authorization again; " +
+  "it is not charged twice.";
 const CONFIRM_PATH_PATTERN = /^\/v1\/credit\/topups\/(0x[0-9a-f]{64})\/confirm$/;
 const CREDIT_SCHEME = "Credit ";
 const USD_CENTS_PATTERN = /^\d{1,7}$/;
@@ -175,6 +227,64 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
     "cache-control": "no-store",
   });
   response.end(JSON.stringify(body));
+}
+
+const SYNC_AUTH_PATTERN = /^Sync ([A-Za-z0-9_-]{43})$/;
+const SYNC_VERSION_PATTERN = /^\d{1,9}$/;
+const SYNC_REFUSAL_STATUS = {
+  SYNC_VERSION_CONFLICT: 409,
+  SYNC_RATE_LIMITED: 429,
+  SYNC_FULL: 507,
+} as const;
+
+// A sealed snapshot is opaque bytes: the service checks the token's form, the size and the version.
+async function syncRoute(
+  sync: SyncOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+  logger: Logger,
+): Promise<void> {
+  const token = SYNC_AUTH_PATTERN.exec(request.headers.authorization ?? "")?.[1];
+  const id = token === undefined ? undefined : syncIdOfToken(token);
+  if (id === undefined) {
+    sendJson(response, 401, { error: "SYNC_TOKEN_INVALID" });
+    return;
+  }
+  if (request.method === "GET") {
+    const record = sync.store.get(id);
+    response.writeHead(record === undefined ? 204 : 200, {
+      "content-type": "application/octet-stream",
+      "cache-control": "no-store",
+      "x-sync-version": String(record?.version ?? 0),
+    });
+    response.end(record === undefined ? undefined : Buffer.from(record.bytes));
+    return;
+  }
+  const base = request.headers["x-sync-base-version"];
+  if (typeof base !== "string" || !SYNC_VERSION_PATTERN.test(base)) {
+    sendJson(response, 400, { error: "SYNC_VERSION_INVALID" });
+    return;
+  }
+  const body = await readBody(request, sync.maxBytes);
+  if (body === undefined) {
+    sendJson(response, 413, { error: "SYNC_TOO_LARGE" });
+    return;
+  }
+  if (body.length === 0) {
+    sendJson(response, 400, { error: "SYNC_EMPTY" });
+    return;
+  }
+  const result = sync.store.put(id, Number(base), new Uint8Array(body), Date.now());
+  if ("refuse" in result) {
+    logger.info("sync refused", { code: result.refuse, record: id.slice(0, 8) });
+    sendJson(response, SYNC_REFUSAL_STATUS[result.refuse], {
+      error: result.refuse,
+      ...("version" in result ? { version: result.version } : {}),
+    });
+    return;
+  }
+  logger.info("synced", { record: id.slice(0, 8), version: result.ok.version, bytes: body.length });
+  sendJson(response, 200, { version: result.ok.version });
 }
 
 type Reply = {
@@ -322,6 +432,8 @@ const quoteView = (quote: Quote) => ({
   model: quote.model,
   // An image has no output tokens, so a model capped at none is an image model.
   kind: quote.outputCapTokens === 0 ? "image" : "chat",
+  // A video is sold on the image path; a client that knows videos shows it as one.
+  ...(quote.videoSeconds === undefined ? {} : { media: "video", videoSeconds: quote.videoSeconds }),
   priceUsdMicros: String(quote.priceUsdMicros),
   priceShannons: String(quote.priceShannons),
   // An estimate of the reseller's routing fee, paid on top of the invoice by the payer's node.
@@ -346,12 +458,44 @@ function quotesReply(book: QuoteBook, model: string | null): Reply {
 
 const bodyRefusal = (code: BodyRefusalCode): Reply => ({ status: 400, body: { error: code } });
 
-async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
+const SHARE_REFUSAL_STATUS: Readonly<Record<ShareRefusalCode, number>> = {
+  SHARE_TOO_LARGE: 413,
+  SHARE_RATE_LIMITED: 429,
+  SHARE_STORE_FULL: 503,
+};
+
+// What moderation reads of a shared page: its visible text, without markup, scripts or styles.
+export function visibleTextOf(html: string): string {
+  return html
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, PROMPT_MAX_BYTES);
+}
+
+// A fixed label, so nobody takes a shared page for this site's own.
+const SHARE_LABEL =
+  '<div data-shared-app-label="" style="all:initial;position:fixed;left:8px;bottom:8px;z-index:2147483647;' +
+  "padding:4px 10px;border-radius:999px;background:rgba(17,17,16,.82);color:#fff;" +
+  'font:12px/1.4 system-ui,sans-serif">A user-made app, shared for a few days. Not PayAsYouAsk itself.</div>';
+
+export function withShareLabel(html: string): string {
+  const end = html.toLowerCase().lastIndexOf("</body>");
+  return end === -1
+    ? `${html}${SHARE_LABEL}`
+    : `${html.slice(0, end)}${SHARE_LABEL}${html.slice(end)}`;
+}
+
+async function readBody(
+  request: IncomingMessage,
+  maxBytes: number = BODY_MAX_BYTES,
+): Promise<Buffer | undefined> {
   const chunks: Buffer[] = [];
   let sizeBytes = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     sizeBytes += chunk.length;
-    if (sizeBytes > CHAT_BODY_MAX_BYTES) return undefined;
+    if (sizeBytes > maxBytes) return undefined;
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -492,8 +636,12 @@ function challengeReply(
   };
 }
 
-// A use is priced at the prompt cap, so a longer prompt is refused before anything is charged.
-function parseChatRequest(body: Buffer): ChatRequest | "BODY_INVALID" | "PROMPT_TOO_LONG" {
+// A use is priced at its model's prompt cap, so a longer prompt is refused before anything is
+// charged.
+function parseChatRequest(
+  body: Buffer,
+  promptMaxBytesOf: (model: string) => number = () => PROMPT_MAX_BYTES,
+): ChatRequest | "BODY_INVALID" | "PROMPT_TOO_LONG" {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body.toString("utf8"));
@@ -504,7 +652,18 @@ function parseChatRequest(body: Buffer): ChatRequest | "BODY_INVALID" | "PROMPT_
   if (typeof parsed !== "object" || parsed === null) return "BODY_INVALID";
   const { model, prompt } = parsed as Record<string, unknown>;
   if (typeof model !== "string" || typeof prompt !== "string") return "BODY_INVALID";
-  return isPromptWithinCap(prompt) ? { model, prompt } : "PROMPT_TOO_LONG";
+  return isPromptWithinCap(prompt, promptMaxBytesOf(model)) ? { model, prompt } : "PROMPT_TOO_LONG";
+}
+
+/** The image's shape, if the body names one; part of the body, so bound to its request hash. */
+function aspectRatioOf(body: Buffer): ImageAspectRatio | undefined | "BODY_INVALID" {
+  const parsed: unknown = JSON.parse(body.toString("utf8"));
+  const value =
+    typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>).aspectRatio
+      : undefined;
+  if (value === undefined) return undefined;
+  return isImageAspectRatio(value) ? value : "BODY_INVALID";
 }
 
 type CreditRefusalCode = TopUpRefusalCode | ConfirmRefusalCode | SpendRefusalCode;
@@ -938,6 +1097,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
     const imageRequest = parseChatRequest(body);
     if (typeof imageRequest === "string") return bodyRefusal(imageRequest);
+    const aspectRatio = aspectRatioOf(body);
+    if (aspectRatio === "BODY_INVALID") return bodyRefusal(aspectRatio);
     const refused = await screenPrompt(imageRequest.prompt, logger);
     if (refused !== undefined) return refused;
     const client = clientOf(request, logger);
@@ -956,7 +1117,11 @@ export function createServiceServer(options: ServiceServerOptions): Server {
         { creditKey, model: imageRequest.model, ...(client === undefined ? {} : { client }) },
         async (use) => {
           const generated = await images.generate(
-            { model: use.model, prompt: imageRequest.prompt },
+            {
+              model: use.model,
+              prompt: imageRequest.prompt,
+              ...(aspectRatio === undefined ? {} : { aspectRatio }),
+            },
             controller.signal,
           );
           // The caller left or the time ran out: an image nobody receives is not charged.
@@ -1003,14 +1168,56 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     return SERVED;
   };
 
+  const createShare = async (
+    shares: ShareStore,
+    request: IncomingMessage,
+    logger: Logger,
+  ): Promise<Reply> => {
+    const body = await readBody(request, SHARE_BODY_MAX_BYTES);
+    if (body === undefined) return { status: 413, body: { error: "SHARE_TOO_LARGE" } };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body.toString("utf8"));
+    } catch {
+      // Not JSON is a client error, answered as BODY_INVALID.
+      return bodyRefusal("BODY_INVALID");
+    }
+    const html =
+      typeof parsed === "object" && parsed !== null
+        ? (parsed as Record<string, unknown>).html
+        : undefined;
+    if (typeof html !== "string" || html.trim() === "") return bodyRefusal("BODY_INVALID");
+    const text = visibleTextOf(html);
+    const refused = text === "" ? undefined : await screenPrompt(text, logger);
+    if (refused !== undefined) return refused;
+    const result = shares.put(html, clientOf(request, logger));
+    if ("refuse" in result) {
+      logger.info("share refused", { code: result.refuse });
+      return { status: SHARE_REFUSAL_STATUS[result.refuse], body: { error: result.refuse } };
+    }
+    logger.info("app shared", { shareId: result.ok.id });
+    return { status: 201, body: result.ok };
+  };
+
+  const serveShare = (shares: ShareStore, response: ServerResponse, id: string): void => {
+    const share = SHARE_ID_PATTERN.test(id) ? shares.get(id) : undefined;
+    if (share === undefined) {
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      response.end("This shared app has expired or never existed.");
+      return;
+    }
+    response.writeHead(200, SHARE_HEADERS);
+    response.end(withShareLabel(share.html));
+  };
+
   const chat = async (
     request: IncomingMessage,
     response: ServerResponse,
     logger: Logger,
   ): Promise<Reply | Sent> => {
-    const body = await readBody(request);
+    const body = await readBody(request, CHAT_BODY_MAX_BYTES);
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
-    const parsed = parseChatRequest(body);
+    const parsed = parseChatRequest(body, options.promptMaxBytesOf);
     if (typeof parsed === "string") return bodyRefusal(parsed);
     const { authorization } = request.headers;
     const chatRequest = {
@@ -1105,6 +1312,8 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
     const imageRequest = parseChatRequest(body);
     if (typeof imageRequest === "string") return bodyRefusal(imageRequest);
+    const aspectRatio = aspectRatioOf(body);
+    if (aspectRatio === "BODY_INVALID") return bodyRefusal(aspectRatio);
     const header = request.headers["idempotency-key"];
     const idempotencyKey = header === undefined ? undefined : String(header);
     if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
@@ -1115,6 +1324,7 @@ export function createServiceServer(options: ServiceServerOptions): Server {
     const client = clientOf(request, logger);
     const result = await images.challenge({
       ...imageRequest,
+      ...(aspectRatio === undefined ? {} : { aspectRatio }),
       bodyHash: createHash("sha256").update(body).digest("hex"),
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       ...(client === undefined ? {} : { client }),
@@ -1141,6 +1351,106 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       ...(result.simulated === true ? { "x-simulated": "true" } : {}),
     });
     response.end(result.ok.bytes);
+  };
+
+  const toolsList = (tools: ToolsOptions): Reply => {
+    const listed = tools.book.list();
+    if ("refuse" in listed) return rateReply(listed.refuse);
+    const quoteOf = new Map(listed.ok.map((quote) => [quote.model, quote]));
+    return {
+      status: 200,
+      body: {
+        simulated: tools.book.isSimulated,
+        tools: tools.list.flatMap((tool) => {
+          const quote = quoteOf.get(tool.name);
+          if (quote === undefined) return [];
+          // `model` is the name the payment token is bound to, as in a chat quote.
+          return [
+            {
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
+              ...quoteView(quote),
+              kind: "tool",
+            },
+          ];
+        }),
+      },
+    };
+  };
+
+  const callTool = async (
+    tools: ToolsOptions,
+    name: string,
+    request: IncomingMessage,
+    response: ServerResponse,
+    logger: Logger,
+  ): Promise<Reply> => {
+    const tool = tools.list.find((candidate) => candidate.name === name);
+    if (tool === undefined || !tools.book.has(name)) {
+      return { status: 404, body: { error: "TOOL_UNKNOWN" } };
+    }
+    const body = await readBody(request);
+    if (body === undefined) return bodyRefusal("BODY_TOO_LARGE");
+    let input: unknown;
+    try {
+      input = body.length === 0 ? {} : JSON.parse(body.toString("utf8"));
+    } catch {
+      // Not JSON is a client error, answered as BODY_INVALID.
+      return bodyRefusal("BODY_INVALID");
+    }
+    const { authorization } = request.headers;
+    // Before any invoice: a refused input is never charged.
+    const prepared = await tool.prepare(input, authorization === undefined ? "quote" : "paid");
+    if ("refuse" in prepared) {
+      logger.info("tool input refused", { tool: name, code: prepared.refuse });
+      return { status: 400, body: { error: prepared.refuse, message: prepared.message } };
+    }
+    if (authorization !== undefined) {
+      const controller = new AbortController();
+      response.on("close", () => {
+        if (!response.writableFinished) controller.abort();
+      });
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(tools.runTimeoutMs ?? DEFAULT_TOOL_RUN_TIMEOUT_MS),
+      ]);
+      let result: AuthorizeResult<ToolOutput>;
+      try {
+        result = await tools.gate.authorize({ authorization, model: name }, () =>
+          prepared.ok.run(signal),
+        );
+      } catch (error) {
+        // The gate has released the token: the same Authorization is served on a retry.
+        logger.warn("tool call not served", { tool: name, error });
+        return {
+          status: 503,
+          body: { error: "TOOL_UNAVAILABLE", message: TOOL_UNAVAILABLE_MESSAGE },
+          headers: { "retry-after": String(RETRY_AFTER_SEC) },
+        };
+      }
+      if ("wait" in result) return waitReply(result.wait);
+      if ("refuse" in result) {
+        logger.info("payment refused", { tool: name, code: result.refuse });
+        return { status: 401, body: { error: result.refuse } };
+      }
+      const paymentHash = Buffer.from(result.grant.paymentHash).toString("hex");
+      logger.info("tool call served", { tool: name, paymentHash });
+      return { status: 200, body: { tool: name, paymentHash, output: result.ok } };
+    }
+    const keyHeader = request.headers["idempotency-key"];
+    const idempotencyKey = keyHeader === undefined ? undefined : String(keyHeader);
+    if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+      return bodyRefusal("IDEMPOTENCY_KEY_INVALID");
+    }
+    const client = clientOf(request, logger);
+    const result = await tools.gate.challenge({
+      model: name,
+      bodyHash: createHash("sha256").update(body).digest("hex"),
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      ...(client === undefined ? {} : { client }),
+    });
+    return challengeReply(result, logger, false, now());
   };
 
   const creditRoute = async (
@@ -1195,6 +1505,23 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       sendJson(response, node === "reachable" ? 200 : 503, { service: "ok", node });
       return;
     }
+    const { sync } = options;
+    if (sync !== undefined && path === "/v1/sync") {
+      if (request.method === "GET" || request.method === "PUT") {
+        await syncRoute(sync, request, response, logger);
+        return;
+      }
+    }
+    const { shares } = options;
+    if (shares !== undefined && request.method === "POST" && path === "/v1/shares") {
+      send(response, await createShare(shares, request, logger));
+      return;
+    }
+    const sharePath = SHARE_PATH_PATTERN.exec(path);
+    if (shares !== undefined && request.method === "GET" && sharePath?.[1] !== undefined) {
+      serveShare(shares, response, sharePath[1]);
+      return;
+    }
     const imagePath = IMAGE_PATH_PATTERN.exec(path);
     if (images !== undefined && request.method === "GET" && imagePath?.[1] !== undefined) {
       if (imagePath[2] !== undefined) {
@@ -1203,6 +1530,16 @@ export function createServiceServer(options: ServiceServerOptions): Server {
       }
       const view = images.status(imagePath[1]);
       sendJson(response, view === undefined ? 404 : 200, view ?? { error: "JOB_UNKNOWN" });
+      return;
+    }
+    const { tools } = options;
+    if (tools !== undefined && request.method === "GET" && path === "/v1/tools") {
+      send(response, toolsList(tools));
+      return;
+    }
+    const toolName = TOOL_PATH_PATTERN.exec(path)?.[1];
+    if (tools !== undefined && request.method === "POST" && toolName !== undefined) {
+      send(response, await callTool(tools, toolName, request, response, logger));
       return;
     }
     const { credit } = options;

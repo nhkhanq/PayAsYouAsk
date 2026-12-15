@@ -10,16 +10,21 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke:release": "node src/smoke/release-smoke.ts"
   },
   "dependencies": {
+    "@ant-design/x": "2.10.0",
     "@ckb-ccc/core": "1.23.0",
     "@joyid/common": "0.2.2",
     "@nervosnetwork/fiber-js": "0.10.1",
     "@payasyouask/core": "workspace:*",
     "@payasyouask/fiber": "workspace:*",
+    "antd": "6.7.2",
+    "docx": "9.16.2",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "sucrase": "3.35.1"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
@@ -27,6 +32,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "axe-core": "4.14.1",
+    "fflate": "0.8.3",
     "jsdom": "29.1.1",
     "vite": "8.3.8",
     "vitest": "5.1.0"

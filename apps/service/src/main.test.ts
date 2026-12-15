@@ -181,7 +181,8 @@ describe("service entry point", () => {
       const response = await fetch(`http://127.0.0.1:${String(port)}/health`);
       expect(response.status).toBe(503);
       expect(await response.json()).toEqual({ service: "ok", node: "unreachable" });
-      const started = JSON.parse(stdout.split("\n")[0] ?? "") as unknown;
+      const startedLine = stdout.split("\n").find((line) => line.includes("service started"));
+      const started = JSON.parse(startedLine ?? "") as unknown;
       expect(started).toMatchObject({ level: "info", msg: "service started", port });
       expect(stdout).not.toContain(TEST_RPC_TOKEN);
       expect(stdout).not.toContain(TEST_ROOT_KEY_HEX);
@@ -246,6 +247,7 @@ describe("service entry point", () => {
         SERVICE_PORT: String(port),
         USAGE_FILE: join(dir, "usage.json"),
         USED_TOKENS_FILE: usedTokensFile,
+        SHARE_DIR: join(dir, "shares"),
       },
       stdio: "pipe",
     });

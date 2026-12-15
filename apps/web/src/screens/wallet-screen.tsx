@@ -1,5 +1,6 @@
+import { Button, Input, Modal, Typography } from "antd";
 import type { ccc } from "@ckb-ccc/core";
-import { formatCkb, SHANNONS_PER_CKB } from "@payasyouask/core";
+import { formatCkb, ONE_WAY_CHANNEL_RESERVE_SHANNONS, SHANNONS_PER_CKB } from "@payasyouask/core";
 import type {
   Channel,
   NodeLockResult,
@@ -11,8 +12,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { JSX, ReactNode, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
 import { useBackupState, type BackupState } from "#src/components/backup-prompt.tsx";
-import { Icon, type IconName } from "#src/components/icon.tsx";
-import { LogoMark } from "#src/components/logo.tsx";
+import { Icon } from "#src/components/icon.tsx";
+import { PasswordInput } from "#src/components/password-input.tsx";
 import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
@@ -26,7 +27,10 @@ import {
   type NodeRuntime,
   type NodeStatus,
 } from "#src/node/node-runtime.ts";
+import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
+import { getPageChatSession } from "#src/chat/use-chat-session.ts";
 import { channelFunds } from "#src/images/image-session.ts";
+import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
 import { pageResellerNode } from "#src/reseller-node.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/wallet-screen.module.css";
@@ -39,6 +43,11 @@ import {
   type FundingSession,
   type FundOutcome,
 } from "#src/wallet/fund-from-joyid.ts";
+import {
+  freeCoinsDepsOf,
+  prepareFreeCoins,
+  type FreeOutcome,
+} from "#src/wallet/free-joyid-coins.ts";
 import {
   connectJoyId,
   isInstalledApp,
@@ -78,6 +87,12 @@ import {
   type WithdrawRefusalCode,
 } from "#src/wallet/withdraw.ts";
 import { PageHeader } from "#src/components/page-header.tsx";
+import { PAGE_SYNC_CONTROLS } from "#src/sync/page-sync.ts";
+import {
+  SyncSection,
+  useSyncControlsStatus,
+  type SyncControls,
+} from "#src/screens/sync-section.tsx";
 
 export type WalletServices = {
   readonly runtime: Pick<NodeRuntime, "getStatus" | "subscribe" | "stop">;
@@ -100,9 +115,12 @@ export type WalletServices = {
   readonly saveFile: (bytes: Uint8Array, name: string) => void;
   readonly reload: () => void;
   readonly nowMs: () => number;
+  /** What paid uses may spend a day and per model; checked before every paid message. */
+  readonly limits?: { readonly store: SpendingStore; readonly models: () => readonly string[] };
   readonly intervals: WalletIntervals;
   /** Absent when the reseller's node is not configured: funding from JoyID is unavailable. */
   readonly funding?: FundFromJoyIdDeps;
+  readonly sync?: SyncControls;
 };
 
 export type WalletIntervals = { readonly resumeDelayMs: number; readonly sweep: SweepIntervals };
@@ -181,8 +199,17 @@ function createPageServices(): WalletServices {
     return pageCkbClient;
   };
   const funding = pageFunding(runtime, ckbClient);
+  const session = getPageChatSession();
   return {
     ...(funding === undefined ? {} : { funding }),
+    sync: PAGE_SYNC_CONTROLS,
+    limits: {
+      store: getPageSpendingStore(),
+      models: () => {
+        const { quote } = session.getState();
+        return quote.kind === "ready" ? quote.quotes.map((listed) => listed.model) : [];
+      },
+    },
     runtime,
     channelOps: () => runtime.lifecycle()?.channelOps(),
     store: getPageNodeStore(),
@@ -241,7 +268,7 @@ function Result(props: {
   );
 }
 
-type SheetId = "fund" | "withdraw" | "backup" | "restore" | "clear";
+type SheetId = "fund" | "withdraw" | "backup" | "restore" | "clear" | "limits" | "sync";
 
 const SHEET_TITLES: Readonly<Record<SheetId, string>> = {
   fund: "fund-title",
@@ -249,37 +276,50 @@ const SHEET_TITLES: Readonly<Record<SheetId, string>> = {
   backup: "backup-title",
   restore: "restore-title",
   clear: "clear-title",
+  limits: "limits-title",
+  sync: "sync-title",
 };
 
 const NODE_ID_SHOWN_CHARS = 10;
 
 function ActionTile(props: {
-  readonly icon: IconName;
   readonly label: string;
+  readonly isMain?: boolean;
   readonly href?: string;
   readonly onOpen?: () => void;
 }): JSX.Element {
-  const content = (
-    <>
-      <span className={styles.actionIcon}>
-        <Icon name={props.icon} size={22} />
-      </span>
-      <span>{props.label}</span>
-    </>
+  return (
+    <Button
+      block
+      size="large"
+      shape="round"
+      type={props.isMain === true ? "primary" : "default"}
+      className={classNames(styles.action)}
+      {...(props.href === undefined
+        ? { "aria-haspopup": "dialog" as const, onClick: props.onOpen }
+        : { href: props.href })}
+    >
+      {props.label}
+    </Button>
   );
-  return props.href === undefined ? (
-    <button type="button" className={styles.action} aria-haspopup="dialog" onClick={props.onOpen}>
-      {content}
-    </button>
-  ) : (
-    <a className={styles.action} href={props.href}>
-      {content}
-    </a>
+}
+
+function SyncRow(props: {
+  readonly controls: SyncControls;
+  readonly onOpen: () => void;
+}): JSX.Element {
+  const { t } = useI18n();
+  const isOn = useSyncControlsStatus(props.controls).state !== "off";
+  return (
+    <SafetyRow
+      label={t("wallet.safety.sync")}
+      badge={{ text: t(isOn ? "wallet.safety.syncOn" : "wallet.safety.syncOff"), isDone: isOn }}
+      onOpen={props.onOpen}
+    />
   );
 }
 
 function SafetyRow(props: {
-  readonly icon: IconName;
   readonly label: string;
   readonly badge?: { readonly text: string; readonly isDone: boolean };
   readonly isDanger?: boolean;
@@ -293,9 +333,6 @@ function SafetyRow(props: {
         aria-haspopup="dialog"
         onClick={props.onOpen}
       >
-        <span className={styles.rowIcon}>
-          <Icon name={props.icon} size={20} />
-        </span>
         <span className={styles.rowLabel}>{props.label}</span>
         {props.badge !== undefined && (
           <span className={classNames(styles.badge, props.badge.isDone && styles.badgeDone)}>
@@ -360,7 +397,6 @@ export function WalletScreen({
     <section className={styles.screen}>
       <PageHeader title={t("wallet.title")} />
       <div className={styles.card}>
-        <LogoMark size={140} className={styles.cardMark} />
         <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
         {balance === undefined ? (
           <>
@@ -380,14 +416,13 @@ export function WalletScreen({
       </div>
       <ul className={styles.actions} aria-label={t("wallet.actions")}>
         <li>
-          <ActionTile icon="ticket" label={t("wallet.action.redeem")} href={routeHref("redeem")} />
+          <ActionTile isMain label={t("wallet.action.redeem")} href={routeHref("redeem")} />
         </li>
         <li>
-          <ActionTile icon="gift" label={t("wallet.action.gift")} href={routeHref("gift")} />
+          <ActionTile label={t("wallet.action.gift")} href={routeHref("gift")} />
         </li>
         <li>
           <ActionTile
-            icon="bolt"
             label={t("wallet.action.fund")}
             onOpen={() => {
               setSheet("fund");
@@ -396,7 +431,6 @@ export function WalletScreen({
         </li>
         <li>
           <ActionTile
-            icon="withdraw"
             label={t("wallet.action.withdraw")}
             onOpen={() => {
               setSheet("withdraw");
@@ -411,7 +445,6 @@ export function WalletScreen({
         <ul className={styles.rows}>
           {node !== undefined && (
             <SafetyRow
-              icon="shield"
               label={t("wallet.safety.backup")}
               badge={
                 hasBackupFor(backup.mark, node)
@@ -423,8 +456,23 @@ export function WalletScreen({
               }}
             />
           )}
+          {services.limits === undefined ? null : (
+            <SafetyRow
+              label={t("limits.title")}
+              onOpen={() => {
+                setSheet("limits");
+              }}
+            />
+          )}
+          {services.sync === undefined ? null : (
+            <SyncRow
+              controls={services.sync}
+              onOpen={() => {
+                setSheet("sync");
+              }}
+            />
+          )}
           <SafetyRow
-            icon="restore"
             label={t("wallet.safety.restore")}
             onOpen={() => {
               setSheet("restore");
@@ -432,7 +480,6 @@ export function WalletScreen({
           />
           {node !== undefined && (
             <SafetyRow
-              icon="trash"
               label={t("wallet.safety.remove")}
               isDanger
               onOpen={() => {
@@ -456,6 +503,21 @@ export function WalletScreen({
       <Sheet {...sheetProps("restore")}>
         <RestoreSection services={services} />
       </Sheet>
+      {services.limits === undefined ? null : (
+        <Sheet {...sheetProps("limits")}>
+          <SpendingLimitsSection
+            store={services.limits.store}
+            models={services.limits.models()}
+            nowMs={services.nowMs}
+            spendsKey={sheet ?? ""}
+          />
+        </Sheet>
+      )}
+      {services.sync === undefined ? null : (
+        <Sheet {...sheetProps("sync")}>
+          <SyncSection controls={services.sync} />
+        </Sheet>
+      )}
       <Sheet {...sheetProps("clear")}>
         <ClearSection services={services} status={status} backup={backup} />
       </Sheet>
@@ -543,7 +605,10 @@ function FundSection({
 
   function start(form: HTMLFormElement): void {
     const amount = formField(form, "amount").trim();
-    const fundingShannons = WHOLE_CKB_PATTERN.test(amount) ? BigInt(amount) * SHANNONS_PER_CKB : 0n;
+    // The amount typed is what the user can spend; the channel's reserve is added on top.
+    const fundingShannons = WHOLE_CKB_PATTERN.test(amount)
+      ? BigInt(amount) * SHANNONS_PER_CKB + ONE_WAY_CHANNEL_RESERVE_SHANNONS
+      : 0n;
     setState({ kind: "opening" });
     prepareFunding(deps, fundingShannons)
       .then((prepared) => {
@@ -566,7 +631,10 @@ function FundSection({
 
   const isBusy =
     state.kind === "opening" || state.kind === "awaiting" || state.kind === "confirming";
-  const minimum = formatCkb(deps.reseller?.minFundingShannons ?? 0n).replace(/ CKB$/, "");
+  const minimumSpend = (deps.reseller?.minFundingShannons ?? 0n) - ONE_WAY_CHANNEL_RESERVE_SHANNONS;
+  const minimum = formatCkb(
+    minimumSpend > SHANNONS_PER_CKB ? minimumSpend : SHANNONS_PER_CKB,
+  ).replace(/ CKB$/, "");
 
   return (
     <section className={styles.section} aria-labelledby="fund-title">
@@ -584,8 +652,7 @@ function FundSection({
         <label className={styles.label} htmlFor="fund-amount">
           {t("fund.amount")}
         </label>
-        <input
-          className={styles.input}
+        <Input
           id="fund-amount"
           name="amount"
           inputMode="numeric"
@@ -596,9 +663,9 @@ function FundSection({
         <p className={styles.note} id="fund-reserve-note">
           {t("fund.reserveNote")}
         </p>
-        <button className={styles.button} type="submit" disabled={isBusy}>
+        <Button type="primary" htmlType="submit" disabled={isBusy}>
           {t("fund.submit")}
-        </button>
+        </Button>
       </form>
       {state.kind === "opening" && (
         <Result tone="pending" data-state="fund-opening">
@@ -615,26 +682,23 @@ function FundSection({
               {t("fund.JOYID_POPUP_BLOCKED")}
             </Result>
           )}
-          <button
-            className={styles.button}
-            type="button"
+          <Button
+            type="primary"
             data-action="fund-sign"
             onClick={() => {
               run(state.session.sign(), state.session);
             }}
           >
             {t("fund.sign")}
-          </button>
-          <button
-            className={styles.secondary}
-            type="button"
+          </Button>
+          <Button
             data-action="fund-cancel"
             onClick={() => {
               run(state.session.cancel());
             }}
           >
             {t("fund.cancel")}
-          </button>
+          </Button>
         </>
       )}
       {state.kind === "confirming" && (
@@ -648,6 +712,9 @@ function FundSection({
         </Result>
       )}
       {state.kind === "outcome" && <FundResult outcome={state.outcome} minimum={minimum} />}
+      {state.kind === "outcome" &&
+        state.outcome.kind === "refused" &&
+        state.outcome.code === "FUND_WALLET_CELLS_HELD" && <FreeCoins funding={deps} />}
     </section>
   );
 }
@@ -685,6 +752,117 @@ function FundResult(props: {
       return (
         <Result tone="refused" data-state="refused" data-code={outcome.code}>
           {t(`fund.${outcome.code}`, { amount: props.minimum })}
+        </Result>
+      );
+  }
+}
+
+type FreeState =
+  | { readonly kind: "idle" | "preparing" | "sending" | "error" }
+  | { readonly kind: "awaiting"; readonly sign: () => Promise<FreeOutcome> }
+  | { readonly kind: "outcome"; readonly outcome: FreeOutcome };
+
+const sleepMs = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+function FreeCoins({ funding }: { readonly funding: FundFromJoyIdDeps }): JSX.Element | null {
+  const { t } = useI18n();
+  const [state, setState] = useState<FreeState>({ kind: "idle" });
+  const deps = freeCoinsDepsOf(funding, sleepMs);
+  if (deps === undefined) return null;
+
+  const show = (step: Promise<FreeOutcome>): void => {
+    step
+      .then((outcome) => {
+        setState({ kind: "outcome", outcome });
+      })
+      .catch(() => {
+        // Converted to a message: a throw comes before the send, or the send was refused.
+        setState({ kind: "error" });
+      });
+  };
+  const isBusy = state.kind === "preparing" || state.kind === "sending";
+
+  return (
+    <div className={styles.form} data-state="free-coins">
+      {state.kind === "awaiting" ? (
+        <Button
+          type="primary"
+          data-action="free-sign"
+          onClick={() => {
+            setState({ kind: "sending" });
+            show(state.sign());
+          }}
+        >
+          {t("free.sign")}
+        </Button>
+      ) : (
+        <Button
+          type="primary"
+          data-action="free-coins"
+          disabled={isBusy}
+          onClick={() => {
+            setState({ kind: "preparing" });
+            prepareFreeCoins(deps)
+              .then((prepared) => {
+                if (prepared.kind === "awaiting-signature") {
+                  setState({ kind: "awaiting", sign: prepared.sign });
+                } else setState({ kind: "outcome", outcome: prepared });
+              })
+              .catch(() => {
+                // Converted to a message: nothing was signed or sent.
+                setState({ kind: "error" });
+              });
+          }}
+        >
+          {t("free.start")}
+        </Button>
+      )}
+      <p className={styles.note}>{t("free.note")}</p>
+      {state.kind === "sending" && (
+        <Result tone="pending" data-state="free-sending">
+          {t("free.sending")}
+        </Result>
+      )}
+      {state.kind === "error" && (
+        <Result tone="unknown" data-state="error">
+          {t("wallet.error")}
+        </Result>
+      )}
+      {state.kind === "outcome" && <FreeResult outcome={state.outcome} />}
+    </div>
+  );
+}
+
+function FreeResult({ outcome }: { readonly outcome: FreeOutcome }): JSX.Element | null {
+  const { t } = useI18n();
+  switch (outcome.kind) {
+    case "connect-cancelled":
+      return null;
+    case "freed":
+      return (
+        <Result tone="paid" data-state="free-done">
+          {t("free.done")}
+        </Result>
+      );
+    case "sent":
+      return (
+        <Result tone="unknown" data-state="free-sent">
+          {t("free.sent")}
+        </Result>
+      );
+    case "not-sent":
+      return (
+        <Result tone="refused" data-state="free-not-sent">
+          {t("free.notSent")}
+        </Result>
+      );
+    case "refused":
+      return (
+        <Result tone="refused" data-state="refused" data-code={outcome.code}>
+          {t(`free.${outcome.code}`)}
         </Result>
       );
   }
@@ -739,37 +917,31 @@ function BackupSection({ services }: { readonly services: WalletServices }): JSX
         <label className={styles.label} htmlFor="backup-password">
           {t("backup.password")}
         </label>
-        <input
-          className={styles.input}
+        <PasswordInput
           id="backup-password"
           name="password"
-          type="password"
           autoComplete="new-password"
           aria-describedby="backup-password-note"
-          required
         />
         <label className={styles.label} htmlFor="backup-password-again">
           {t("backup.passwordAgain")}
         </label>
-        <input
-          className={styles.input}
+        <PasswordInput
           id="backup-password-again"
           name="passwordAgain"
-          type="password"
           autoComplete="new-password"
-          required
         />
         <p className={styles.note} id="backup-password-note">
           {t("backup.passwordNote")}
         </p>
-        <button
-          className={styles.button}
-          type="submit"
+        <Button
+          type="primary"
+          htmlType="submit"
           disabled={state.kind === "saving"}
           aria-busy={state.kind === "saving"}
         >
           {t("backup.save")}
-        </button>
+        </Button>
       </form>
       {state.kind === "saving" && (
         <Result tone="pending" data-state="saving">
@@ -841,6 +1013,15 @@ function WithdrawSection(props: {
   const formRef = useRef<HTMLFormElement>(null);
   const [withdraw, setWithdraw] = useState<WithdrawState>({ kind: "idle" });
   const [sweep, setSweep] = useState<SweepState>({ kind: "idle" });
+  // Asked before a channel is closed: a close cannot be undone, and it takes the whole balance.
+  const [toConfirm, setToConfirm] = useState<{
+    readonly script: Script;
+    readonly address: string;
+  }>();
+  const inChannelShannons =
+    "phase" in status && status.phase !== "starting" && status.channels.length > 0
+      ? channelFunds(status.channels).inChannelShannons
+      : undefined;
   const onChainShannons = useOnChainShannons(services, withdraw, sweep);
 
   // A timeout is polled again, never closed or sent a second time.
@@ -898,17 +1079,34 @@ function WithdrawSection(props: {
     (withdraw.kind === "result" && withdraw.result.outcome === "timeout") ||
     (sweep.kind === "outcome" && sweep.outcome.outcome === "timeout");
   const isBusy = withdraw.kind === "closing" || sweep.kind === "sending" || isPolling;
+  // Read by the confirm dialog's handler, which can outlive the render it was made in.
+  const isBusyRef = useRef(isBusy);
+  useEffect(() => {
+    isBusyRef.current = isBusy;
+  }, [isBusy]);
   const canSweep = onChainShannons !== undefined && onChainShannons > 0n;
 
-  async function startWithdraw(): Promise<void> {
+  // The address is checked first; the channel is closed only once the user confirms.
+  async function askWithdraw(): Promise<void> {
     if (isBusy) return;
+    const parsed = await readAddress();
+    if ("refuse" in parsed) {
+      setWithdraw({ kind: "refused", code: parsed.refuse });
+      return;
+    }
+    setWithdraw({ kind: "idle" });
+    setToConfirm({ script: parsed.ok, address: parsed.address });
+  }
+
+  async function startWithdraw(confirmed: {
+    readonly script: Script;
+    readonly address: string;
+  }): Promise<void> {
+    if (isBusyRef.current) return;
+    isBusyRef.current = true;
     setWithdraw({ kind: "closing" });
     try {
-      const parsed = await readAddress();
-      if ("refuse" in parsed) {
-        setWithdraw({ kind: "refused", code: parsed.refuse });
-        return;
-      }
+      const parsed = { ok: confirmed.script, address: confirmed.address };
       const ops = services.channelOps();
       if (ops === undefined) {
         setWithdraw({ kind: "refused", code: "WITHDRAW_NO_CHANNEL" });
@@ -970,19 +1168,23 @@ function WithdrawSection(props: {
         {t("withdraw.title")}
       </h2>
       <p className={styles.note}>{t("withdraw.lead")}</p>
+      {inChannelShannons === undefined ? null : (
+        <p className={styles.note} data-withdraw-amount="">
+          {t("withdraw.amount", { amount: formatCkb(inChannelShannons) })}
+        </p>
+      )}
       <form
         ref={formRef}
         className={styles.form}
         onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
           event.preventDefault();
-          void startWithdraw();
+          void askWithdraw();
         }}
       >
         <label className={styles.label} htmlFor="withdraw-address">
           {t("withdraw.address")}
         </label>
-        <input
-          className={styles.input}
+        <Input
           id="withdraw-address"
           name="address"
           placeholder={t("withdraw.addressPlaceholder")}
@@ -991,32 +1193,58 @@ function WithdrawSection(props: {
           translate="no"
           required
         />
-        <button className={styles.button} type="submit" disabled={isBusy}>
+        <Button type="primary" htmlType="submit" disabled={isBusy}>
           {t("withdraw.submit")}
-        </button>
+        </Button>
         {canSweep && (
           <>
             <p className={styles.note} data-on-chain-shannons={String(onChainShannons)}>
               {t("sweep.lead", { amount: formatCkb(onChainShannons).replace(/ CKB$/, "") })}
             </p>
-            <button
-              className={styles.secondary}
-              type="button"
+            <Button
               disabled={isBusy}
               onClick={() => {
                 void startSweep();
               }}
             >
               {t("sweep.submit")}
-            </button>
+            </Button>
           </>
         )}
       </form>
       <WithdrawResult state={withdraw} />
       <SweepResult state={sweep} />
+      <Modal
+        open={toConfirm !== undefined}
+        title={t("withdraw.confirmTitle")}
+        okText={t("withdraw.confirmYes")}
+        cancelText={t("withdraw.confirmNo")}
+        okButtonProps={WITHDRAW_CONFIRM_BUTTON}
+        centered
+        destroyOnHidden
+        onOk={() => {
+          const confirmed = toConfirm;
+          setToConfirm(undefined);
+          if (confirmed !== undefined) void startWithdraw(confirmed);
+        }}
+        onCancel={() => {
+          setToConfirm(undefined);
+        }}
+      >
+        <Typography.Paragraph>
+          {t("withdraw.confirmBody", {
+            amount: inChannelShannons === undefined ? "" : formatCkb(inChannelShannons),
+          })}
+        </Typography.Paragraph>
+        <Typography.Paragraph className={classNames(styles.address)} copyable>
+          {toConfirm?.address ?? ""}
+        </Typography.Paragraph>
+      </Modal>
     </section>
   );
 }
+
+const WITHDRAW_CONFIRM_BUTTON = { danger: true, "data-action": "confirm-withdraw" } as const;
 
 const WITHDRAW_TONES: Readonly<Record<WithdrawalResult["outcome"], Tone>> = {
   reached: "paid",
@@ -1172,22 +1400,15 @@ function RestoreSection({ services }: { readonly services: WalletServices }): JS
         <label className={styles.label} htmlFor="restore-password">
           {t("backup.password")}
         </label>
-        <input
-          className={styles.input}
-          id="restore-password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
-        <button
-          className={styles.button}
-          type="submit"
+        <PasswordInput id="restore-password" name="password" autoComplete="current-password" />
+        <Button
+          type="primary"
+          htmlType="submit"
           disabled={state.kind === "restoring"}
           aria-busy={state.kind === "restoring"}
         >
           {t("restore.submit")}
-        </button>
+        </Button>
       </form>
       {state.kind === "result" && (
         <Result
@@ -1278,9 +1499,8 @@ function ClearSection(props: {
             />
             {t("clear.confirm")}
           </label>
-          <button
-            className={styles.danger}
-            type="button"
+          <Button
+            danger
             data-action="clear"
             disabled={!isConfirmed || state.kind === "removing"}
             aria-busy={state.kind === "removing"}
@@ -1289,7 +1509,7 @@ function ClearSection(props: {
             }}
           >
             {t("clear.submit")}
-          </button>
+          </Button>
         </>
       )}
       {state.kind === "refused" && (

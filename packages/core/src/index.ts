@@ -127,11 +127,24 @@ export {
   type SpendingLimits,
 } from "#src/spending-limits.ts";
 export {
+  APP_PROMPT_MAX_BYTES,
   formatUsdMicrosAsCents,
   INPUT_CAP_TOKENS,
+  inputCapTokensFor,
   isPromptWithinCap,
   priceFromCost,
   PROMPT_MAX_BYTES,
   promptByteLength,
   tokenCostUsdMicros,
 } from "#src/use-pricing.ts";
+export {
+  openSnapshot,
+  sealSnapshot,
+  SYNC_ID_PATTERN,
+  SYNC_NONCE_BYTES,
+  SYNC_TOKEN_PATTERN,
+  SyncInputError,
+  syncIdOfToken,
+  syncKeysOf,
+  type SyncKeys,
+} from "#src/sync-seal.ts";

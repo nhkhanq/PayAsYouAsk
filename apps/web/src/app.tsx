@@ -5,9 +5,12 @@ import { BackupPrompt, useBackupState } from "#src/components/backup-prompt.tsx"
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { listenForHandover, takeNodeHere } from "#src/node/node-handover.ts";
 import { getNodeRuntime, getPageNodeStore, PAGE_NODE_LOCK_NAME } from "#src/node/node-runtime.ts";
+import { startPageSync } from "#src/sync/page-sync.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import type { RouteId } from "#src/routes.ts";
 import { AgentScreen } from "#src/screens/agent-screen.tsx";
+import { ApiScreen } from "#src/screens/api-screen.tsx";
+import { BuildScreen } from "#src/screens/build-screen.tsx";
 import { ChatScreen } from "#src/screens/chat-screen.tsx";
 import { CreditChatScreen } from "#src/screens/credit-chat-screen.tsx";
 import { CreditImagesScreen } from "#src/screens/credit-images-screen.tsx";
@@ -20,6 +23,9 @@ import { ImagesScreen } from "#src/screens/images-screen.tsx";
 import { LandingScreen } from "#src/screens/landing-screen.tsx";
 import { RedeemScreen } from "#src/screens/redeem-screen.tsx";
 import { WalletScreen } from "#src/screens/wallet-screen.tsx";
+import { WorkspaceScreen } from "#src/screens/workspace-screen.tsx";
+import { WorkspacesScreen } from "#src/screens/workspaces-screen.tsx";
+import { AntTheme } from "#src/theme/ant-theme.tsx";
 import { useRoute } from "#src/use-route.ts";
 
 type AppRouteId = Exclude<RouteId, "home">;
@@ -28,11 +34,15 @@ const SCREENS: Readonly<Record<AppRouteId, () => JSX.Element>> = {
   chat: ChatScreen,
   images: ImagesScreen,
   agent: AgentScreen,
+  build: BuildScreen,
   wallet: WalletScreen,
+  api: ApiScreen,
   help: HelpScreen,
   gift: GiftScreen,
   redeem: RedeemScreen,
   credit: CreditScreen,
+  workspace: WorkspaceScreen,
+  workspaces: WorkspacesScreen,
 };
 
 // Where the browser cannot run the node, every use is paid from credit held by the service.
@@ -72,25 +82,25 @@ export function App(): JSX.Element {
     void runtime.start();
     // Saved redemption progress goes on wherever the app reopens, not only on the redeem screen.
     void getPageRedeemSetup().resume();
-  }, [isLanding]);
+    if (!isCreditMode) startPageSync();
+  }, [isLanding, isCreditMode]);
 
-  if (route === "home") {
-    return (
-      <I18nProvider>
-        <LandingScreen />
-      </I18nProvider>
-    );
-  }
-  const Screen = (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
+  const Screen = route === "home" ? undefined : (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
 
   return (
     <I18nProvider>
-      <AppShell route={route}>
-        <PageBackupPrompt />
-        <RouteView route={route}>
-          <Screen />
-        </RouteView>
-      </AppShell>
+      <AntTheme isLanding={Screen === undefined}>
+        {Screen === undefined ? (
+          <LandingScreen />
+        ) : (
+          <AppShell route={route}>
+            <PageBackupPrompt />
+            <RouteView route={route}>
+              <Screen />
+            </RouteView>
+          </AppShell>
+        )}
+      </AntTheme>
     </I18nProvider>
   );
 }

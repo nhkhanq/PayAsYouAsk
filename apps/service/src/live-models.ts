@@ -1,6 +1,6 @@
 import { priceFromCost } from "@payasyouask/core";
 import type { ChatRoute } from "#src/chat-gateway.ts";
-import { chatCostAtCapUsdMicros, type ChatModel } from "#src/chat-models.ts";
+import { chatCostAtCapUsdMicros, withUseVariants, type ChatModel } from "#src/chat-models.ts";
 import type { ImageGenerator } from "#src/image-generator.ts";
 import type { ImageModel } from "#src/image-models.ts";
 import {
@@ -64,6 +64,8 @@ export function createModelCatalogUpdater(options: {
   readonly curatedChat: readonly ChatModel[];
   readonly curatedImages: readonly ImageModel[];
   readonly blocked: ReadonlySet<string>;
+  /** Sold on the image path but from no image list, such as videos: never taken off sale here. */
+  readonly keptImageNames?: ReadonlySet<string>;
   readonly chatRouteFor: (model: ChatModel, onCost: (costUsd: number) => void) => ChatRoute;
   readonly imageGenerator: ImageGenerator;
   readonly fetch: typeof fetch;
@@ -166,7 +168,9 @@ export function createModelCatalogUpdater(options: {
     );
     const added: string[] = [];
     const repriced: string[] = [];
-    const removed = [...tables.imagePrices.keys()].filter((name) => !next.has(name));
+    const removed = [...tables.imagePrices.keys()].filter(
+      (name) => !next.has(name) && options.keptImageNames?.has(name) !== true,
+    );
     for (const name of removed) {
       tables.imagePrices.delete(name);
       tables.allPrices.delete(name);
@@ -206,7 +210,8 @@ export function createModelCatalogUpdater(options: {
     for (const model of models) {
       if (!disabled.has(model.name) && (await hasPassedProbe(model))) usable.push(model);
     }
-    options.onChange("chat", applyChat(usable));
+    // Probed once per model; its document and app variants are the same model with larger caps.
+    options.onChange("chat", applyChat(withUseVariants(usable)));
   };
 
   const refreshImages = async (rules: CatalogRules): Promise<void> => {
@@ -244,7 +249,9 @@ export function createModelCatalogUpdater(options: {
     return running;
   };
 
-  applyChat(options.curatedChat.filter((model) => !options.blocked.has(model.name)));
+  applyChat(
+    withUseVariants(options.curatedChat.filter((model) => !options.blocked.has(model.name))),
+  );
   applyImages(options.curatedImages.filter((model) => !options.blocked.has(model.name)));
   return { refresh, recordChatCost, recordImageCost };
 }

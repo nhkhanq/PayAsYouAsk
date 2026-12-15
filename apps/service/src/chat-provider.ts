@@ -45,3 +45,41 @@ export function createSimulatedChatProvider(): ChatProvider {
     yield { finishReason: "stop" };
   };
 }
+
+const SIMULATED_APP = [
+  "--- FILE: index.html ---",
+  "<!doctype html>",
+  '<html lang="en">',
+  "<head>",
+  '<meta charset="utf-8" />',
+  '<meta name="viewport" content="width=device-width, initial-scale=1" />',
+  "<title>Simulated app</title>",
+  "<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}button{font-size:1.25rem;padding:.75rem 1.5rem}</style>",
+  "</head>",
+  "<body>",
+  "<main>",
+  "<h1>Simulated app from the test model</h1>",
+  '<button id="count" type="button">Clicked 0 times</button>',
+  "</main>",
+  "<script>",
+  "let clicks = 0;",
+  'const button = document.getElementById("count");',
+  'button.addEventListener("click", () => { clicks += 1; button.textContent = `Clicked ${clicks} times`; });',
+  "</script>",
+  "</body>",
+  "</html>",
+  "--- END FILE ---",
+  "",
+].join("\n");
+
+export function createSimulatedAppProvider(): ChatProvider {
+  return async function* simulatedApp(_request, signal) {
+    signal.throwIfAborted();
+    for (const line of SIMULATED_APP.split(/(?<=\n)/)) {
+      yield { delta: line };
+      await Promise.resolve();
+      signal.throwIfAborted();
+    }
+    yield { finishReason: "stop" };
+  };
+}

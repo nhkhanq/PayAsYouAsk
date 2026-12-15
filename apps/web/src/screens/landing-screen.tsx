@@ -1,7 +1,7 @@
+import { Button } from "antd";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, JSX, PointerEvent, RefObject } from "react";
 import { Icon } from "#src/components/icon.tsx";
-import type { IconName } from "#src/components/icon.tsx";
 import { LogoMark, Wordmark } from "#src/components/logo.tsx";
 import { classNames } from "#src/class-names.ts";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -12,38 +12,23 @@ import styles from "#src/screens/landing-screen.module.css";
 
 type Step = {
   readonly id: "voucher" | "channel" | "ask";
-  readonly icon: IconName;
   readonly title: MessageKey;
   readonly body: MessageKey;
 };
 
 const STEPS: readonly Step[] = [
-  {
-    id: "voucher",
-    icon: "ticket",
-    title: "landing.how.voucher.title",
-    body: "landing.how.voucher.body",
-  },
-  {
-    id: "channel",
-    icon: "bolt",
-    title: "landing.how.channel.title",
-    body: "landing.how.channel.body",
-  },
-  { id: "ask", icon: "chat", title: "landing.how.ask.title", body: "landing.how.ask.body" },
+  { id: "voucher", title: "landing.how.voucher.title", body: "landing.how.voucher.body" },
+  { id: "channel", title: "landing.how.channel.title", body: "landing.how.channel.body" },
+  { id: "ask", title: "landing.how.ask.title", body: "landing.how.ask.body" },
 ];
 
-const FEATURES: readonly {
-  readonly icon: IconName;
-  readonly title: MessageKey;
-  readonly body: MessageKey;
-}[] = [
-  { icon: "shield", title: "landing.why.own.title", body: "landing.why.own.body" },
-  { icon: "chat", title: "landing.why.perUse.title", body: "landing.why.perUse.body" },
-  { icon: "images", title: "landing.why.images.title", body: "landing.why.images.body" },
-  { icon: "ticket", title: "landing.why.noCrypto.title", body: "landing.why.noCrypto.body" },
-  { icon: "receipt", title: "landing.why.receipts.title", body: "landing.why.receipts.body" },
-  { icon: "sliders", title: "landing.why.limits.title", body: "landing.why.limits.body" },
+const FEATURES: readonly { readonly title: MessageKey; readonly body: MessageKey }[] = [
+  { title: "landing.why.own.title", body: "landing.why.own.body" },
+  { title: "landing.why.perUse.title", body: "landing.why.perUse.body" },
+  { title: "landing.why.images.title", body: "landing.why.images.body" },
+  { title: "landing.why.noCrypto.title", body: "landing.why.noCrypto.body" },
+  { title: "landing.why.receipts.title", body: "landing.why.receipts.body" },
+  { title: "landing.why.limits.title", body: "landing.why.limits.body" },
 ];
 
 const MARQUEE: readonly MessageKey[] = [
@@ -57,13 +42,18 @@ const MARQUEE: readonly MessageKey[] = [
   "landing.marquee.browser",
 ];
 
-const NETWORK: readonly { readonly name: MessageKey; readonly hint: MessageKey }[] = [
+type Hop = { readonly name: MessageKey; readonly hint: MessageKey };
+
+const NODES: readonly Hop[] = [
   { name: "landing.fiber.you", hint: "landing.fiber.youHint" },
   { name: "landing.fiber.reseller", hint: "landing.fiber.resellerHint" },
   { name: "landing.fiber.service", hint: "landing.fiber.serviceHint" },
 ];
 
-const NETWORK_ICONS: readonly IconName[] = ["wallet", "bolt", "sparkle"];
+const LINKS: readonly Hop[] = [
+  { name: "landing.fiber.link.channel", hint: "landing.fiber.link.channelHint" },
+  { name: "landing.fiber.link.route", hint: "landing.fiber.link.routeHint" },
+];
 
 const STATS: readonly { readonly value: MessageKey; readonly hint: MessageKey }[] = [
   { value: "landing.fiber.stat.speed", hint: "landing.fiber.stat.speedHint" },
@@ -71,8 +61,11 @@ const STATS: readonly { readonly value: MessageKey; readonly hint: MessageKey }[
   { value: "landing.fiber.stat.cards", hint: "landing.fiber.stat.cardsHint" },
 ];
 
-const GAZE_X = 3.2;
-const GAZE_Y = 2.4;
+const SECTION_LINKS: readonly { readonly id: string; readonly key: MessageKey }[] = [
+  { id: "how", key: "landing.nav.how" },
+  { id: "why", key: "landing.nav.why" },
+  { id: "fiber", key: "landing.nav.fiber" },
+];
 
 function prefersReducedMotion(): boolean {
   return (
@@ -85,12 +78,7 @@ function delay(index: number, stepMs = 80): CSSProperties {
   return { "--delay": `${String(index * stepMs)}ms` } as CSSProperties;
 }
 
-// Reveals sections as they scroll in, tracks the scroll for parallax, and turns the mascot's
-// eyes toward the pointer. Everything is shown at once where motion is reduced.
-function useLandingMotion(
-  rootRef: RefObject<HTMLDivElement | null>,
-  gazeRef: RefObject<HTMLDivElement | null>,
-): void {
+function useLandingMotion(rootRef: RefObject<HTMLDivElement | null>): void {
   useEffect(() => {
     const root = rootRef.current;
     if (root === null) return;
@@ -114,38 +102,23 @@ function useLandingMotion(
     }
 
     let frame = 0;
-    let pointer: { x: number; y: number } | undefined;
     function paint(): void {
       frame = 0;
       if (root === null) return;
       root.style.setProperty("--scroll", String(Math.round(window.scrollY)));
       root.toggleAttribute("data-scrolled", window.scrollY > 12);
-      const gaze = gazeRef.current;
-      if (pointer === undefined || gaze === null) return;
-      const box = gaze.getBoundingClientRect();
-      const dx = (pointer.x - (box.left + box.width / 2)) / (window.innerWidth / 2);
-      const dy = (pointer.y - (box.top + box.height / 2)) / (window.innerHeight / 2);
-      const clamp = (value: number): number => Math.max(-1, Math.min(1, value));
-      gaze.style.setProperty("--look-x", `${(clamp(dx) * GAZE_X).toFixed(2)}px`);
-      gaze.style.setProperty("--look-y", `${(clamp(dy) * GAZE_Y).toFixed(2)}px`);
     }
     function schedule(): void {
       if (frame === 0) frame = requestAnimationFrame(paint);
     }
-    function onPointer(event: globalThis.PointerEvent): void {
-      pointer = { x: event.clientX, y: event.clientY };
-      schedule();
-    }
     paint();
     window.addEventListener("scroll", schedule, { passive: true });
-    if (!isStill) window.addEventListener("pointermove", onPointer, { passive: true });
     return () => {
       observer?.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", schedule);
-      window.removeEventListener("pointermove", onPointer);
     };
-  }, [rootRef, gazeRef]);
+  }, [rootRef]);
 }
 
 function useActiveStep(stepRefs: RefObject<(HTMLLIElement | null)[]>): number {
@@ -188,45 +161,65 @@ function StepScreen({ step }: { readonly step: Step["id"] }): JSX.Element {
   const { t } = useI18n();
   if (step === "voucher") {
     return (
-      <div className={styles.mockVoucher}>
-        <span className={styles.mockTicket}>
-          <Icon name="ticket" size={28} />
-        </span>
-        <span className={styles.mockLabel}>{t("landing.mock.voucher")}</span>
-        <span className={styles.mockCode} translate="no">
+      <div className={styles.appScreen}>
+        <span className={styles.screenTitle}>{t("landing.mock.redeemTitle")}</span>
+        <span className={styles.screenLabel}>{t("landing.mock.voucher")}</span>
+        <span className={styles.field} translate="no">
           {t("landing.mock.voucherCode")}
         </span>
-        <span className={styles.mockHint}>{t("landing.mock.voucherHint")}</span>
+        <span className={styles.fakeButton}>{t("landing.mock.redeem")}</span>
+        <span className={styles.screenHint}>{t("landing.mock.voucherHint")}</span>
       </div>
     );
   }
   if (step === "channel") {
     return (
-      <div className={styles.mockChannel}>
-        <span className={styles.mockRing}>
-          <LogoMark size={64} mood="think" />
+      <div className={styles.appScreen}>
+        <span className={styles.balanceCard}>
+          <span className={styles.screenLabel}>{t("landing.mock.inChannel")}</span>
+          <strong>{t("landing.mock.balance")}</strong>
         </span>
-        <span className={styles.mockLabel}>{t("landing.mock.opening")}</span>
-        <span className={styles.mockBar}>
-          <span />
-        </span>
-        <span className={styles.mockReady}>
-          <Icon name="check" size={16} />
-          {t("landing.mock.ready")}
-        </span>
+        <ol className={styles.checklist}>
+          <li data-state="done">
+            <span className={styles.tick}>
+              <Icon name="check" size={12} />
+            </span>
+            {t("landing.mock.redeemed")}
+          </li>
+          <li data-state="busy">
+            <span className={styles.tick}>
+              <Icon name="check" size={12} />
+            </span>
+            <span className={styles.checkText}>
+              {t("landing.mock.opening")}
+              <span className={styles.bar}>
+                <span />
+              </span>
+            </span>
+          </li>
+          <li data-state="next">
+            <span className={styles.tick}>
+              <Icon name="check" size={12} />
+            </span>
+            {t("landing.mock.ready")}
+          </li>
+        </ol>
       </div>
     );
   }
   return (
-    <div className={styles.mockChat}>
-      <span className={styles.mockMine}>{t("landing.mock.question")}</span>
-      <span className={styles.mockReply}>
-        <LogoMark size={26} mood="blink" />
-        <span>{t("landing.mock.answer")}</span>
+    <div className={classNames(styles.appScreen, styles.chatScreen)}>
+      <span className={styles.mine}>{t("landing.mock.question")}</span>
+      <span className={styles.reply}>{t("landing.mock.answer")}</span>
+      <span className={styles.meta}>
+        <span className={styles.paidTag}>{t("landing.mock.paid")}</span>
+        <span>{t("landing.mock.price")}</span>
       </span>
-      <span className={styles.mockPaid}>
-        <Icon name="check" size={14} />
-        {t("landing.mock.paid")}
+      <span className={styles.miniComposer}>
+        {t("landing.mock.placeholder")}
+        <span className={styles.miniSend}>
+          <Icon name="send" size={14} />
+        </span>
       </span>
     </div>
   );
@@ -236,23 +229,111 @@ function Phone({ step }: { readonly step: Step["id"] }): JSX.Element {
   const { t } = useI18n();
   return (
     <div className={styles.phone} aria-hidden="true">
-      <span className={styles.phoneNotch} />
-      <span className={styles.phoneTag}>{t("landing.mock.example")}</span>
-      <div key={step} className={styles.phoneScreen}>
-        <StepScreen step={step} />
+      <div className={styles.phoneGlass}>
+        <span className={styles.statusBar}>
+          <span>{t("landing.mock.time")}</span>
+          <span className={styles.island} />
+          <span className={styles.signal}>
+            <span />
+            <span />
+            <span />
+            <span className={styles.battery} />
+          </span>
+        </span>
+        <span className={styles.appBar}>
+          <LogoMark size={20} hasSpark={false} />
+          {BRAND_NAME}
+        </span>
+        <div key={step} className={styles.phoneScreen}>
+          <StepScreen step={step} />
+        </div>
+        <span className={styles.homeBar} />
       </div>
+      <span className={styles.phoneTag}>{t("landing.mock.example")}</span>
     </div>
+  );
+}
+
+function ProductShot(): JSX.Element {
+  const { t } = useI18n();
+  return (
+    <div className={styles.heroArt} aria-hidden="true">
+      <span className={styles.glow} />
+      <div className={styles.shot}>
+        <div className={styles.shotBar}>
+          <span className={styles.dots}>
+            <span />
+            <span />
+            <span />
+          </span>
+          <span className={styles.shotBrand}>
+            <LogoMark size={18} hasSpark={false} />
+            {BRAND_NAME}
+          </span>
+          <span className={styles.shotBalance}>{t("landing.shot.balance")}</span>
+        </div>
+        <div className={styles.shotBody}>
+          <span className={styles.mine}>{t("landing.mock.question")}</span>
+          <div className={styles.shotReply}>
+            <LogoMark size={28} hasSpark={false} />
+            <div className={styles.shotAnswer}>
+              <span>{t("landing.shot.intro")}</span>
+              <span className={styles.shotLine}>{t("landing.shot.day1")}</span>
+              <span className={styles.shotLine}>{t("landing.shot.day2")}</span>
+              <span className={styles.meta}>
+                <span className={styles.paidTag}>{t("landing.mock.paid")}</span>
+                <span>{t("landing.mock.price")}</span>
+                <span>{t("landing.shot.receipt")}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className={styles.shotComposer}>
+          <span className={styles.shotPlaceholder}>{t("landing.mock.placeholder")}</span>
+          <span className={styles.shotModel}>{t("landing.shot.model")}</span>
+          <span className={styles.miniSend}>
+            <Icon name="send" size={14} />
+          </span>
+        </div>
+      </div>
+      <span className={styles.shotTag}>{t("landing.mock.example")}</span>
+    </div>
+  );
+}
+
+function Route(): JSX.Element {
+  const { t } = useI18n();
+  return (
+    <ol className={styles.route}>
+      {NODES.map((node, index) => {
+        const link = LINKS[index];
+        return (
+          <li key={node.name} className={styles.hop} data-reveal="" style={delay(index, 140)}>
+            <span className={styles.node}>
+              <span className={styles.nodeName}>{t(node.name, { brand: BRAND_NAME })}</span>
+              <span className={styles.nodeHint}>{t(node.hint)}</span>
+            </span>
+            {link === undefined ? null : (
+              <span className={styles.link}>
+                <span className={styles.linkName}>{t(link.name)}</span>
+                <span className={styles.arrow} />
+                <span className={styles.linkHint}>{t(link.hint)}</span>
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
 export function LandingScreen(): JSX.Element {
   const { t } = useI18n();
   const rootRef = useRef<HTMLDivElement>(null);
-  const gazeRef = useRef<HTMLDivElement>(null);
   const stepRefs = useRef<(HTMLLIElement | null)[]>([]);
   const active = useActiveStep(stepRefs);
   const activeStep = STEPS[active]?.id ?? "voucher";
-  useLandingMotion(rootRef, gazeRef);
+  useLandingMotion(rootRef);
 
   useEffect(() => {
     document.title = t("landing.documentTitle", { brand: BRAND_NAME });
@@ -276,38 +357,31 @@ export function LandingScreen(): JSX.Element {
 
       <header className={styles.header}>
         <a className={styles.brand} href={routeHref("home")}>
-          <LogoMark size={32} mood="blink" />
+          <LogoMark size={32} hasSpark={false} />
           <Wordmark />
         </a>
         <nav className={styles.sections} aria-label={t("landing.nav.label")}>
-          <button
-            type="button"
-            onClick={() => {
-              scrollToSection("how");
-            }}
-          >
-            {t("landing.nav.how")}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              scrollToSection("why");
-            }}
-          >
-            {t("landing.nav.why", { brand: BRAND_NAME })}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              scrollToSection("fiber");
-            }}
-          >
-            {t("landing.nav.fiber")}
-          </button>
+          {SECTION_LINKS.map((link) => (
+            <Button
+              key={link.id}
+              type="text"
+              shape="round"
+              onClick={() => {
+                scrollToSection(link.id);
+              }}
+            >
+              {t(link.key, { brand: BRAND_NAME })}
+            </Button>
+          ))}
         </nav>
-        <a className={styles.headerCta} href={routeHref("chat")}>
+        <Button
+          type="primary"
+          shape="round"
+          href={routeHref("chat")}
+          className={classNames(styles.headerCta)}
+        >
           {t("landing.cta")}
-        </a>
+        </Button>
       </header>
 
       <main className={styles.main}>
@@ -330,42 +404,20 @@ export function LandingScreen(): JSX.Element {
             </p>
             <div className={styles.heroActions} data-reveal="" style={delay(5)}>
               {start}
-              <button
-                type="button"
-                className={styles.secondary}
+              <Button
+                size="large"
+                shape="round"
+                className={classNames(styles.secondary)}
                 onClick={() => {
                   scrollToSection("how");
                 }}
               >
                 {t("landing.hero.secondary")}
-              </button>
+              </Button>
             </div>
           </div>
 
-          <div className={styles.heroArt} aria-hidden="true">
-            <span className={styles.halo} />
-            <span className={styles.orbit} />
-            <span className={styles.orbitInner} />
-            <div className={styles.mascot} ref={gazeRef}>
-              <LogoMark size={220} mood="blink" />
-            </div>
-            <span className={classNames(styles.chip, styles.chipA)}>
-              <Icon name="check" size={16} />
-              {t("landing.hero.chip.paid")}
-            </span>
-            <span className={classNames(styles.chip, styles.chipB)}>
-              <Icon name="images" size={16} />
-              {t("landing.hero.chip.delivered")}
-            </span>
-            <span className={classNames(styles.chip, styles.chipC)}>
-              <Icon name="wallet" size={16} />
-              {t("landing.hero.chip.channel")}
-            </span>
-            <span className={classNames(styles.chip, styles.chipD)}>
-              <Icon name="receipt" size={16} />
-              {t("landing.hero.chip.receipt")}
-            </span>
-          </div>
+          <ProductShot />
         </section>
 
         <section className={styles.marquee} aria-label={t("landing.marquee.label")}>
@@ -374,10 +426,7 @@ export function LandingScreen(): JSX.Element {
               {[0, 1].map((copy) => (
                 <ul key={copy} className={styles.trackList} aria-hidden={copy === 1 || row === 1}>
                   {MARQUEE.map((key) => (
-                    <li key={key}>
-                      <Icon name="sparkle" size={16} />
-                      {t(key)}
-                    </li>
+                    <li key={key}>{t(key)}</li>
                   ))}
                 </ul>
               ))}
@@ -404,9 +453,6 @@ export function LandingScreen(): JSX.Element {
                   data-reveal=""
                 >
                   <span className={styles.stepNumber}>{String(index + 1).padStart(2, "0")}</span>
-                  <span className={styles.stepIcon}>
-                    <Icon name={step.icon} size={22} />
-                  </span>
                   <h3 className={styles.stepTitle}>{t(step.title)}</h3>
                   <p className={styles.stepBody}>{t(step.body)}</p>
                   <div className={styles.stepPhone}>
@@ -437,9 +483,7 @@ export function LandingScreen(): JSX.Element {
                 data-reveal=""
                 style={delay(index)}
               >
-                <span className={styles.featureIcon}>
-                  <Icon name={feature.icon} size={22} />
-                </span>
+                <span className={styles.featureIndex}>{String(index + 1).padStart(2, "0")}</span>
                 <h3 className={styles.featureTitle}>{t(feature.title)}</h3>
                 <p className={styles.featureBody}>{t(feature.body)}</p>
               </li>
@@ -456,22 +500,7 @@ export function LandingScreen(): JSX.Element {
               </h2>
               <p className={styles.fiberBody}>{t("landing.fiber.body")}</p>
             </div>
-            <ol className={styles.network}>
-              {NETWORK.map((node, index) => (
-                <li
-                  key={node.name}
-                  className={styles.node}
-                  data-reveal=""
-                  style={delay(index, 140)}
-                >
-                  <span className={styles.nodeIcon}>
-                    <Icon name={NETWORK_ICONS[index] ?? "sparkle"} size={24} />
-                  </span>
-                  <span className={styles.nodeName}>{t(node.name, { brand: BRAND_NAME })}</span>
-                  <span className={styles.nodeHint}>{t(node.hint)}</span>
-                </li>
-              ))}
-            </ol>
+            <Route />
             <dl className={styles.stats} aria-label={t("landing.fiber.statsLabel")}>
               {STATS.map((stat, index) => (
                 <div key={stat.value} className={styles.stat} data-reveal="" style={delay(index)}>
@@ -485,7 +514,7 @@ export function LandingScreen(): JSX.Element {
 
         <section className={styles.final} aria-labelledby="final-title">
           <div className={styles.finalPanel} data-reveal="">
-            <LogoMark size={88} mood="blink" />
+            <LogoMark size={72} hasSpark={false} />
             <h2 id="final-title" className={styles.finalTitle}>
               {t("landing.final.title")}
             </h2>
@@ -497,17 +526,18 @@ export function LandingScreen(): JSX.Element {
 
       <footer className={styles.footer}>
         <div className={styles.footerBrand}>
-          <LogoMark size={28} />
+          <LogoMark size={28} hasSpark={false} />
           <Wordmark />
           <span className={styles.footerTagline}>{t("landing.footer.tagline")}</span>
         </div>
-        <p className={styles.footerNotice}>
-          <Icon name="flask" size={14} />
-          {t("landing.footer.notice")}
-        </p>
+        <p className={styles.footerNotice}>{t("landing.footer.notice")}</p>
         <nav className={styles.footerLinks} aria-label={BRAND_NAME}>
-          <a href={routeHref("help")}>{t("landing.footer.help")}</a>
-          <a href={routeHref("redeem")}>{t("landing.footer.redeem")}</a>
+          <Button type="link" href={routeHref("help")}>
+            {t("landing.footer.help")}
+          </Button>
+          <Button type="link" href={routeHref("redeem")}>
+            {t("landing.footer.redeem")}
+          </Button>
         </nav>
       </footer>
     </div>

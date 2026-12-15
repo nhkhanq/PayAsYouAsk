@@ -4,6 +4,8 @@ import type { FetchFn } from "#src/reseller-client.ts";
 export type ChatQuote = {
   readonly model: string;
   readonly kind: "chat" | "image";
+  /** Set for a video, sold on the image path: the length of the clip the price buys. */
+  readonly videoSeconds?: number;
   readonly priceUsdMicros: bigint;
   readonly priceShannons: bigint;
   readonly feeShannons: bigint;
@@ -11,6 +13,28 @@ export type ChatQuote = {
 };
 
 export const AUTO_MODEL = "auto";
+
+/**
+ * The service sells each chat model again under this suffix for a long document: a larger answer
+ * cap, priced at that cap and bound in the token like any other.
+ */
+export const DOCUMENT_SUFFIX = ":doc";
+
+export const isDocumentModel = (model: string): boolean => model.endsWith(DOCUMENT_SUFFIX);
+
+/**
+ * The service sells some chat models again under this suffix for building apps: a prompt that
+ * carries the project's files and a larger answer cap, priced at both caps.
+ */
+export const APP_SUFFIX = ":app";
+
+export const isAppModel = (model: string): boolean => model.endsWith(APP_SUFFIX);
+
+/** The model a document or app use was sold as, so its spend counts against that model's limit. */
+export const baseModelOf = (model: string): string => {
+  if (isDocumentModel(model)) return model.slice(0, -DOCUMENT_SUFFIX.length);
+  return isAppModel(model) ? model.slice(0, -APP_SUFFIX.length) : model;
+};
 
 export type QuoteBook = { readonly isSimulated: boolean; readonly quotes: readonly ChatQuote[] };
 
@@ -29,7 +53,13 @@ export type ChatChallenge = {
 
 export type ChatLine =
   | { readonly delta: string }
-  | { readonly done: true; readonly isSimulated: boolean; readonly model?: string }
+  | {
+      readonly done: true;
+      readonly isSimulated: boolean;
+      readonly model?: string;
+      /** The answer stopped at the output cap: it is whole as paid for, but ends early. */
+      readonly isCut?: true;
+    }
   | { readonly interrupted: true };
 
 export type ChatRequest = {
@@ -87,9 +117,16 @@ function readQuote(value: unknown): ChatQuote | undefined {
   if (priceUsdMicros === undefined || priceShannons === undefined || feeShannons === undefined) {
     return undefined;
   }
+  const { media, videoSeconds } = value;
+  const isVideo =
+    media === "video" &&
+    typeof videoSeconds === "number" &&
+    Number.isSafeInteger(videoSeconds) &&
+    videoSeconds > 0;
   return {
     model: value.model,
     kind: value.kind === "image" ? "image" : "chat",
+    ...(isVideo ? { videoSeconds } : {}),
     priceUsdMicros,
     priceShannons,
     feeShannons,
@@ -196,6 +233,7 @@ function readLine(text: string): ChatLine {
       done: true,
       isSimulated: value.simulated === true,
       ...(model === undefined ? {} : { model }),
+      ...(value.finishReason === "length" ? { isCut: true as const } : {}),
     };
   }
   return INTERRUPTED;

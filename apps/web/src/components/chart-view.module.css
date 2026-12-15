@@ -1,0 +1,93 @@
+.chart {
+  margin: var(--space-3) 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+}
+
+.title {
+  margin-bottom: var(--space-2);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.axis {
+  fill: var(--text-subtle);
+  font-size: 12px;
+}
+
+.line {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.s0 {
+  color: #5fe0d3;
+  fill: #5fe0d3;
+}
+
+.s1 {
+  color: #ffd36b;
+  fill: #ffd36b;
+}
+
+.s2 {
+  color: #ff8a9c;
+  fill: #ff8a9c;
+}
+
+.s3 {
+  color: #b4a7ff;
+  fill: #b4a7ff;
+}
+
+.s4 {
+  color: #7cc4ff;
+  fill: #7cc4ff;
+}
+
+.s5 {
+  color: #6fe3a8;
+  fill: #6fe3a8;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  list-style: none;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  fill: none;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: currentcolor;
+}

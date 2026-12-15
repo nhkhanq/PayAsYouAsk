@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  APP_PROMPT_MAX_BYTES,
   formatUsdMicrosAsCents,
   INPUT_CAP_TOKENS,
+  inputCapTokensFor,
   isPromptWithinCap,
   priceFromCost,
   PROMPT_MAX_BYTES,
@@ -26,6 +28,17 @@ describe("prompt cap", () => {
 
   it("prices input above the most tokens a capped prompt can hold", () => {
     expect(INPUT_CAP_TOKENS).toBeGreaterThan(PROMPT_MAX_BYTES);
+    expect(inputCapTokensFor(PROMPT_MAX_BYTES)).toBe(INPUT_CAP_TOKENS);
+    expect(inputCapTokensFor(APP_PROMPT_MAX_BYTES)).toBeGreaterThan(APP_PROMPT_MAX_BYTES);
+  });
+
+  it("checks an app prompt against the larger cap it is sold at", () => {
+    expect(APP_PROMPT_MAX_BYTES).toBeGreaterThan(PROMPT_MAX_BYTES);
+    expect(isPromptWithinCap("a".repeat(PROMPT_MAX_BYTES + 1), APP_PROMPT_MAX_BYTES)).toBe(true);
+    expect(isPromptWithinCap("a".repeat(APP_PROMPT_MAX_BYTES), APP_PROMPT_MAX_BYTES)).toBe(true);
+    expect(isPromptWithinCap("a".repeat(APP_PROMPT_MAX_BYTES + 1), APP_PROMPT_MAX_BYTES)).toBe(
+      false,
+    );
   });
 });
 

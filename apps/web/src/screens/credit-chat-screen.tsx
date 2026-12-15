@@ -1,3 +1,4 @@
+import { Button, Input } from "antd";
 import { formatUsdMicrosAsCents } from "@payasyouask/core";
 import { useState } from "react";
 import type { JSX, SubmitEvent } from "react";
@@ -90,7 +91,7 @@ export function CreditChatScreen({
         <label className={styles.label} htmlFor="credit-chat-prompt">
           {t("credit.chat.promptLabel")}
         </label>
-        <textarea className={styles.textarea} id="credit-chat-prompt" name="prompt" required />
+        <Input.TextArea id="credit-chat-prompt" name="prompt" required />
         {quote !== undefined && (
           <p className={styles.note} data-price={quote.priceUsdMicros.toString()}>
             {t("credit.price", {
@@ -99,13 +100,13 @@ export function CreditChatScreen({
             })}
           </p>
         )}
-        <button
-          className={styles.button}
-          type="submit"
+        <Button
+          type="primary"
+          htmlType="submit"
           disabled={creditKey === undefined || quote === undefined || state.kind === "sending"}
         >
           {t("credit.chat.send")}
-        </button>
+        </Button>
       </form>
       {answer !== "" && (
         <p className={styles.answer} data-answer="">

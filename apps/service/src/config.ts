@@ -3,6 +3,7 @@ import { CHAT_MODELS, offeredChatModels } from "#src/chat-models.ts";
 import type { TopUpLimits } from "#src/credit-ledger.ts";
 import { DEFAULT_BLOCKED } from "#src/model-catalog.ts";
 import type { LedgerLimits } from "#src/usage-ledger.ts";
+import { VIDEO_MODELS } from "#src/video-models.ts";
 
 export type ServiceConfig = {
   readonly host: string;
@@ -12,21 +13,17 @@ export type ServiceConfig = {
   readonly fiberCurrency: FiberCurrency;
   readonly l402RootKey: Uint8Array;
   readonly imageHoldLimitMs: number;
-  /** A rate this old or older is refused with RATE_STALE. */
   readonly rateStaleAfterMs: number;
   readonly rateRefreshMs: number;
   readonly quoteValiditySec: number;
-  /** The reseller's routing fee in parts per million, shown on a quote as an estimate. */
   readonly resellerFeePpm: bigint;
-  /** Added to a provider model's cost at its caps to set its price. */
   readonly priceMarkupPercent: number;
-  /** Provider models follow OpenRouter's lists when on; `refreshMs` apart. */
   readonly modelCatalog: ModelCatalogConfig;
-  /** New uses pause while the provider account can spend less than this; 0 turns the pause off. */
   readonly providerCreditFloorUsdMicros: bigint;
-  /** In order: the primary source, then the fallback. Empty means a simulated rate. */
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
+  /** Google keys that answer Gemini models directly, tried in order; empty: OpenRouter answers. */
+  readonly geminiApiKeys: readonly string[];
   /** Unset: prompts are not checked before they are charged. */
   readonly moderation?: ModerationConfig;
   readonly usageFile: string;
@@ -34,8 +31,14 @@ export type ServiceConfig = {
   /** Simulated: a placeholder for the price of one large voucher until voucher sizes are set. */
   readonly creditCapUsdCents: bigint;
   readonly creditFile: string;
+  /** Where shared apps are kept, one file each, until they expire. */
+  readonly shareDir: string;
+  /** Where sealed sync snapshots are kept. */
+  readonly syncDir: string;
   readonly topUpLimits: TopUpLimits;
   readonly usageLimits: LedgerLimits;
+  /** Paid calls per tool per UTC day; 0 takes the tools off sale. Counted in memory only. */
+  readonly toolDailyCap: number;
   readonly operatorToken?: string;
   /**
    * Header a trusted proxy in front of the service sets to the caller's address, lowercase. Unset:
@@ -100,6 +103,8 @@ const FIBER_CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
 const DEFAULT_USAGE_FILE = "data/usage.json";
 const DEFAULT_USED_TOKENS_FILE = "data/used-tokens.json";
 const DEFAULT_CREDIT_FILE = "data/credit.json";
+const DEFAULT_SHARE_DIR = "data/shares";
+const DEFAULT_SYNC_DIR = "data/sync";
 const DEFAULT_CREDIT_CAP_USD_CENTS = 1000;
 const CREDIT_CAP_USD_CENTS_RANGE = { min: 1, max: 100_000 };
 // A reseller pays a top-up within seconds; these bound top-ups asked for and never paid.
@@ -112,6 +117,9 @@ const MAX_CAP = 1_000_000;
 const DEFAULT_FREE_TRIES_PER_DEVICE_PER_DAY = 5;
 const DEFAULT_FREE_TRY_DAILY_CAP = 200;
 const DEFAULT_MODEL_DAILY_CAP = 500;
+// A video costs the provider up to 40 cents, so each is capped far below the other models.
+const DEFAULT_VIDEO_DAILY_CAP = 10;
+const DEFAULT_TOOL_DAILY_CAP = 1000;
 const DEFAULT_GLOBAL_DAILY_CAP = 1000;
 // Enough for a person retrying or opening a few tabs; low enough that one client cannot fill a cap.
 const DEFAULT_UNPAID_CHALLENGES_PER_CLIENT = 10;
@@ -123,6 +131,9 @@ const MODEL_NAME_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/;
 const DEFAULT_MODERATION_BASE_URL = "https://api.openai.com/v1";
 const PROVIDER_NAME_PATTERN = /^[a-z0-9_]+$/;
 const PROVIDER_API_KEY_PATTERN = /^PROVIDER_([A-Z0-9_]+)_API_KEY$/;
+// Google API keys: `AIza...` and the newer `AQ.` form.
+const GEMINI_API_KEY_PATTERN = /^[A-Za-z0-9._-]{20,256}$/;
+const GEMINI_API_KEYS_MAX = 10;
 
 function optional(env: Env, variable: string): string | undefined {
   const value = env[variable];
@@ -277,6 +288,13 @@ function readCount(env: Env, variable: string, fallback: number): number {
 }
 
 function readModelCaps(env: Env): Map<string, number> {
+  const caps = readNamedModelCaps(env);
+  const videoCap = readCount(env, "VIDEO_DAILY_CAP", DEFAULT_VIDEO_DAILY_CAP);
+  for (const { name } of VIDEO_MODELS) if (!caps.has(name)) caps.set(name, videoCap);
+  return caps;
+}
+
+function readNamedModelCaps(env: Env): Map<string, number> {
   const caps = new Map<string, number>();
   const value = optional(env, "MODEL_DAILY_CAPS");
   if (value === undefined) return caps;
@@ -408,6 +426,24 @@ function readOperatorToken(env: Env): string | undefined {
   return value;
 }
 
+// The message names the rule broken, never a key.
+function readGeminiApiKeys(env: Env): string[] {
+  const value = optional(env, "GEMINI_API_KEYS");
+  if (value === undefined) return [];
+  const keys = value.split(",").map((key) => key.trim());
+  if (
+    keys.length > GEMINI_API_KEYS_MAX ||
+    keys.some((key) => !GEMINI_API_KEY_PATTERN.test(key)) ||
+    new Set(keys).size !== keys.length
+  ) {
+    throw invalid(
+      "GEMINI_API_KEYS",
+      `up to ${String(GEMINI_API_KEYS_MAX)} different Google API keys separated by commas`,
+    );
+  }
+  return keys;
+}
+
 function readProviderApiKeys(env: Env): Record<string, string> {
   const providerApiKeys: Record<string, string> = {};
   for (const variable of Object.keys(env)) {
@@ -457,6 +493,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const rootKey = readRootKey(env);
   const fiberCurrency = readCurrency(env);
   const providerApiKeys = readProviderApiKeys(env);
+  const geminiApiKeys = readGeminiApiKeys(env);
   const port = readPort(env);
   const imageHoldLimitMs = readImageHoldLimitMs(env);
   const rateStaleAfterSec = readWholeSeconds(
@@ -495,6 +532,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
   const secretValues = [
     rootKey.hex,
     ...Object.values(providerApiKeys),
+    ...geminiApiKeys,
     ...rateSources.map((source) => source.url),
   ];
   if (fiberRpcToken !== undefined) secretValues.push(fiberRpcToken);
@@ -516,11 +554,14 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     providerCreditFloorUsdMicros,
     rateSources,
     providerApiKeys,
+    geminiApiKeys,
     ...(moderation === undefined ? {} : { moderation }),
     usageFile: optional(env, "USAGE_FILE") ?? DEFAULT_USAGE_FILE,
     usedTokensFile: optional(env, "USED_TOKENS_FILE") ?? DEFAULT_USED_TOKENS_FILE,
     creditCapUsdCents: readCreditCapUsdCents(env),
     creditFile: optional(env, "CREDIT_FILE") ?? DEFAULT_CREDIT_FILE,
+    shareDir: optional(env, "SHARE_DIR") ?? DEFAULT_SHARE_DIR,
+    syncDir: optional(env, "SYNC_DIR") ?? DEFAULT_SYNC_DIR,
     topUpLimits: {
       unpaidPerClient: readPositiveCount(
         env,
@@ -530,6 +571,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
       unpaidMax: readPositiveCount(env, "CREDIT_UNPAID_TOPUPS_MAX", DEFAULT_UNPAID_TOPUPS_MAX),
     },
     usageLimits,
+    toolDailyCap: readCount(env, "TOOL_DAILY_CAP", DEFAULT_TOOL_DAILY_CAP),
     ...(operatorToken === undefined ? {} : { operatorToken }),
     ...(clientAddressHeader === undefined ? {} : { clientAddressHeader }),
     secretValues,

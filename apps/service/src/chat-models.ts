@@ -1,4 +1,10 @@
-import { INPUT_CAP_TOKENS, priceFromCost, tokenCostUsdMicros } from "@payasyouask/core";
+import {
+  APP_PROMPT_MAX_BYTES,
+  inputCapTokensFor,
+  priceFromCost,
+  PROMPT_MAX_BYTES,
+  tokenCostUsdMicros,
+} from "@payasyouask/core";
 import type { MaxTokensField } from "#src/openai-compatible-chat-provider.ts";
 import { PLACEHOLDER_QUOTE_TABLE, type QuoteEntry, type QuoteTable } from "#src/quote.ts";
 
@@ -6,16 +12,15 @@ export type ReasoningSetting = { readonly enabled: false } | { readonly effort: 
 
 export type ChatModel = {
   readonly name: string;
-  /** Lowercase, as in `PROVIDER_<NAME>_API_KEY`. */
   readonly providerName: string;
   readonly providerModelId: string;
   readonly baseUrl: string;
   readonly maxTokensField: MaxTokensField;
-  /** Fields sent with every request, such as turning off reasoning that would eat the output cap. */
   readonly extraBody?: Readonly<Record<string, unknown>>;
   /** What `extraBody` asks of reasoning, kept so a new price can rebuild it. */
   readonly reasoning?: ReasoningSetting | undefined;
   readonly outputCapTokens: number;
+  readonly promptMaxBytes?: number;
   /** The provider's price: $0.10 per million input tokens is `100_000n`. */
   readonly inputUsdMicrosPerMillionTokens: bigint;
   readonly outputUsdMicrosPerMillionTokens: bigint;
@@ -24,18 +29,59 @@ export type ChatModel = {
 export type OfferedChatModel = QuoteEntry & {
   readonly name: string;
   readonly simulated: boolean;
-  /** `undefined` for a simulated model, answered without a provider. */
   readonly connection: { readonly model: ChatModel; readonly providerApiKey: string } | undefined;
 };
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
-// Provider prices as OpenRouter's model list (GET /api/v1/models) gave them on 2026-12-13. The
-// first is the default free-try model. Each id and its reasoning setting is confirmed by
-// `smoke:chat` with a real key. Reasoning tokens count against max_tokens, so reasoning is off where
-// the model allows it and minimal where it is mandatory. Every request carries `max_price` at these
-// prices: OpenRouter refuses it rather than route to a dearer provider. Left out: Grok 4.7, which
-// reasoned past a cap of 16, and Qwen 3.8 Flash, which billed past its listed price.
+/** A model name ending in this answers at the document cap: a long document in one paid use. */
+export const DOCUMENT_SUFFIX = ":doc";
+export const DOCUMENT_OUTPUT_CAP_TOKENS = 4096;
+
+export function withDocumentVariants(models: readonly ChatModel[]): ChatModel[] {
+  return models.flatMap((model) => [
+    model,
+    {
+      ...model,
+      name: `${model.name}${DOCUMENT_SUFFIX}`,
+      outputCapTokens: DOCUMENT_OUTPUT_CAP_TOKENS,
+    },
+  ]);
+}
+
+export const APP_SUFFIX = ":app";
+export const APP_OUTPUT_CAP_TOKENS = 12_288;
+export const APP_MODEL_NAMES: ReadonlySet<string> = new Set([
+  "claude-haiku-5.5",
+  "deepseek-v4.1-flash",
+  "deepseek-v4-pro",
+  "gpt-5.4-mini",
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "kimi-k3",
+  "claude-sonnet-5.5",
+  "gemini-3.1-pro",
+]);
+
+export const promptMaxBytesOf = (name: string): number =>
+  name.endsWith(APP_SUFFIX) ? APP_PROMPT_MAX_BYTES : PROMPT_MAX_BYTES;
+
+export function withUseVariants(models: readonly ChatModel[]): ChatModel[] {
+  return withDocumentVariants(models).flatMap((model) =>
+    APP_MODEL_NAMES.has(model.name)
+      ? [
+          model,
+          {
+            ...model,
+            name: `${model.name}${APP_SUFFIX}`,
+            outputCapTokens: APP_OUTPUT_CAP_TOKENS,
+            promptMaxBytes: APP_PROMPT_MAX_BYTES,
+          },
+        ]
+      : [model],
+  );
+}
+
 export function openRouterChatModel(
   name: string,
   providerModelId: string,
@@ -80,6 +126,16 @@ export const CHAT_MODELS: readonly ChatModel[] = [
   openRouterChatModel("gpt-5.6-luna", "openai/gpt-5.6-luna", 200_000n, 1_200_000n, OFF),
   openRouterChatModel("llama-4-maverick", "meta-llama/llama-4-maverick", 350_000n, 1_000_000n, OFF),
   openRouterChatModel("command-a-plus", "cohere/command-a-plus", 300_000n, 1_500_000n, MINIMAL),
+  // Answered by Google first when GEMINI_API_KEYS is set: on a free-tier key it was the fastest
+  // Gemini (first byte under 1 s) and does not think without a reasoning field, which it refuses to
+  // turn off (2026-12-14). Its OpenRouter route is not yet confirmed by `smoke:chat`.
+  openRouterChatModel(
+    "gemini-3.5-flash-lite",
+    "google/gemini-3.5-flash-lite",
+    300_000n,
+    2_500_000n,
+    undefined,
+  ),
   openRouterChatModel(
     "deepseek-v4-pro",
     "deepseek/deepseek-v4-pro-0813",
@@ -125,11 +181,10 @@ export const CHAT_MODELS: readonly ChatModel[] = [
   openRouterChatModel("gpt-5.5", "openai/gpt-5.5", 5_000_000n, 30_000_000n, OFF),
 ];
 
-/** What the provider charges at most for one use: a prompt at its cap and an answer at its cap. */
 export function chatCostAtCapUsdMicros(model: ChatModel): bigint {
   return (
     tokenCostUsdMicros({
-      tokens: INPUT_CAP_TOKENS,
+      tokens: inputCapTokensFor(model.promptMaxBytes ?? PROMPT_MAX_BYTES),
       usdMicrosPerMillionTokens: model.inputUsdMicrosPerMillionTokens,
     }) +
     tokenCostUsdMicros({
@@ -145,7 +200,6 @@ const providerKeyOf = (
 ): string | undefined =>
   Object.hasOwn(providerApiKeys, providerName) ? providerApiKeys[providerName] : undefined;
 
-/** Every model whose provider has a key; the simulated test-model only when there is none. */
 export function offeredChatModels(
   table: readonly ChatModel[],
   providerApiKeys: Readonly<Record<string, string>>,

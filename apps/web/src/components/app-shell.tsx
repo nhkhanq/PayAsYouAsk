@@ -1,12 +1,16 @@
 import { formatCkb } from "@payasyouask/core";
+import { Button, Drawer, Layout } from "antd";
 import { useEffect, useRef, useState } from "react";
-import type { CSSProperties, JSX, MouseEvent, ReactNode } from "react";
+import type { JSX, MouseEvent, ReactNode } from "react";
+import { RecentsSidebar } from "#src/components/recents-sidebar.tsx";
+import { OpenWorkspace, useLeaveWorkspace } from "#src/components/workspace-switcher.tsx";
 import styles from "#src/components/app-shell.module.css";
 import { Icon, type IconName } from "#src/components/icon.tsx";
 import { LanguageSwitch } from "#src/components/language-switch.tsx";
 import { LogoMark, Wordmark, type MarkLight } from "#src/components/logo.tsx";
 import { NodeStatus } from "#src/components/node-status.tsx";
 import { classNames } from "#src/class-names.ts";
+import { formatCkbShort } from "#src/format-ckb-short.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { channelFunds } from "#src/images/image-session.ts";
@@ -14,40 +18,72 @@ import type { NodeStatus as Status } from "#src/node/node-runtime.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import { NAV_ROUTES, routeHref } from "#src/routes.ts";
 import type { NavRouteId, RouteId } from "#src/routes.ts";
+import { useWorkspaces } from "#src/workspace/page-workspaces.ts";
+import { isPersonal } from "#src/workspace/workspace.ts";
 
 const NAV: Readonly<Record<NavRouteId, { readonly key: MessageKey; readonly icon: IconName }>> = {
   chat: { key: "nav.chat", icon: "chat" },
   images: { key: "nav.images", icon: "images" },
-  agent: { key: "nav.agent", icon: "bolt" },
+  agent: { key: "nav.agent", icon: "agent" },
+  build: { key: "nav.build", icon: "build" },
+  workspaces: { key: "nav.workspaces", icon: "folder" },
   wallet: { key: "nav.wallet", icon: "wallet" },
   help: { key: "nav.help", icon: "help" },
 };
 
-// Where each screen sits, left to right, so a move between them slides the right way.
 const ROUTE_ORDER: Readonly<Record<RouteId, number>> = {
   home: -1,
   chat: 0,
   images: 1,
   agent: 1.5,
+  build: 1.7,
+  workspaces: 1.8,
+  workspace: 1.9,
   wallet: 2,
   redeem: 2.4,
   gift: 2.5,
   credit: 2.6,
+  api: 2.8,
   help: 3,
 };
 
-// The wallet's own pages keep the wallet tab lit.
 const NAV_OWNER: Readonly<Record<RouteId, NavRouteId | undefined>> = {
   home: undefined,
   chat: "chat",
   images: "images",
   agent: "agent",
+  build: "build",
   wallet: "wallet",
   redeem: "wallet",
   gift: "wallet",
   credit: undefined,
+  api: undefined,
+  workspace: "workspaces",
+  workspaces: "workspaces",
   help: "help",
 };
+
+const WORKSPACE_ROUTES: ReadonlySet<RouteId> = new Set(["chat", "images", "agent", "build"]);
+
+const SIDER_WIDTH = 280;
+const COLLAPSED_KEY = "payasyouask.sidebarCollapsed";
+
+function readCollapsed(): boolean {
+  try {
+    return globalThis.localStorage.getItem(COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveCollapsed(isCollapsed: boolean): void {
+  try {
+    globalThis.localStorage.setItem(COLLAPSED_KEY, isCollapsed ? "1" : "0");
+  } catch {
+    // Not saved: the choice holds for this visit.
+  }
+}
+const DRAWER_WIDTH = 300;
 
 type Direction = "none" | "forward" | "back";
 
@@ -75,34 +111,41 @@ export function RouteView({
   );
 }
 
-// Channels are listed once the node has connected; before that the balance is not known.
 function balanceOf(status: Status): bigint | undefined {
   if (!("phase" in status) || status.phase === "starting") return undefined;
   if (status.channels.length === 0) return undefined;
   return channelFunds(status.channels).inChannelShannons;
 }
 
-function BalancePill({ status }: { readonly status: Status }): JSX.Element | null {
+function BalancePill({
+  status,
+  onPick,
+  isCompact = false,
+}: {
+  readonly status: Status;
+  readonly onPick?: () => void;
+  readonly isCompact?: boolean;
+}): JSX.Element | null {
   const { t } = useI18n();
   const shannons = balanceOf(status);
   if (shannons === undefined) return null;
   return (
-    <a className={styles.balance} href={routeHref("wallet")} data-shell-balance="">
+    <a
+      className={styles.balance}
+      href={routeHref("wallet")}
+      title={formatCkb(shannons)}
+      data-shell-balance=""
+      onClick={onPick}
+    >
       <Icon name="wallet" size={16} />
       <span key={shannons.toString()} className={styles.amount}>
-        {formatCkb(shannons)}
+        {isCompact ? formatCkbShort(shannons) : formatCkb(shannons)}
       </span>
       <span className={styles.balanceLabel}>{t("shell.inChannel")}</span>
     </a>
   );
 }
 
-type AppShellProps = {
-  readonly route: RouteId;
-  readonly children: ReactNode;
-};
-
-// The node's state as the logo's spark, with the same state in words for screen readers and on hover.
 function nodeLight(status: Status): { readonly light: MarkLight; readonly key: MessageKey } {
   if ("unsupported" in status) return { light: "on", key: "node.phase.credit" };
   if ("stopped" in status) return { light: "off", key: "node.phase.offline" };
@@ -116,89 +159,241 @@ function nodeLight(status: Status): { readonly light: MarkLight; readonly key: M
   }
 }
 
-export function AppShell({ route, children }: AppShellProps): JSX.Element {
+function Sidebar({
+  route,
+  status,
+  light,
+  onPick,
+  onCollapse,
+}: {
+  readonly route: RouteId;
+  readonly status: Status;
+  readonly light: MarkLight;
+  readonly onPick?: () => void;
+  readonly onCollapse?: () => void;
+}): JSX.Element {
   const { t, locales, names } = useI18n();
+  const { opened } = useWorkspaces();
+  const leave = useLeaveWorkspace();
+  const isInside = !isPersonal(opened);
+  const isInWorkspace = isInside && WORKSPACE_ROUTES.has(route);
+  const owner = isInWorkspace ? undefined : NAV_OWNER[route];
+  const hasChats = !("unsupported" in status);
+  const navIds = hasChats ? NAV_ROUTES : NAV_ROUTES.filter((id) => id !== "workspaces");
+  return (
+    <div className={styles.sidebar}>
+      <div className={styles.sidebarTop}>
+        <a className={styles.brand} href={routeHref("home")} onClick={onPick}>
+          <LogoMark mood={light === "on" ? "blink" : "idle"} light={light} />
+          <Wordmark />
+        </a>
+        {onCollapse === undefined ? null : (
+          <Button
+            type="text"
+            shape="circle"
+            className={classNames(styles.collapseButton)}
+            aria-label={t("nav.collapse")}
+            aria-expanded="true"
+            aria-controls="app-sider"
+            data-action="collapse-sidebar"
+            icon={<Icon name="panel" size={20} />}
+            onClick={onCollapse}
+          />
+        )}
+      </div>
+      <BalancePill status={status} {...(onPick === undefined ? {} : { onPick })} />
+      <nav className={styles.nav} aria-label={t("nav.label")}>
+        <ul className={styles.navList}>
+          {navIds.map((id) => (
+            <li key={id}>
+              <Button
+                type="text"
+                block
+                href={routeHref(id)}
+                icon={<Icon name={NAV[id].icon} size={20} />}
+                className={classNames(styles.navLink, id === owner && styles.current)}
+                aria-current={id === route && !isInWorkspace ? "page" : undefined}
+                onClick={(event) => {
+                  if (isInside && WORKSPACE_ROUTES.has(id) && !leave()) {
+                    event.preventDefault();
+                    return;
+                  }
+                  onPick?.();
+                }}
+              >
+                {t(NAV[id].key)}
+              </Button>
+              {id === "workspaces" ? (
+                <OpenWorkspace
+                  isCurrent={isInWorkspace}
+                  {...(onPick === undefined ? {} : { onPick })}
+                />
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {hasChats ? (
+        <RecentsSidebar route={route} {...(onPick === undefined ? {} : { onPick })} />
+      ) : null}
+      <div className={styles.foot}>
+        <Button
+          type="text"
+          block
+          href={routeHref("api")}
+          icon={<Icon name="code" size={18} />}
+          className={classNames(styles.navLink, styles.small, route === "api" && styles.current)}
+          aria-current={route === "api" ? "page" : undefined}
+          onClick={onPick}
+        >
+          {t("nav.apiLink")}
+        </Button>
+        <Button
+          block
+          href={routeHref("redeem")}
+          icon={<Icon name="ticket" size={18} />}
+          className={classNames(styles.cta)}
+          onClick={onPick}
+        >
+          {t("wallet.redeemLink")}
+        </Button>
+        <LanguageSwitch locales={locales} names={names} />
+      </div>
+    </div>
+  );
+}
+
+export function AppShell({
+  route,
+  children,
+}: {
+  readonly route: RouteId;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const { t } = useI18n();
   const nodeStatus = useNodeStatus();
   const { light, key: lightKey } = nodeLight(nodeStatus);
   const lightText = t("node.light", { state: t(lightKey) });
   const mainRef = useRef<HTMLElement>(null);
-  const owner = NAV_OWNER[route];
-  const indicator: CSSProperties & { readonly "--active": string } = {
-    "--active": String(owner === undefined ? -1 : NAV_ROUTES.indexOf(owner)),
-  };
   const previousRoute = useRef(route);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
+  const collapse = (isNowCollapsed: boolean): void => {
+    setIsCollapsed(isNowCollapsed);
+    saveCollapsed(isNowCollapsed);
+  };
+  const [menuRoute, setMenuRoute] = useState(route);
+  if (menuRoute !== route) {
+    setMenuRoute(route);
+    setIsMenuOpen(false);
+  }
+  const closeMenu = (): void => {
+    setIsMenuOpen(false);
+  };
 
-  // Moving focus on the first render would make the skip link the second Tab stop.
   useEffect(() => {
-    if (previousRoute.current === route) {
-      return;
-    }
+    if (previousRoute.current === route) return;
     previousRoute.current = route;
     if (mainRef.current !== null) mainRef.current.scrollTop = 0;
     mainRef.current?.querySelector("h1")?.focus({ preventScroll: true });
   }, [route]);
 
-  // A plain #main link would change the hash, and the hash is the route.
   function skipToContent(event: MouseEvent<HTMLAnchorElement>): void {
     event.preventDefault();
     mainRef.current?.focus();
   }
 
   return (
-    <div className={styles.shell}>
+    <Layout
+      hasSider
+      className={classNames(styles.shell)}
+      data-collapsed={isCollapsed ? "" : undefined}
+    >
       <a className={styles.skipLink} href="#main" onClick={skipToContent}>
         {t("app.skipToContent")}
       </a>
-      <p className={styles.notice} role="note">
-        <Icon name="flask" size={14} />
-        {t("app.notice")}
-      </p>
-      <header className={styles.header}>
-        <a className={styles.brand} href={routeHref("home")} title={lightText}>
-          <LogoMark mood={light === "on" ? "blink" : "idle"} light={light} />
-          <span className={styles.brandWord}>
-            <Wordmark />
-          </span>
-        </a>
+      <Layout.Sider width={SIDER_WIDTH} className={classNames(styles.sider)} id="app-sider">
+        <Sidebar
+          route={route}
+          status={nodeStatus}
+          light={light}
+          onCollapse={() => {
+            collapse(true);
+          }}
+        />
+        <p className={styles.notice} role="note">
+          <Icon name="flask" size={14} />
+          {t("app.notice")}
+        </p>
+      </Layout.Sider>
+      <Drawer
+        open={isMenuOpen}
+        onClose={closeMenu}
+        placement="left"
+        size={DRAWER_WIDTH}
+        closable={false}
+        className={classNames(styles.drawer)}
+        rootClassName={classNames(styles.drawerRoot)}
+        aria-label={t("nav.menu")}
+        id="app-drawer"
+      >
+        <Sidebar route={route} status={nodeStatus} light={light} onPick={closeMenu} />
+      </Drawer>
+      {isCollapsed ? (
+        <Button
+          type="text"
+          shape="circle"
+          size="large"
+          className={classNames(styles.expandButton)}
+          aria-label={t("nav.expand")}
+          aria-expanded="false"
+          aria-controls="app-sider"
+          data-action="expand-sidebar"
+          icon={<Icon name="panel" size={20} />}
+          onClick={() => {
+            collapse(false);
+          }}
+        />
+      ) : null}
+      <Layout className={classNames(styles.body)}>
+        <p className={classNames(styles.notice, styles.topNotice)} role="note">
+          <Icon name="flask" size={14} />
+          {t("app.notice")}
+        </p>
+        <header className={styles.header}>
+          <Button
+            type="text"
+            shape="circle"
+            size="large"
+            className={classNames(styles.menuButton)}
+            aria-label={t("nav.menu")}
+            aria-expanded={isMenuOpen}
+            aria-controls="app-drawer"
+            icon={<Icon name="menu" size={22} />}
+            onClick={() => {
+              setIsMenuOpen(true);
+            }}
+          />
+          <a className={styles.brand} href={routeHref("home")} title={lightText}>
+            <LogoMark mood={light === "on" ? "blink" : "idle"} light={light} />
+            <span className={styles.brandWord}>
+              <Wordmark />
+            </span>
+          </a>
+          <div className={styles.account}>
+            <BalancePill status={nodeStatus} isCompact />
+          </div>
+        </header>
         <span className={styles.srOnly} role="status" data-node-light={light}>
           {lightText}
         </span>
-        <div className={styles.account}>
-          <BalancePill status={nodeStatus} />
-        </div>
-      </header>
-      <nav className={styles.nav} aria-label={t("nav.label")}>
-        <ul
-          className={classNames(styles.navList, owner === undefined && styles.noIndicator)}
-          style={indicator}
-        >
-          {NAV_ROUTES.map((id) => (
-            <li key={id} className={styles.navItem}>
-              <a
-                className={classNames(styles.navLink, id === owner && styles.current)}
-                href={routeHref(id)}
-                aria-current={id === route ? "page" : undefined}
-              >
-                <Icon name={NAV[id].icon} size={22} className={styles.navIcon} />
-                <span>{t(NAV[id].key)}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className={styles.side}>
-        <a className={styles.cta} href={routeHref("redeem")}>
-          <Icon name="ticket" size={18} />
-          {t("wallet.redeemLink")}
-        </a>
-        <LanguageSwitch locales={locales} names={names} />
-      </div>
-      <main className={styles.main} id="main" ref={mainRef} tabIndex={-1}>
-        <div className={styles.content}>
-          <NodeStatus status={nodeStatus} placement="main" />
-          {children}
-        </div>
-      </main>
-    </div>
+        <main className={styles.main} id="main" ref={mainRef} tabIndex={-1}>
+          <div className={styles.content} data-wide={route === "build" ? "" : undefined}>
+            <NodeStatus status={nodeStatus} placement="main" />
+            {children}
+          </div>
+        </main>
+      </Layout>
+    </Layout>
   );
 }

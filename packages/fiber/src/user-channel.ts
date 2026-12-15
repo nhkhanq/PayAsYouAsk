@@ -89,7 +89,11 @@ export type PayResult =
   | { readonly wait: "PAY_NO_ROUTE_YET"; readonly paymentHash: string }
   | PaymentOutcome;
 
-export type PaymentPollOptions = { readonly signal?: AbortSignal };
+export type PaymentPollOptions = {
+  readonly signal?: AbortSignal;
+  /** Shorter than the default wait, for a check of a payment sent before a reload. */
+  readonly timeoutMs?: number;
+};
 export type ClosePollOptions = { readonly signal?: AbortSignal };
 
 export type CloseChannelInput = {
@@ -217,7 +221,7 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
       read: () => client.getPayment(paymentHash),
       observe: (payment) => paymentSettledState(payment.status),
       intervalMs: intervals.pollIntervalMs,
-      timeoutMs: intervals.payTimeoutMs,
+      timeoutMs: pollOptions.timeoutMs ?? intervals.payTimeoutMs,
       isTransientError: isPaymentNotYetKnown,
     });
     logger?.(`payment ${paymentHash} ${outcome.outcome}`);
@@ -248,7 +252,8 @@ export function createUserChannelOps(options: UserChannelOpsOptions): UserChanne
   const openChannelOnceReady = (params: OpenChannelParams) =>
     retryOnRefusal(() => client.openChannel(params), {
       intervalMs: intervals.pollIntervalMs,
-      onRetry: (attempt) => logger?.(`open_channel refused, retry ${String(attempt)}`),
+      onRetry: (attempt, reason) =>
+        logger?.(`open_channel refused (${reason}), retry ${String(attempt)}`),
     });
 
   return {

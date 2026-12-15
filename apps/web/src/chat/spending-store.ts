@@ -6,7 +6,13 @@ export const SPENDING_VERSION = 1;
 // Two days always cover the local day so far; older spends no longer count.
 const KEEP_SPENDS_MS = 2 * 24 * 60 * 60 * 1000;
 
-export type Spending = { readonly limits: SpendingLimits; readonly spends: readonly Spend[] };
+/** A spend, and the workspace it was made in; absent in Personal. */
+export type TaggedSpend = Spend & { readonly workspaceId?: string };
+
+export type Spending = {
+  readonly limits: SpendingLimits;
+  readonly spends: readonly TaggedSpend[];
+};
 
 export type SpendingStore = {
   /** Undefined when the saved value is corrupted: the app then pays nothing until limits are
@@ -14,7 +20,7 @@ export type SpendingStore = {
   readonly load: () => Spending | undefined;
   readonly saveLimits: (limits: SpendingLimits) => boolean;
   /** Adds a spend, or replaces the one with the same id. */
-  readonly recordSpend: (spend: Spend) => boolean;
+  readonly recordSpend: (spend: TaggedSpend) => boolean;
   readonly forgetSpend: (id: string) => boolean;
 };
 
@@ -24,6 +30,7 @@ type StoredSpend = {
   readonly totalShannons: string;
   readonly atMs: number;
   readonly isConfirmed: boolean;
+  readonly workspaceId?: string;
 };
 
 type StoredSpending = {
@@ -39,16 +46,27 @@ const EMPTY: Spending = { limits: NO_SPENDING_LIMITS, spends: [] };
 const isAmount = (value: unknown): value is string =>
   typeof value === "string" && AMOUNT_PATTERN.test(value);
 
-function readSpend(value: unknown): Spend | undefined {
+function readSpend(value: unknown): TaggedSpend | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const { id, model, totalShannons, atMs, isConfirmed } = value as Record<string, unknown>;
+  const { id, model, totalShannons, atMs, isConfirmed, workspaceId } = value as Record<
+    string,
+    unknown
+  >;
   if (typeof id !== "string" || typeof model !== "string" || !isAmount(totalShannons)) {
     return undefined;
   }
   if (typeof atMs !== "number" || !Number.isFinite(atMs) || typeof isConfirmed !== "boolean") {
     return undefined;
   }
-  return { id, model, totalShannons: BigInt(totalShannons), atMs, isConfirmed };
+  if (workspaceId !== undefined && typeof workspaceId !== "string") return undefined;
+  return {
+    id,
+    model,
+    totalShannons: BigInt(totalShannons),
+    atMs,
+    isConfirmed,
+    ...(workspaceId === undefined ? {} : { workspaceId }),
+  };
 }
 
 function readPair(value: unknown): readonly [string, bigint] | undefined {
@@ -123,7 +141,7 @@ export function createSpendingStore(storage: () => Storage, nowMs: () => number)
     return true;
   }
 
-  const without = (spends: readonly Spend[], id: string): readonly Spend[] =>
+  const without = (spends: readonly TaggedSpend[], id: string): readonly TaggedSpend[] =>
     spends.filter((spend) => spend.id !== id);
 
   return {

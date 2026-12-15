@@ -268,9 +268,44 @@ describe("loadServiceConfig", () => {
     expect([...config.usageLimits.modelDailyCaps]).toEqual([
       ["a", 1],
       ["b/c", 2],
+      ["grok-video-lite", 10],
+      ["veo-3.1-lite", 10],
+      ["veo-3.1-fast", 10],
     ]);
     expect(config.usageFile).toBe("/var/usage.json");
     expect(config.usedTokensFile).toBe("/var/used-tokens.json");
+  });
+
+  it("caps each video model at VIDEO_DAILY_CAP a day unless MODEL_DAILY_CAPS names it", () => {
+    const caps = loadServiceConfig({
+      ...fullEnv,
+      VIDEO_DAILY_CAP: "3",
+      MODEL_DAILY_CAPS: "veo-3.1-fast:1",
+    }).usageLimits.modelDailyCaps;
+    expect(caps.get("veo-3.1-fast")).toBe(1);
+    expect(caps.get("veo-3.1-lite")).toBe(3);
+    expect(caps.get("grok-video-lite")).toBe(3);
+    expect(loadServiceConfig(fullEnv).usageLimits.modelDailyCaps.get("veo-3.1-lite")).toBe(10);
+    expect(configErrorOf({ ...fullEnv, VIDEO_DAILY_CAP: "x" })).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "VIDEO_DAILY_CAP",
+    });
+  });
+
+  it("caps each tool at TOOL_DAILY_CAP paid calls a day, 1000 unless set", () => {
+    expect(loadServiceConfig(fullEnv).toolDailyCap).toBe(1000);
+    expect(loadServiceConfig({ ...fullEnv, TOOL_DAILY_CAP: "0" }).toolDailyCap).toBe(0);
+    expect(configErrorOf({ ...fullEnv, TOOL_DAILY_CAP: "-1" })).toMatchObject({
+      code: "CONFIG_INVALID",
+      variable: "TOOL_DAILY_CAP",
+    });
+  });
+
+  it("keeps shared apps in data/shares unless SHARE_DIR names another folder", () => {
+    expect(loadServiceConfig(fullEnv).shareDir).toBe("data/shares");
+    expect(loadServiceConfig({ ...fullEnv, SHARE_DIR: "/var/shares" }).shareDir).toBe(
+      "/var/shares",
+    );
   });
 
   it("defaults the credit cap to 1000 US cents and the credit file to data/credit.json", () => {
@@ -435,6 +470,39 @@ describe("loadServiceConfig", () => {
       code: "CONFIG_INVALID",
       variable: "CLIENT_ADDRESS_HEADER",
     });
+  });
+
+  it("reads GEMINI_API_KEYS in order, each one redacted, and none when unset", () => {
+    expect(loadServiceConfig(fullEnv).geminiApiKeys).toEqual([]);
+    const first = "AQ.first-test-key-not-a-real-one";
+    const second = "AIzaSecond_test-key-not-a-real-one";
+    const config = loadServiceConfig({ ...fullEnv, GEMINI_API_KEYS: ` ${first} ,${second}` });
+    expect(config.geminiApiKeys).toEqual([first, second]);
+    expect(config.secretValues).toContain(first);
+    expect(config.secretValues).toContain(second);
+  });
+
+  it("refuses GEMINI_API_KEYS with an empty, malformed, repeated or eleventh key", () => {
+    const key = (n: number): string => `AQ.test-key-number-${String(n).padStart(2, "0")}-abcdef`;
+    for (const value of [
+      `${key(1)},`,
+      `${key(1)},,${key(2)}`,
+      "short",
+      `${key(1)} ${key(2)}`,
+      `${key(1)},${key(1)}`,
+      Array.from({ length: 11 }, (_, index) => key(index)).join(","),
+    ]) {
+      expect(configErrorOf({ ...fullEnv, GEMINI_API_KEYS: value })).toMatchObject({
+        code: "CONFIG_INVALID",
+        variable: "GEMINI_API_KEYS",
+      });
+    }
+  });
+
+  it("never puts a Gemini key in its error message", () => {
+    const secret = "AQ.a-secret-key-that-is-valid-enough";
+    const error = configErrorOf({ ...fullEnv, GEMINI_API_KEYS: `${secret},${secret}` });
+    expect(error.message).not.toContain(secret);
   });
 
   it("refuses an OPERATOR_TOKEN under 32 characters and redacts a valid one", () => {

@@ -60,6 +60,16 @@ describe("createOpenRouterImageGenerator", () => {
     });
   });
 
+  it("asks for the aspect ratio the user picked", async () => {
+    const { generate, fetchMock } = generatorWith(reply(imageBody(JPEG)));
+    await generate(
+      { model: FAST.name, prompt: "a sky", aspectRatio: "16:9" },
+      new AbortController().signal,
+    );
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ aspect_ratio: "16:9" });
+  });
+
   it("leaves out output_format for a model that picks its own", async () => {
     const own: ImageModel = { ...FAST, name: "own-format", outputFormat: undefined };
     const fetchMock = vi.fn(() => Promise.resolve(reply(imageBody(PNG))));

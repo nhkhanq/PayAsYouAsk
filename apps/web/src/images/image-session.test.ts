@@ -66,6 +66,7 @@ const outcome = (state: PaymentOutcome["outcome"], status: PaymentResult["status
 const HELD = outcome("timeout", "Inflight");
 
 type Options = {
+  readonly contents?: readonly ImageContent[];
   readonly quotes?: readonly ChatQuote[];
   readonly statuses: readonly ImageJobStatus[];
   readonly waits?: readonly PaymentOutcome[];
@@ -73,11 +74,13 @@ type Options = {
 };
 
 function harness(options: Options) {
+  const contents: ImageContent[] = [...(options.contents ?? [])];
   const calls = {
     pay: [] as PayInput[],
     wait: 0,
     fetched: [] as string[],
     requested: [] as string[],
+    ratios: [] as (string | undefined)[],
   };
   const statuses = [...options.statuses];
   const waits = [...(options.waits ?? [])];
@@ -98,6 +101,7 @@ function harness(options: Options) {
       Promise.resolve({ ok: { isSimulated: true, quotes: options.quotes ?? [QUOTE] } }),
     requestImage: (request) => {
       calls.requested.push(request.model);
+      calls.ratios.push(request.aspectRatio);
       return Promise.resolve({ challenge: CHALLENGE });
     },
     readStatus: () => {
@@ -106,7 +110,8 @@ function harness(options: Options) {
     },
     fetchImage: (_hash, authorization): Promise<ImageContent> => {
       calls.fetched.push(authorization);
-      return Promise.resolve({ ok: new Blob(["png"]), isSimulated: true });
+      const next = contents.shift();
+      return Promise.resolve(next ?? { ok: new Blob(["png"]), isSimulated: true });
     },
     showImage: () => "blob:image-1",
     holdRoute: () => Promise.resolve(undefined),
@@ -152,6 +157,13 @@ async function sent(options: Options) {
 }
 
 describe("image session", () => {
+  it("asks for the shape picked, and for none when none was picked", async () => {
+    const run = harness({ statuses: [{ status: "generating" }] });
+    await run.session.start();
+    await run.session.send("A wide sky", { aspectRatio: "16:9" });
+    expect(run.calls.ratios).toEqual(["16:9"]);
+  });
+
   it("offers only image models and asks for the one chosen", async () => {
     const chat: ChatQuote = { ...QUOTE, model: "fast-chat", kind: "chat" };
     const premium: ChatQuote = { ...QUOTE, model: "premium-image" };
@@ -202,6 +214,27 @@ describe("image session", () => {
       },
     });
     expect(calls.fetched).toEqual([`L402 ${TOKEN}:${"34".repeat(32)}`]);
+  });
+
+  it("asks again for a paid image the service is still confirming, and shows it", async () => {
+    const { item, calls } = await sent({
+      statuses: [{ status: "delivered" }],
+      waits: [outcome("reached", "Success")],
+      contents: [{ refuse: "IMAGE_NOT_DELIVERED" }],
+    });
+    expect(calls.fetched).toHaveLength(2);
+    expect(item()).toMatchObject({ status: "delivered", imageUrl: "blob:image-1" });
+  });
+
+  it("keeps a paid image it cannot download yet as fetch again, never as lost", async () => {
+    const notYet = { refuse: "IMAGE_NOT_DELIVERED" } as const;
+    const { item } = await sent({
+      statuses: [{ status: "delivered" }],
+      waits: [outcome("reached", "Success")],
+      contents: [notYet, notYet, notYet, notYet],
+    });
+    expect(item()?.status).toBe("fetch-again");
+    expect(item()?.receipt?.paymentHash).toBe(HASH);
   });
 
   it.each([["CONTENT_REFUSED" as const], ["GENERATION_FAILED" as const]])(

@@ -1,3 +1,4 @@
+import { Button, Input } from "antd";
 import { formatUsdMicrosAsCents } from "@payasyouask/core";
 import { useEffect, useRef, useState } from "react";
 import type { JSX, SubmitEvent } from "react";
@@ -83,7 +84,7 @@ export function CreditImagesScreen({
         <label className={styles.label} htmlFor="credit-image-prompt">
           {t("credit.images.promptLabel")}
         </label>
-        <textarea className={styles.textarea} id="credit-image-prompt" name="prompt" required />
+        <Input.TextArea id="credit-image-prompt" name="prompt" required />
         {quote !== undefined && (
           <p className={styles.note} data-price={quote.priceUsdMicros.toString()}>
             {t("credit.price", {
@@ -92,13 +93,13 @@ export function CreditImagesScreen({
             })}
           </p>
         )}
-        <button
-          className={styles.button}
-          type="submit"
+        <Button
+          type="primary"
+          htmlType="submit"
           disabled={creditKey === undefined || quote === undefined || state.kind === "making"}
         >
           {t("credit.images.make")}
-        </button>
+        </Button>
       </form>
       {state.kind === "making" && (
         <Result tone="pending" data-state="making">

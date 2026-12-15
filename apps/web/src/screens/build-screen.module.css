@@ -1,0 +1,455 @@
+.screen {
+  composes: screen from "../styles/ui.module.css";
+}
+
+.start {
+  max-width: var(--measure);
+  margin-inline: auto;
+  width: 100%;
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: center;
+  padding-top: var(--space-5);
+}
+
+.hero > div {
+  align-items: center;
+}
+
+.screen .sender {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.options {
+  color: var(--text-muted);
+}
+
+.screen .model {
+  min-width: 260px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.screen .blockTitle {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.recent {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recentItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  transition: border-color var(--duration-quick) var(--ease-out);
+}
+
+.recentItem:hover {
+  border-color: var(--border-strong);
+}
+
+.recentOpen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--target-min);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.recentTitle {
+  overflow: hidden;
+  font-weight: var(--weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recentMeta {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.workspace {
+  gap: var(--space-4);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.toolbar > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.toolbar h1 {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-2xl);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen .version {
+  min-width: 200px;
+}
+
+.share {
+  min-width: 0;
+}
+
+.screen .link {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.runPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.runScroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+}
+
+/* On a phone the box to ask for a change sits at the bottom of the screen while the steps scroll. */
+.runDock {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  background: var(--surface);
+}
+
+/* On a wide screen both columns stay in view: the steps scroll inside theirs, the preview stays put. */
+@media (min-width: 900px) {
+  .side,
+  .main {
+    position: sticky;
+    top: 0;
+  }
+
+  .side {
+    height: calc(100dvh - 2 * var(--space-6));
+  }
+
+  .runPanel {
+    height: 100%;
+  }
+
+  .runScroll {
+    flex: 1;
+    padding-right: var(--space-1);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .runDock {
+    position: static;
+    padding-bottom: 0;
+    border-top: var(--border-width) solid var(--border);
+    background: none;
+  }
+}
+
+.screen .card {
+  border-radius: var(--radius-card);
+}
+
+.label {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.problems {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.previewPanel {
+  min-width: 0;
+}
+
+.stage {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+}
+
+.frame {
+  display: block;
+  width: 100%;
+  height: min(72vh, 760px);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  opacity: 0;
+  transition:
+    max-width var(--duration-base) var(--ease-out),
+    opacity var(--duration-base) var(--ease-out);
+}
+
+/* White once the app has loaded: before that, a blank white page reads as broken. */
+.frame[data-loaded] {
+  background: #fff;
+  opacity: 1;
+}
+
+.building {
+  position: absolute;
+  inset: var(--space-3);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border-radius: var(--radius-control);
+  background: hsl(60 3% 7% / 0.86);
+  text-align: center;
+  backdrop-filter: blur(6px);
+}
+
+.buildingBar {
+  position: relative;
+  width: min(240px, 60%);
+  height: 4px;
+  margin-top: var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--border-strong);
+}
+
+.buildingBar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--gradient-brand);
+  animation: building-slide 1.4s var(--ease-out) infinite;
+}
+
+@keyframes building-slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buildingBar::after {
+    width: 100%;
+    animation: none;
+  }
+}
+
+.stage[data-width="phone"] .frame {
+  max-width: 390px;
+  height: min(72vh, 780px);
+}
+
+.empty {
+  width: 100%;
+  min-height: 360px;
+}
+
+.code {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  gap: var(--space-3);
+  min-height: 360px;
+}
+
+.fileList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fileButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fileButton:hover {
+  background: var(--surface-overlay);
+}
+
+.fileButton[aria-current="true"] {
+  background: var(--surface-overlay);
+  color: var(--text);
+  font-weight: var(--weight-bold);
+}
+
+.source {
+  max-height: 72vh;
+  margin: 0;
+  padding: var(--space-4);
+  overflow: auto;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  tab-size: 2;
+}
+
+@media (max-width: 900px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .code {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fileList {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+.screen .waiting {
+  border-color: var(--aqua-600);
+}
+
+.folderButton {
+  color: var(--text);
+  font-weight: var(--weight-bold);
+}
+
+.treeName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chevron {
+  display: inline-flex;
+  transform: rotate(-90deg);
+  transition: transform var(--duration-quick) var(--ease-out);
+}
+
+.chevron[data-open] {
+  transform: none;
+}
+
+.sourcePane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.breadcrumb {
+  margin: 0;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
