@@ -714,14 +714,12 @@ export function ChatScreen({
   const { opened } = workspaces;
   const workspaceOf = (id: string | undefined): Workspace | undefined =>
     id === undefined ? undefined : workspaces.list.find((listed) => listed.id === id);
-  // The files go into the message only when it is sent; the composer shows them as chips.
   const outgoing = files.reduce(
     (text, file) => withAttachedFile(text, file.name, file.content),
     prompt,
   );
   const mention = mentionedAgent(prompt, opened.agents);
   const isHandedOff = mention?.opens !== undefined && mention.opens !== "chat";
-  // The workspace's context goes in front of the message, inside the same cap.
   const counted = isHandedOff ? outgoing : workspaceContext(opened, mention) + outgoing;
   const isTooLong = !isPromptWithinCap(counted);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -732,7 +730,6 @@ export function ChatScreen({
     setMentionIndex(0);
     senderRef.current?.focus();
   };
-  // While the agent list is open, arrows move in it, Enter or Tab picks, Escape closes it.
   const onMentionKey = (event: KeyboardEvent): false | undefined => {
     if (mentions === undefined) return undefined;
     const count = mentions.length;
@@ -793,7 +790,6 @@ export function ChatScreen({
     !isTooLong;
   const canHandOff = isHandedOff && !state.hasPending && !isToolPaying && prompt.trim() !== "";
   const lastMessage = state.messages.at(-1);
-  // A message a limit stopped says what it costs, so the user knows how far to raise the limit.
   const priceOf = (model: string): bigint | undefined => {
     if (quote.kind !== "ready") return undefined;
     const listed = [...quote.quotes, ...(quote.documentQuotes ?? [])].find(

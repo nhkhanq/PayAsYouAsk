@@ -40,7 +40,7 @@ export type WorkspaceAgent = {
 export type Workspace = {
   readonly id: string;
   readonly name: string;
-  /** One emoji or a short mark shown before the name. */
+  /** Kept from earlier versions and synced as it is; no screen shows it. */
   readonly icon: string;
   readonly domain: string;
   readonly instructions: string;

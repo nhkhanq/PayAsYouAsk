@@ -197,7 +197,6 @@ type BuilderProps = {
 function Builder(props: BuilderProps): JSX.Element {
   const view = usePageBuilderView(props.builder);
   const isOpenIdle = view.project !== undefined && view.project.state.phase !== "running";
-  // A workspace agent handed a request here: it starts on the start view, with the request.
   useEffect(() => {
     if (isOpenIdle && hasHandoff("build")) props.builder.close();
   }, [isOpenIdle, props.builder]);
@@ -574,7 +573,6 @@ function RunPanel(props: {
     if (isStarted) setInstruction("");
   };
 
-  // The steps scroll on their own; the box to ask for a change stays at the bottom, in view.
   return (
     <div className={styles.runPanel}>
       <div className={styles.runScroll}>
@@ -845,7 +843,6 @@ function PreviewPanel(props: {
   const [liveErrors, setLiveErrors] = useState<readonly string[]>([]);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const html = useMemo(() => bundleProject(files, { isPreview: true }).html, [files]);
-  // The scaffold alone, written before any paid step, is nothing to show yet.
   const hasFiles = Object.keys(files).some((path) => !SCAFFOLD_PATHS.includes(path));
   const frameKey = `${String(runCount)}-${String(html.length)}-${html.slice(-64)}`;
   const [loadedKey, setLoadedKey] = useState<string | undefined>(undefined);

@@ -91,7 +91,6 @@ export function AgentScreen({
     document.title = t("app.documentTitle", { screen: t("agent.title"), brand: BRAND_NAME });
   }, [t]);
 
-  // A workspace agent handed a request here: it starts on an empty goal form.
   useEffect(() => {
     if (!hasHandoff("agent")) return;
     (documents ?? getPageDocumentStore()).close();
@@ -107,7 +106,6 @@ export function AgentScreen({
     );
   }
   const isReady = "phase" in status && status.phase === "ready";
-  // A run is paid through the page's session; a test gives an agent and, if it likes, a session.
   const paidThrough = session ?? (agent === undefined ? getPageChatSession() : undefined);
   const kept = documents ?? (agent === undefined ? getPageDocumentStore() : undefined);
   return (

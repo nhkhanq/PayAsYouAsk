@@ -1,5 +1,3 @@
-// The sidebar's recent list follows the screen: chats in Chat, pictures in Images, finished
-// documents in Agent, apps in Build. Each list starts something new of its own kind and opens what it lists.
 import { Button } from "antd";
 import { useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
@@ -190,7 +188,6 @@ function ImageRecents({ onPick }: { readonly onPick?: (() => void) | undefined }
       onNew={() => {
         goTo("images");
         onPick?.();
-        // The prompt box is where a new picture starts.
         setTimeout(() => {
           document.querySelector<HTMLTextAreaElement>("#main textarea")?.focus();
         }, 0);
@@ -203,7 +200,6 @@ function ImageRecents({ onPick }: { readonly onPick?: (() => void) | undefined }
         setShownId(id);
         goTo("images");
         onPick?.();
-        // Once the Images screen is shown, its card for this picture is brought into view.
         setTimeout(() => {
           document
             .getElementById(imageAnchor(id))

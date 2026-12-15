@@ -1,6 +1,6 @@
 // The service's paid web tools, as the app calls them: listed with a price, asked once for an
-// invoice, then asked again with the paid token. The request body is the same both times, since the
-// token is bound to it.
+// invoice, then asked again with the paid token. The token is bound to the tool's name; the request
+// body is sent the same both times, since its idempotency key is bound to it.
 import {
   FETCH_OPTIONS,
   isRecord,

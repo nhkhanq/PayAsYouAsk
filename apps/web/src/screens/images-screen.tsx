@@ -279,11 +279,9 @@ export function ImagesScreen({
   const { session } = services;
   const state = useImageSessionState(session);
   const saved = useKeptImages(services.gallery, state.items);
-  // Kept pictures from earlier first, oldest at the top, then this visit's, as they were asked.
   const items = [...saved, ...state.items];
   const [handed] = useState(() => takeHandoff("images"));
   const [prompt, setPrompt] = useState(handed?.text ?? "");
-  // Auto takes the shape a size in the prompt asks for, else square.
   const [ratio, setRatio] = useState<ImageAspectRatio | typeof AUTO_RATIO>(
     IMAGE_ASPECT_RATIOS.find((offered) => offered === handed?.aspectRatio) ?? AUTO_RATIO,
   );
