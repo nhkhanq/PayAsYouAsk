@@ -1,4 +1,5 @@
 import { formatVoucherCode, parseVoucherCode, type VoucherRefusalCode } from "@payasyouask/core";
+import { pendingVoucher, type PendingVoucher } from "#src/features/redeem/pending-voucher.ts";
 import { routeHref } from "#src/shared/routes.ts";
 
 export const GIFT_ROUTE_HASH = routeHref("gift");
@@ -33,6 +34,14 @@ function parseCodeFragment(hash: string, wanted: "gift" | "redeem"): GiftFragmen
 }
 
 const REDEEM_ROUTE_HASH = routeHref("redeem");
+
+/** A reload to take the node here would drop the code held in memory; the link carries it over. */
+export function pendingRedeemHash(
+  pending: Pick<PendingVoucher, "peek"> = pendingVoucher,
+): string | undefined {
+  const code = pending.peek();
+  return code === undefined ? undefined : `${REDEEM_ROUTE_HASH}/${encodeURIComponent(code)}`;
+}
 
 type LinkWindow = Pick<Window, "location" | "history" | "addEventListener">;
 

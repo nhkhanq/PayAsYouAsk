@@ -20,6 +20,7 @@ import { CreditChatScreen } from "#src/features/credit/ui/credit-chat-screen.tsx
 import { CreditImagesScreen } from "#src/features/credit/ui/credit-images-screen.tsx";
 import { CreditScreen } from "#src/features/credit/ui/credit-screen.tsx";
 import { CreditWalletScreen } from "#src/features/credit/ui/credit-wallet-screen.tsx";
+import { pendingRedeemHash } from "#src/features/gift/gift-link.ts";
 import { GiftScreen } from "#src/features/gift/ui/gift-screen.tsx";
 import { HelpScreen } from "#src/features/help/ui/help-screen.tsx";
 import { getPageRedeemSetup } from "#src/features/redeem/use-redeem-setup.ts";
@@ -79,7 +80,7 @@ export function App(): JSX.Element {
     runtime.subscribe(() => {
       const status = runtime.getStatus();
       if ("stopped" in status && status.stopped === "NODE_IN_OTHER_TAB") {
-        takeNodeHere(PAGE_NODE_LOCK_NAME);
+        takeNodeHere(PAGE_NODE_LOCK_NAME, () => pendingRedeemHash());
       }
     });
     void runtime.start();

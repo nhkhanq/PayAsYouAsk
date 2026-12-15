@@ -5,7 +5,9 @@ import {
   GIFT_ROUTE_HASH,
   listenForRedeemLinks,
   parseGiftFragment,
+  pendingRedeemHash,
 } from "#src/features/gift/gift-link.ts";
+import { createPendingVoucher } from "#src/features/redeem/pending-voucher.ts";
 
 const ORIGIN = "https://app.example";
 const CODE = formatVoucherCode(Uint8Array.from({ length: VOUCHER_BYTES }, (_, index) => index * 7));
@@ -102,5 +104,20 @@ describe("redeem links from printed vouchers", () => {
     page.go("#/redeem");
     expect(codes).toEqual([]);
     expect(page.location.hash).toBe("#/redeem");
+  });
+});
+
+describe("a code kept across the reload that takes the node here", () => {
+  it("turns the pending code into a redeem link the reloaded page reads again", () => {
+    const pending = createPendingVoucher();
+    pending.set(CODE);
+    const hash = pendingRedeemHash(pending);
+    expect(hash).toBe(`#/redeem/${CODE}`);
+    expect(parseGiftFragment((hash ?? "").replace("redeem", "gift"))).toEqual({ ok: CODE });
+    expect(pending.take()).toBe(CODE);
+  });
+
+  it("keeps the address as it is when no code waits", () => {
+    expect(pendingRedeemHash(createPendingVoucher())).toBeUndefined();
   });
 });
