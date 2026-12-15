@@ -15,6 +15,8 @@ const proxies = [
 
 const ckbLimit = Number(process.env.CKB_RATE_LIMIT ?? 300);
 const ckbWindowMs = Number(process.env.CKB_RATE_WINDOW_SEC ?? 60) * 1000;
+const appLimit = Number(process.env.APP_RATE_LIMIT ?? 600);
+const appWindowMs = Number(process.env.APP_RATE_WINDOW_SEC ?? 60) * 1000;
 
 const ISOLATION = { "Document-Isolation-Policy": "isolate-and-require-corp" };
 
@@ -55,20 +57,28 @@ function clientAddress(req) {
   return req.headers["cf-connecting-ip"] ?? req.socket.remoteAddress ?? "";
 }
 
-const ckbWindows = new Map();
-
-function overCkbLimit(req) {
-  const now = Date.now();
-  const address = clientAddress(req);
-  let window = ckbWindows.get(address);
-  if (!window || now - window.start >= ckbWindowMs) {
-    if (ckbWindows.size > 10_000) ckbWindows.clear();
-    window = { start: now, count: 0 };
-    ckbWindows.set(address, window);
-  }
-  window.count += 1;
-  return window.count > ckbLimit ? Math.ceil((window.start + ckbWindowMs - now) / 1000) : 0;
+// Fixed windows per client address; the map is cleared rather than grown without bound.
+function createLimiter(limit, windowMs) {
+  const windows = new Map();
+  return (req) => {
+    const now = Date.now();
+    const address = clientAddress(req);
+    let window = windows.get(address);
+    if (!window || now - window.start >= windowMs) {
+      if (windows.size > 10_000) windows.clear();
+      window = { start: now, count: 0 };
+      windows.set(address, window);
+    }
+    window.count += 1;
+    return window.count > limit ? Math.ceil((window.start + windowMs - now) / 1000) : 0;
+  };
 }
+
+const limiters = {
+  "/ckb": createLimiter(ckbLimit, ckbWindowMs),
+  "/service": createLimiter(appLimit, appWindowMs),
+  "/reseller": createLimiter(appLimit, appWindowMs),
+};
 
 function proxy(req, res, prefix, target) {
   const base = new URL(target);
@@ -118,8 +128,8 @@ http
     const match = proxies.find(
       ([prefix]) => req.url === prefix || req.url.startsWith(`${prefix}/`),
     );
-    if (match?.[0] === "/ckb") {
-      const retryAfter = overCkbLimit(req);
+    if (match) {
+      const retryAfter = limiters[match[0]](req);
       if (retryAfter) {
         res.writeHead(429, { "retry-after": String(retryAfter), ...ISOLATION });
         return res.end();
