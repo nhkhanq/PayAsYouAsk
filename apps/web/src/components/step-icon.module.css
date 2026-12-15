@@ -12,7 +12,8 @@
 
 .icon[data-status="finish"] {
   border-color: transparent;
-  background: var(--gradient-brand);
+  /* Under the transparent border too, or the gradient repeats there and reads as a square. */
+  background: var(--gradient-brand) border-box;
   color: var(--mark-ink);
 }
 
