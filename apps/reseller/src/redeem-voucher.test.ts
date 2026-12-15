@@ -237,7 +237,7 @@ describe("concurrent redemptions of one code", () => {
 
   it("pays two different codes in parallel without overlapping their transfers", async () => {
     const { wallet, redeem, issue } = setup();
-    const [first, second] = [await issue(), await issue(25n)];
+    const [first, second] = [await issue(), await issue(250n)];
     const results = await Promise.all([
       redeem({ code: first, address: ADDRESS_A }),
       redeem({ code: second, address: ADDRESS_B }),

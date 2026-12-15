@@ -366,6 +366,6 @@ Testnet check (spends testnet CKB from the voucher wallet; prints the voucher id
 ```sh
 CKB_NETWORK=testnet CKB_RPC_URL=https://testnet.ckb.dev/ \
 VOUCHER_WALLET_KEY_FILE=<key file> VOUCHER_STORE_FILE=<temp dir>/vouchers.json \
-SMOKE_TO_ADDRESS=<ckt1... address> SMOKE_VALUE_USD_CENTS=10 \
+SMOKE_TO_ADDRESS=<ckt1... address> SMOKE_VALUE_USD_CENTS=200 \
 pnpm --filter @payasyouask/reseller smoke:redeem
 ```
