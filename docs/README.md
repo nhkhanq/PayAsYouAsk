@@ -2,7 +2,7 @@
 
 | Document                                                | Read it to                                                                                           |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [user-guide.md](user-guide.md)                          | Use the app: get a balance, chat, images, Agent, Build, workspaces, the wallet and sync              |
+| [User guide](user-guide/README.md)                      | Use the app, with screenshots: resell vouchers, redeem, chat, images, Agent, Build, workspaces, the wallet |
 | [architecture.md](architecture.md)                      | Understand the components, how one use is paid, how vouchers and channels work, sync, and the limits |
 | [glossary.md](glossary.md)                              | Look up a term, and the word to use for it in code and copy                                          |
 | [Agent CLI and MCP server](../apps/agent-cli/README.md) | Pay per request from a script or an AI agent, from its own Fiber node                                |
