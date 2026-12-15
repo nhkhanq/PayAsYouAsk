@@ -307,7 +307,6 @@ export type HopRequire = {
   readonly channel_outpoint?: string;
 };
 
-/** `hops_info` excludes the payer and ends at the payee (README:910). */
 export type BuildRouterParams = {
   readonly hops_info: readonly HopRequire[];
   readonly amount?: bigint;
@@ -315,7 +314,6 @@ export type BuildRouterParams = {
   readonly final_tlc_expiry_delta?: bigint;
 };
 
-/** `target` receives `amount_received` over `channel_outpoint` (README:1714). */
 export type RouterHop = {
   readonly target: string;
   readonly channel_outpoint: string;

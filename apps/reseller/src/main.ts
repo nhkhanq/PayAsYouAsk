@@ -5,34 +5,34 @@ import {
   createCccVoucherWallet,
   openTestnetClient,
   voucherWalletAddress,
-} from "#src/ccc-voucher-wallet.ts";
-import { createChannelMonitor } from "#src/channel-monitor.ts";
-import { createChannelRecycler } from "#src/channel-recycler.ts";
+} from "#src/wallet/ccc-voucher-wallet.ts";
+import { createChannelMonitor } from "#src/channels/channel-monitor.ts";
+import { createChannelRecycler } from "#src/channels/channel-recycler.ts";
 import { loadResellerConfig, ResellerConfigError, type ResellerConfig } from "#src/config.ts";
-import { buildDashboard } from "#src/dashboard.ts";
+import { buildDashboard } from "#src/dashboard/dashboard.ts";
 import {
   createFeeLedger,
   FeeLedgerError,
   loadFeeLedger,
   type FeeLedgerState,
-} from "#src/fee-ledger.ts";
-import { issueVouchers } from "#src/issue-vouchers.ts";
-import { KeyFileError, readVoucherWalletKey } from "#src/key-file.ts";
+} from "#src/channels/fee-ledger.ts";
+import { issueVouchers } from "#src/vouchers/issue-vouchers.ts";
+import { KeyFileError, readVoucherWalletKey } from "#src/wallet/key-file.ts";
 import { createLogger } from "#src/logger.ts";
-import { checkGifts, summarizeGifts } from "#src/gift-status.ts";
-import { makeGift } from "#src/make-gift.ts";
-import { createCreditPayer, createRedeemCredit } from "#src/redeem-credit.ts";
-import { createRedeemVoucher, reserveSendingInputs } from "#src/redeem-voucher.ts";
-import { createResellerServer } from "#src/server.ts";
-import { createServiceClient } from "#src/service-client.ts";
+import { checkGifts, summarizeGifts } from "#src/vouchers/gift-status.ts";
+import { makeGift } from "#src/vouchers/make-gift.ts";
+import { createCreditPayer, createRedeemCredit } from "#src/redeem/redeem-credit.ts";
+import { createRedeemVoucher, reserveSendingInputs } from "#src/redeem/redeem-voucher.ts";
+import { createResellerServer } from "#src/http/server.ts";
+import { createServiceClient } from "#src/redeem/service-client.ts";
 import {
   createVoucherStore,
   loadVoucherFile,
   VoucherStoreError,
   type VoucherFile,
-} from "#src/voucher-store.ts";
-import { createTransferQueue } from "#src/voucher-wallet.ts";
-import { openBatchStore } from "#src/voucher-batches.ts";
+} from "#src/vouchers/voucher-store.ts";
+import { createTransferQueue } from "#src/wallet/voucher-wallet.ts";
+import { openBatchStore } from "#src/vouchers/voucher-batches.ts";
 
 const TRANSFER_POLL_INTERVAL_MS = 2000;
 const SERVICE_TIMEOUT_MS = 10_000;
@@ -125,8 +125,7 @@ async function main(): Promise<void> {
     pollIntervalMs: TRANSFER_POLL_INTERVAL_MS,
     now: () => Date.now(),
   });
-  // The node pays only service top-ups for vouchers redeemed to credit (with SERVICE_URL set); the
-  // recycler closes spent user channels cooperatively and opens channels to the service.
+  // Pays only service top-ups; the recycler closes spent channels and opens ones to the service.
   const fiberClient = createFiberRpcClient({
     url: config.fiberRpcUrl,
     ...(config.fiberRpcToken === undefined ? {} : { authToken: config.fiberRpcToken }),

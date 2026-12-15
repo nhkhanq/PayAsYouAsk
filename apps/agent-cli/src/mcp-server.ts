@@ -1,7 +1,4 @@
-// An MCP server over stdio (JSON-RPC 2.0, one message per line) that offers the service's paid tools
-// to an AI agent. Each call is paid from the caller's own Fiber node, within a per-call maximum and a
-// budget for the whole session. A call whose payment cannot be confirmed is remembered: calling the
-// same tool with the same arguments again checks that payment and never pays a second time.
+// An unconfirmed call is checked again with the same arguments, never paid twice.
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { isRecord, type FetchLike, type Payer, type UseResult } from "#src/pay-per-use.ts";

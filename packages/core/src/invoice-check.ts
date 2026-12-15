@@ -3,13 +3,11 @@ const MS_PER_SECOND = 1000;
 /** Fiber's network tag: `Fibb` mainnet, `Fibt` testnet, `Fibd` devnet. */
 export type FiberCurrency = "Fibb" | "Fibt" | "Fibd";
 
-/** The node's `parse_invoice` result, converted by the caller to bigint and units. */
 export type DecodedInvoice = {
   readonly currency: FiberCurrency;
   /** `undefined` for an invoice that lets the payer choose the amount. */
   readonly amountShannons: bigint | undefined;
   readonly payeePublicKey: string | undefined;
-  /** Present when the invoice is paid in a token, so its amount is not in shannons. */
   readonly udtScript: string | undefined;
   readonly createdAtMs: number;
   readonly expirySec: number | undefined;
@@ -66,8 +64,7 @@ function normalizePublicKey(publicKey: string): string {
   return publicKey.replace(/^0x/i, "").toLowerCase();
 }
 
-// Undefined when the invoice cannot be shown to be still payable: Fiber's default expiry is not
-// documented, and a time outside safe integers cannot be compared exactly.
+// Undefined when it may no longer be payable: Fiber's default expiry is not documented.
 function expiryInstantMs(invoice: DecodedInvoice): number | undefined {
   const { createdAtMs, expirySec } = invoice;
   if (

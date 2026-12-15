@@ -15,8 +15,7 @@ export type LoggerOptions = {
 };
 
 const REDACTED = "[redacted]";
-// Anything shaped like a voucher code, in any case, with or without dashes or spaces: a backstop,
-// since callers log the voucher id and never the code.
+// A backstop: callers log the voucher id, never the code.
 const VOUCHER_CODE_PATTERNS = [
   /P[\s-]*A[\s-]*Y[\s-]*A(?:[\s-]*[0-9A-Z]){28}/gi,
   /(?:[0-9A-Z]{4}-){6}[0-9A-Z]{4}/gi,
@@ -34,8 +33,7 @@ function toLoggable(_key: string, value: unknown): unknown {
 
 export function createLogger(options: LoggerOptions): Logger {
   const now = options.now ?? ((): Date => new Date());
-  // Matched as they appear inside a JSON string, longest first so a secret containing another
-  // is redacted whole.
+  // Matched as escaped in JSON, longest first so a secret containing another is redacted whole.
   const escapedSecrets = options.secrets
     .filter((secret) => secret !== "")
     .map((secret) => JSON.stringify(secret).slice(1, -1))

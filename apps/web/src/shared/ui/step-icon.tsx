@@ -1,0 +1,15 @@
+import type { JSX } from "react";
+import { Icon } from "#src/shared/ui/icon.tsx";
+import styles from "#src/shared/ui/step-icon.module.css";
+
+export type StepIconStatus = "wait" | "process" | "finish" | "error";
+
+export function StepIcon({ status }: { readonly status: StepIconStatus }): JSX.Element {
+  return (
+    <span className={styles.icon} data-status={status} aria-hidden="true">
+      {status === "finish" ? <Icon name="check" size={14} /> : null}
+      {status === "error" ? <Icon name="close" size={14} /> : null}
+      {status === "process" ? <span className={styles.dot} /> : null}
+    </span>
+  );
+}

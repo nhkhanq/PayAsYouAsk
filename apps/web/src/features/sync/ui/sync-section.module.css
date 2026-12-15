@@ -1,0 +1,15 @@
+.section {
+  composes: section from "../../../shared/styles/ui.module.css";
+}
+
+.sectionTitle {
+  composes: sectionTitle from "../../../shared/styles/ui.module.css";
+}
+
+.label {
+  composes: label from "../../../shared/styles/ui.module.css";
+}
+
+.note {
+  composes: note from "../../../shared/styles/ui.module.css";
+}

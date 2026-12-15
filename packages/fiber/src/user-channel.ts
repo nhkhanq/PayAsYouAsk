@@ -1,4 +1,3 @@
-// The user's one-way channel: open, pay with a fee cap, close cooperatively.
 import {
   checkInvoice,
   type InvoiceQuote,
@@ -26,8 +25,7 @@ import type {
 } from "#src/rpc-types.ts";
 
 const PER_THOUSAND = 1000n;
-// send_payment_with_router takes no max_fee_rate and keeps fnn's default of 5 per thousand
-// (README:810), so a route whose fee is a reseller's commission is sent without pinning.
+// send_payment_with_router has no max_fee_rate (README:810): a higher commission goes unpinned.
 const ROUTER_MAX_FEE_RATE_PER_THOUSAND = 5n;
 const ROUTER_FEE_TOO_HIGH_PATTERN = /max_fee_amount is too low/i;
 // fnn answers so for a route whose fee is above max_fee_rate, or one not yet gossiped.

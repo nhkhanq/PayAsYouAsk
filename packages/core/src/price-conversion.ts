@@ -22,11 +22,9 @@ export type PriceConversion =
   { readonly ok: bigint } | { readonly refuse: PriceConversionRefusalCode };
 
 export type UseQuote = {
-  /** What the invoice asks; the amount `checkInvoice` expects. */
   readonly priceShannons: bigint;
   /** The reseller's routing fee, paid on top of the invoice and never part of it. */
   readonly feeShannons: bigint;
-  /** What the user's node spends. */
   readonly totalShannons: bigint;
 };
 

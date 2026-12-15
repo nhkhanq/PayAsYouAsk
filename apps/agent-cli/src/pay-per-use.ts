@@ -1,6 +1,4 @@
-// One paid use over F402, whatever is bought: ask, check the price against the caller's ceiling,
-// pay the invoice from the caller's own Fiber node, then ask again with the proof and read what was
-// bought. A payment that cannot be confirmed is never paid again: the caller resumes with its token.
+// A payment that cannot be confirmed is never paid again: the caller resumes with its token.
 import {
   formatF402Authorization,
   parseF402Challenge,

@@ -61,7 +61,7 @@ export function createFiberJsTransport(options: FiberJsTransportOptions): FiberR
         logger?.({ method: call.method, id, durationMs: Date.now() - startedAtMs, outcome: "ok" });
         return result;
       } catch (error) {
-        // Caught only to log; the error is rethrown unchanged.
+        // Logged, then rethrown.
         if (logger !== undefined && error instanceof FiberRpcError) {
           logger({
             method: call.method,

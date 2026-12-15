@@ -8,8 +8,7 @@ import {
 
 const AUTHORIZATION_MAX_LENGTH = 512;
 const SCHEME_PREFIX = "f402 ";
-// A page or script loaded before the scheme was renamed from L402 may still prove a payment it made
-// with the old name: refusing it would lose a use that was paid.
+// A page loaded before the rename from L402 may still prove a payment it made.
 const LEGACY_SCHEME_PREFIX = "l402 ";
 const LOWERCASE_HEX_PATTERN = /^[0-9a-f]+$/;
 const CREDENTIALS_PATTERN = /^([0-9a-f]+):([0-9a-f]{64})$/;
@@ -20,7 +19,6 @@ const CHALLENGE_TOKEN_PATTERN = /(?:^|[\s,])token="([0-9a-f]+)"/;
 const CHALLENGE_INVOICE_PATTERN = /(?:^|[\s,])invoice="([\x21\x23-\x5b\x5d-\x7e]+)"/;
 const PREIMAGE_PATTERN = /^[0-9a-f]{64}$/;
 
-/** Throws `F402InputError` for a token not in lowercase hex or an invoice that needs escaping. */
 export function formatF402Challenge(input: {
   readonly token: string;
   readonly invoice: string;
@@ -49,7 +47,6 @@ export function parseF402Challenge(
   return token === undefined || invoice === undefined ? undefined : { token, invoice };
 }
 
-/** Accepts Fiber's `0x` preimage; throws `F402InputError` for a bad token or preimage. */
 export function formatF402Authorization(input: {
   readonly token: string;
   readonly preimageHex: string;
@@ -83,10 +80,7 @@ function parseF402Authorization(
   return { token, preimage: hexToBytes(preimageHex) };
 }
 
-/**
- * The preimage is 64 lowercase hex characters without Fiber's `0x`. Proves payment only for an
- * invoice created with SHA-256. Pure: record `tokenId` with an atomic insert-if-absent.
- */
+/** Proves payment only for a SHA-256 invoice. Record `tokenId` with an atomic insert-if-absent. */
 export function verifyF402Authorization(input: {
   readonly authorization: string | undefined;
   readonly f402RootKey: Uint8Array;

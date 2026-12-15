@@ -42,57 +42,21 @@ uses the same proxy.
 
 ## Layout
 
-| Path                                | What                                                                                           |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `src/main.tsx`                      | Entry point                                                                                    |
-| `src/app.tsx`                       | Composes the language provider, the shell and the current screen                               |
-| `src/routes.ts`                     | The routes: four in the navigation, `#/gift`, `#/redeem` and `#/credit`                        |
-| `src/screens/redeem-screen.tsx`     | Redeems a voucher and shows the four setup steps                                               |
-| `src/redeem/redeem-setup.ts`        | Runs a redemption step by step: the kit's transfer, then the user's channel                    |
-| `src/redeem/use-redeem-setup.ts`    | The page's one redemption, and the hook that reads its state                                   |
-| `src/redeem/setup-record.ts`        | The saved redemption progress, validated on read                                               |
-| `src/redeem/reseller-node.ts`       | Reads the reseller node's key and `wss` address from the build settings                        |
-| `src/screens/gift-screen.tsx`       | Makes a gift link from a voucher; opens one                                                    |
-| `src/gift-link.ts`                  | Builds a gift link and reads its code from the fragment                                        |
-| `src/pending-voucher.ts`            | Holds an opened gift code in memory until redemption takes it                                  |
-| `src/reseller-client.ts`            | Calls the reseller kit (`POST /v1/gifts`, `/v1/redeem`, `/v1/redeem-credit`)                   |
-| `src/credit/credit-key-store.ts`    | The credit key in `localStorage`: made on the first redemption to credit, never replaced       |
-| `src/credit/credit-client.ts`       | Credit balance, prices, chat and images paid from credit, through `/service`                   |
-| `src/chat/service-config.ts`        | The `/service` path the page reaches the AI service through                                    |
-| `src/screens/credit-*.tsx`          | Credit mode: the explainer, the credit wallet, chat and images paid from credit                |
-| `src/components/app-shell.tsx`      | Header, navigation, skip link, main landmark, preview notice                                   |
-| `src/screens/`                      | One empty screen per route                                                                     |
-| `src/i18n/`                         | Message catalogues, `t()` and the language provider                                            |
-| `src/components/drop-mark.tsx`      | The PayAsYouAsk mark                                                                           |
-| `src/node/node-runtime.ts`          | Checks browser support, loads fiber-js lazily, runs one node per page                          |
-| `src/node/browser-support.ts`       | Isolation, shared memory, wasm, workers, IndexedDB and Web Locks                               |
-| `src/node/indexed-db-node-store.ts` | The node keys, known channels and redemption progress in IndexedDB, validated on read          |
-| `src/node/single-tab-lock.ts`       | One node per storage prefix across tabs (Web Locks)                                            |
-| `src/components/node-status.tsx`    | The node's state in words, or the credit-mode explanation                                      |
-| `src/dev/node-smoke.ts`             | Development page `/node-smoke.html` on testnet: the node, channel, backup and withdrawal steps |
-| `src/screens/wallet-screen.tsx`     | Key backup, withdraw, send on-chain money, restore, remove this node                           |
-| `src/components/backup-prompt.tsx`  | Asks for a key backup once a channel exists and none was saved                                 |
-| `src/wallet/key-backup-file.ts`     | The encrypted backup file and its password rules                                               |
-| `src/wallet/backup-mark.ts`         | Whether the current keys were backed up                                                        |
-| `src/wallet/restore-keys.ts`        | Restores keys only over keys that hold nothing                                                 |
-| `src/wallet/withdraw-address.ts`    | Checks a testnet address with CCC                                                              |
-| `src/wallet/withdraw.ts`            | Cooperative close to the named address, polled to three outcomes                               |
-| `src/wallet/fund-from-joyid.ts`     | Funds a channel from JoyID; abandons the opening on every way out before the submit            |
-| `src/wallet/funding-checks.ts`      | Checks the funding transaction: what JoyID loses, and that only witnesses changed              |
-| `src/wallet/joyid-popup.ts`         | JoyID's connect and signing popups, which keep their opener                                    |
-| `src/reseller-node.ts`              | The reseller's Fiber node from `VITE_RESELLER_NODE_*`                                          |
-| `src/wallet/sweep.ts`               | Sends the keys' on-chain money to the named address                                            |
-| `src/wallet/clear-data.ts`          | Removes the node's data from the browser, keys last                                            |
-| `src/wallet/ckb-client.ts`          | The page's CKB client, through `/ckb`                                                          |
-| `src/chat/chat-session.ts`          | One paid message at a time: price, payment, answer, receipt and balance                        |
-| `src/chat/service-client.ts`        | Quotes, the 402 challenge and the streamed answer, through `/service`                          |
-| `src/chat/pending-chat.ts`          | The message whose payment or answer is not settled, saved before paying                        |
-| `src/chat/spending-store.ts`        | Spending limits and the last two days of spends in `localStorage`, validated on read           |
-| `src/screens/spending-limits.tsx`   | The chat screen's spending limits form and today's spending                                    |
-| `src/images/image-session.ts`       | One image at a time: price, hold payment, held, then delivered and charged, or not charged     |
-| `src/images/image-client.ts`        | The image challenge, job status, content and hold channel, through `/service`                  |
-| `src/styles/tokens.css`             | Design tokens: every color, space, radius and size comes from here                             |
-| `src/styles/fonts.css`              | Self-hosted Plus Jakarta Sans (licence in `public/fonts/`)                                     |
+| Folder                | What                                                                            |
+| --------------------- | ------------------------------------------------------------------------------- |
+| `src/app`             | The shell, the navigation, the sidebars and which screen a route shows          |
+| `src/features/<name>` | One folder per feature: its logic, with its screens in `ui/`                    |
+| `src/shared`          | What several features use: API clients, the node, payments, documents, UI parts |
+| `src/shared/i18n`     | The message catalogues and `t()`                                                |
+| `src/shared/styles`   | Design tokens and fonts (licence in `public/fonts/`)                            |
+| `test`                | Tests, in the same folders as `src`                                             |
+| `smoke`               | The development page `/node-smoke.html` on testnet                              |
+
+Imports go one way, and lint refuses the rest: `app` may use `features` and `shared`, `features` may use `shared`, and
+a feature's logic never imports its `ui/`.
+
+To add a feature, create `src/features/<name>` with its screen in `ui/`, add its route to `src/shared/routes.ts`, show
+it in `src/app/app.tsx`, and put its tests in `test/features/<name>`.
 
 ## The in-page node
 
@@ -174,7 +138,7 @@ answers with a new gift code and its expiry, and the page shows `<app origin>/#/
 
 The gift code travels after the `#`, so a browser never puts it in a request or a `Referer`. Opening the link reads
 the code from the fragment (at load, and again for every later link opened in the same tab), checks its format on the
-page, replaces the address with `#/gift` in place, and keeps the code in memory only (`src/pending-voucher.ts`) for the
+page, replaces the address with `#/gift` in place, and keeps the code in memory only (`src/features/redeem/pending-voucher.ts`) for the
 redemption screen to take. Replacing the address clears the code from the address bar and from the back and forward
 entry. The browser's list of visited pages, and the app the link came through, may still hold the full link. No request
 is made with the code until the user redeems it. A broken or mistyped link shows a message and keeps nothing. The page
@@ -308,9 +272,9 @@ credit key or this site's data loses the credit, and credit cannot be turned bac
 
 ## Translating
 
-Every user-facing string lives in a catalogue under `src/i18n/messages/`; `en.ts` is the reference and its keys define
+Every user-facing string lives in a catalogue under `src/shared/i18n/messages/`; `en.ts` is the reference and its keys define
 `MessageKey`. To add a language, add a file typed `Messages` (a missing key fails `pnpm typecheck`), register it in
-`CATALOGUES` in `src/i18n/messages.ts`, and give it a `language.name` in its own language. The language switch in the
+`CATALOGUES` in `src/shared/i18n/messages.ts`, and give it a `language.name` in its own language. The language switch in the
 header appears once a second catalogue exists. Messages take `{name}` parameters; there are no plural rules yet.
 
 A lint rule (`no-restricted-syntax`, in `eslint.config.js`) rejects, in components, text between tags, string and
@@ -325,7 +289,7 @@ The rule is syntactic and has limits: it does not see strings built outside JSX 
 ## Accessibility checks
 
 `pnpm test` runs axe on every screen and fails on a serious or critical issue. jsdom cannot compute colour contrast,
-so `src/styles/contrast.test.ts` checks the token pairs the shell uses against WCAG AA (4.5:1 text, 3:1 focus ring and
+so `test/shared/styles/contrast.test.ts` checks the token pairs the shell uses against WCAG AA (4.5:1 text, 3:1 focus ring and
 control borders) in the light and dark themes.
 
 Two development dependencies exist for this and nothing else:

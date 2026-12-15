@@ -1,4 +1,3 @@
-// Limits a user sets on their own spending, checked before each payment. They never move money.
 export const SPENDING_LIMIT_REFUSAL_CODES = ["DAILY_LIMIT_REACHED", "MODEL_LIMIT_REACHED"] as const;
 export type SpendingLimitRefusalCode = (typeof SPENDING_LIMIT_REFUSAL_CODES)[number];
 

@@ -20,26 +20,26 @@ the route), list and close channels cooperatively, and poll every operation to o
 
 ## Contents
 
-| Module                            | What                                                                        |
-| --------------------------------- | --------------------------------------------------------------------------- |
-| `src/index.ts`                    | The public entry                                                            |
-| `src/fiber-rpc-client.ts`         | `createFiberRpcClient`: one typed, validated call per `fnn` 0.10.1 method   |
-| `src/rpc-types.ts`                | Params and results, keyed as on the wire, every hex integer a `bigint`      |
-| `src/rpc-transport.ts`            | JSON-RPC 2.0 over `fetch`, Biscuit bearer token, timeout, redacted logging  |
-| `src/rpc-decode.ts`               | Validators for replies (hex integers, hashes, keys) and the hex encoder     |
-| `src/rpc-error.ts`                | `FiberRpcError` and its stable codes                                        |
-| `src/poll-until.ts`               | `pollUntil`: read at an interval until `reached`, `failed` or `timeout`     |
-| `src/poll-states.ts`              | Which invoice, payment and channel states count as reached or failed        |
-| `src/decoded-invoice.ts`          | `toDecodedInvoice`: a node invoice in the units `@payasyouask/core` checks  |
-| `src/fixtures/fnn-0-10-1.ts`      | Replies recorded on a devnet `fnn` 0.10.1, or constructed and labelled so   |
-| `src/smoke/invoice-smoke.ts`      | Creates, reads and cancels one invoice on a real node                       |
-| `src/fiber-js-transport.ts`       | The same transport over fiber-js `invokeCommand`, errors coded and redacted |
-| `src/in-page-node.ts`             | `startInPageNode`: start or restore, refuse a node whose storage was lost   |
-| `src/user-channel.ts`             | `createUserChannelOps`: open one-way, pay, pin a route, list, close         |
-| `src/external-funding.ts`         | Open a channel the user's wallet funds; submit once, or abandon the opening |
-| `src/node-lifecycle.ts`           | `createNodeLifecycle`: keys, restore, reconnect, pause, one tracked payment |
-| `src/smoke/user-channel-smoke.ts` | Open, pay three invoices, list and close against a real `fnn`               |
-| `src/package-manifest.test.ts`    | Checks that dependencies are exact and know no UI or provider               |
+| Module                          | What                                                                        |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| `src/index.ts`                  | The public entry                                                            |
+| `src/fiber-rpc-client.ts`       | `createFiberRpcClient`: one typed, validated call per `fnn` 0.10.1 method   |
+| `src/rpc-types.ts`              | Params and results, keyed as on the wire, every hex integer a `bigint`      |
+| `src/rpc-transport.ts`          | JSON-RPC 2.0 over `fetch`, Biscuit bearer token, timeout, redacted logging  |
+| `src/rpc-decode.ts`             | Validators for replies (hex integers, hashes, keys) and the hex encoder     |
+| `src/rpc-error.ts`              | `FiberRpcError` and its stable codes                                        |
+| `src/poll-until.ts`             | `pollUntil`: read at an interval until `reached`, `failed` or `timeout`     |
+| `src/poll-states.ts`            | Which invoice, payment and channel states count as reached or failed        |
+| `src/decoded-invoice.ts`        | `toDecodedInvoice`: a node invoice in the units `@payasyouask/core` checks  |
+| `test/fixtures/fnn-0-10-1.ts`   | Replies recorded on a devnet `fnn` 0.10.1, or constructed and labelled so   |
+| `smoke/invoice-smoke.ts`        | Creates, reads and cancels one invoice on a real node                       |
+| `src/fiber-js-transport.ts`     | The same transport over fiber-js `invokeCommand`, errors coded and redacted |
+| `src/in-page-node.ts`           | `startInPageNode`: start or restore, refuse a node whose storage was lost   |
+| `src/user-channel.ts`           | `createUserChannelOps`: open one-way, pay, pin a route, list, close         |
+| `src/external-funding.ts`       | Open a channel the user's wallet funds; submit once, or abandon the opening |
+| `src/node-lifecycle.ts`         | `createNodeLifecycle`: keys, restore, reconnect, pause, one tracked payment |
+| `smoke/user-channel-smoke.ts`   | Open, pay three invoices, list and close against a real `fnn`               |
+| `test/package-manifest.test.ts` | Checks that dependencies are exact and know no UI or provider               |
 
 ## RPC client
 

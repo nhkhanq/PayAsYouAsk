@@ -16,7 +16,6 @@ export type RecycleConfig = {
   readonly dustBelowShannons: bigint;
   readonly idleAfterMs: number;
   readonly minOutboundShannons: bigint;
-  /** Without it, the kit never opens a channel to the service. */
   readonly refillFundingShannons?: bigint;
 };
 
@@ -35,7 +34,6 @@ export type ResellerConfig = CkbConfig & {
   readonly channelPollIntervalMs: number;
   readonly feeLedgerFile: string;
   readonly recycle: RecycleConfig;
-  /** Without it, vouchers cannot be redeemed to credit. */
   readonly serviceUrl?: string;
   readonly secretValues: readonly string[];
 };
@@ -61,16 +59,13 @@ const DEFAULT_PORT = 8090;
 const OPERATOR_TOKEN_MIN_LENGTH = 32;
 // Simulated: 0.1 US cent per CKB, the same placeholder the service uses until a live rate exists.
 const DEFAULT_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
-// A CKB transfer is usually committed within a minute; past this the answer is "can't confirm yet"
-// (202), and the app follows the transaction on chain. Under the 60 s a proxy in front commonly
-// allows a request: a reply cut off there reads as no answer at all.
+// Under the 60 s a proxy commonly allows; past it the answer is "can't confirm yet" (202).
 const DEFAULT_REDEEM_CONFIRM_WAIT_SEC = 45;
 const REDEEM_CONFIRM_WAIT_SEC_RANGE = { min: 1, max: 600 };
 // A placeholder until resellers tell us what float they keep; see the README.
 const DEFAULT_LOW_FLOAT_THRESHOLD_CKB = 1000n;
 const LOW_FLOAT_THRESHOLD_CKB_MAX = 10_000_000n;
-// 40 in flight on one channel passed a testnet load test with no failure; fnn's practical limit
-// is below 125. The alert fires below the tested load.
+// 40 in flight passed a testnet load test; the alert fires below that.
 const DEFAULT_SERVICE_CHANNEL_MAX_IN_FLIGHT = 30;
 const SERVICE_CHANNEL_MAX_IN_FLIGHT_RANGE = { min: 1, max: 120 };
 const DEFAULT_CHANNEL_POLL_INTERVAL_SEC = 60;
@@ -255,8 +250,7 @@ function readChannelPollIntervalMs(env: Env): number {
   return seconds * 1000;
 }
 
-// The ledger is rewritten on every read of the node; on the voucher file or the key it would
-// destroy the records that keep used codes used, or the wallet's key.
+// Must not be the voucher file or the key file: the ledger is rewritten on every read.
 function readFeeLedgerFile(env: Env, ckb: CkbConfig): string {
   const value = required(env, "FEE_LEDGER_FILE");
   const path = resolve(value);

@@ -402,8 +402,7 @@ function readOutPoint(value: unknown, path: string): void {
   readField(record, "index", path, readU64);
 }
 
-// Checked field by field, then returned as received: it goes back to fnn with only the witnesses
-// replaced, and a rebuilt copy could drop or reformat a field (external-funding.md:5-11).
+// Returned as received: a rebuilt copy could drop or reformat a field (external-funding.md:5-11).
 function readFundingTx(value: unknown, path: string): CkbJsonRpcTransaction {
   const record = readRecord(value, path);
   const each = (key: string, item: (entry: unknown, at: string) => unknown): void => {
@@ -485,8 +484,7 @@ export function createFiberClient(transport: FiberRpcTransport): FiberRpcClient 
 
   return {
     async newInvoice(params) {
-      // README:678: "If preimage is set, hash must be absent". Without either, fnn picks a preimage
-      // and a lost reply leaves no hash to look the invoice up by.
+      // With neither, fnn picks a preimage and a lost reply leaves no hash to look up.
       const given: { readonly payment_preimage?: unknown; readonly payment_hash?: unknown } =
         params;
       assertParam(
