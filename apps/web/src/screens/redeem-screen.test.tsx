@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { formatCkbShort } from "#src/format-ckb-short.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { en } from "#src/i18n/messages/en.ts";
 import type { NodeStatus } from "#src/node/node-runtime.ts";
@@ -252,7 +253,7 @@ describe("redeem screen: steps", () => {
     const ready = resultOf("ready");
     expect(ready?.getAttribute("role")).toBe("status");
     expect(ready?.textContent).toContain(
-      `${formatCkb(149n * SHANNONS_PER_CKB)} is in your channel`,
+      `${formatCkbShort(149n * SHANNONS_PER_CKB)} is in your channel`,
     );
     expect(container.textContent).not.toContain("on its way.");
     expect(

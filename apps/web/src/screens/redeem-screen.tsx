@@ -3,6 +3,7 @@ import { formatCkb } from "@payasyouask/core";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { JSX, ReactNode, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
+import { formatCkbShort } from "#src/format-ckb-short.ts";
 import { Icon } from "#src/components/icon.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
@@ -336,7 +337,7 @@ function SetupResult(props: {
           <p className={styles.resultText} data-amount="in-your-channel">
             {state.balanceShannons === undefined
               ? t("redeem.readyNoAmount")
-              : t("redeem.ready", { amount: formatCkb(state.balanceShannons) })}
+              : t("redeem.ready", { amount: formatCkbShort(state.balanceShannons) })}
           </p>
           <p className={styles.note} data-deposit-note="">
             {t("redeem.depositNote")}

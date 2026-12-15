@@ -378,8 +378,7 @@ export const en = {
   "images.saveVideo": "Save video",
   "wallet.title": "Wallet",
   "wallet.balanceLabel": "In your channel",
-  "wallet.depositNote":
-    "Your channel keeps a 100 CKB deposit and your wallet 62 CKB for fees. Both come back when you withdraw.",
+  "wallet.depositNote": "Plus a 162 CKB deposit, returned when you withdraw.",
   "wallet.noBalance": "No balance yet",
   "wallet.noBalanceHint": "Redeem a voucher to start. The first setup takes about two minutes.",
   "wallet.id": "Wallet {id}",
@@ -620,9 +619,8 @@ export const en = {
   "redeem.paused": "Paused while this tab is in the background. Come back to continue.",
   "redeem.ready": "Redeemed! {amount} is in your channel.",
   "redeem.readyNoAmount": "Redeemed! Your balance is in your channel.",
-  "redeem.depositNote":
-    "Up to 162 CKB of a voucher is a deposit, not a fee: 100 CKB your channel keeps and 62 CKB your wallet keeps for fees. Both are yours and come back when you withdraw.",
-  "redeem.rateSimulated": "The CKB price for this voucher is simulated on testnet.",
+  "redeem.depositNote": "Plus a 162 CKB deposit, returned when you withdraw.",
+  "redeem.rateSimulated": "Testnet: the CKB price is simulated.",
   "redeem.chatLink": "Keep using free tries in chat meanwhile",
   "redeem.retry": "Try again",
   "redeem.goOnWithStopped": "Continue the stopped setup",
