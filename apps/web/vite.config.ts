@@ -9,7 +9,7 @@ import {
   CKB_RPC_PROXY_PATH,
   CROSS_ORIGIN_ISOLATION_HEADERS,
 } from "./cross-origin-isolation.ts";
-import { SERVICE_PROXY_PATH } from "./src/chat/service-config.ts";
+import { SERVICE_PROXY_PATH } from "./src/shared/api/service-config.ts";
 
 function proxyTo(path: string, target: string | undefined): Record<string, ProxyOptions> {
   if (!target) return {};

@@ -9,12 +9,12 @@
     "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "smoke:f402": "node src/smoke/f402-smoke.ts",
-    "smoke:image-hold": "node src/smoke/image-hold-smoke.ts",
-    "smoke:chat": "node src/smoke/chat-provider-smoke.ts",
-    "smoke:image": "node src/smoke/image-provider-smoke.ts",
-    "smoke:video": "node src/smoke/video-provider-smoke.ts",
-    "smoke:catalog": "node src/smoke/model-catalog-smoke.ts"
+    "smoke:f402": "node smoke/f402-smoke.ts",
+    "smoke:image-hold": "node smoke/image-hold-smoke.ts",
+    "smoke:chat": "node smoke/chat-provider-smoke.ts",
+    "smoke:image": "node smoke/image-provider-smoke.ts",
+    "smoke:video": "node smoke/video-provider-smoke.ts",
+    "smoke:catalog": "node smoke/model-catalog-smoke.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

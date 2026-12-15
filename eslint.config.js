@@ -40,6 +40,12 @@ const BROWSER_WALLET_MODULES = [
   "@joyid/ckb",
 ];
 
+const TEST_CODE_PATTERN = {
+  regex: "^#(test|smoke)/",
+  message: "Code in src never imports tests, fixtures or smoke scripts.",
+};
+
+// A later block replaces an earlier one for the same file, so each call passes every rule that applies.
 function boundary(files, { patterns = [], paths = [] }) {
   return {
     files,
@@ -49,6 +55,20 @@ function boundary(files, { patterns = [], paths = [] }) {
   };
 }
 
+// The same boundary for a whole package, with src also kept free of test code.
+function packageBoundary(roots, { patterns = [], paths = [] }) {
+  return [
+    boundary(
+      roots.map((root) => `${root}/**/*.{ts,tsx}`),
+      { patterns, paths },
+    ),
+    boundary(
+      roots.map((root) => `${root}/src/**/*.{ts,tsx}`),
+      { patterns: [...patterns, TEST_CODE_PATTERN], paths },
+    ),
+  ];
+}
+
 const ioModules = (message) => NODE_IO_MODULES.map((name) => ({ name, message }));
 
 // A pattern group, unlike a `paths` entry, also refuses subpaths such as react-dom/client.
@@ -56,6 +76,44 @@ const packages = (names, message) => ({
   group: names.flatMap((name) => [name, `${name}/*`]),
   message,
 });
+
+const WEB_PATTERNS = [
+  {
+    group: [
+      "@payasyouask/service",
+      "@payasyouask/service/*",
+      "@payasyouask/reseller",
+      "@payasyouask/reseller/*",
+    ],
+    message: "The user app never imports server code.",
+  },
+  {
+    group: PROVIDER_SDK_PATTERNS,
+    message: "The user app never imports a model provider SDK: provider keys stay in the service.",
+  },
+];
+
+const NO_APP_PATTERN = {
+  regex: "^#src/app/",
+  message: "Only main.tsx and app/ import app/: features and shared code sit below it.",
+};
+const NO_FEATURES_PATTERN = {
+  regex: "^#src/features/",
+  message:
+    "shared/ knows nothing of the features: pass the value in, or move the code to a feature.",
+};
+const NO_UI_PATTERN = {
+  regex: "^#src/.*/ui/",
+  message: "Feature logic never imports a screen or component: only ui/ does.",
+};
+
+// Web layers: app -> features -> shared. Within a feature: ui -> logic.
+function webLayer(root, patterns, files = "**/*.{ts,tsx}") {
+  return boundary([`apps/web/${root}/${files}`], {
+    patterns: [...WEB_PATTERNS, TEST_CODE_PATTERN, ...patterns],
+    paths: ioModules("Browser code cannot use Node I/O."),
+  });
+}
 
 const JSX_TEXT_MESSAGE = "User-facing text comes from the message catalogue: use t(...).";
 
@@ -141,7 +199,7 @@ export default defineConfig([
       "no-restricted-imports": ["error", { patterns: [PARENT_IMPORT_PATTERN] }],
     },
   },
-  boundary(["packages/core/**/*.{ts,tsx}"], {
+  ...packageBoundary(["packages/core"], {
     patterns: [
       {
         group: ["@payasyouask/*"],
@@ -150,7 +208,7 @@ export default defineConfig([
     ],
     paths: ioModules("packages/core performs no I/O: pass the data in."),
   }),
-  boundary(["packages/fiber/**/*.{ts,tsx}"], {
+  ...packageBoundary(["packages/fiber"], {
     patterns: [
       {
         group: ["@payasyouask/*", "!@payasyouask/core"],
@@ -168,50 +226,33 @@ export default defineConfig([
       packages(["react", "react-dom"], "packages/fiber knows nothing of the user interface."),
     ],
   }),
-  boundary(
-    ["apps/service/**/*.{ts,tsx}", "apps/reseller/**/*.{ts,tsx}", "apps/agent-cli/**/*.{ts,tsx}"],
-    {
-      patterns: [
-        {
-          group: ["@payasyouask/web", "@payasyouask/web/*"],
-          message: "Server code never imports the user app.",
-        },
-        {
-          group: ["@payasyouask/*", "!@payasyouask/core", "!@payasyouask/fiber"],
-          message:
-            "apps/service, apps/reseller and apps/agent-cli may depend on @payasyouask/core and @payasyouask/fiber only.",
-        },
-        packages(["react", "react-dom"], "Server code has no user interface."),
-        packages(
-          ["@nervosnetwork/fiber-js"],
-          "Servers reach their own fnn over JSON-RPC (@payasyouask/fiber), never the in-page node.",
-        ),
-        packages(
-          BROWSER_WALLET_MODULES,
-          "Server code never imports browser wallet connectors; use @ckb-ccc/shell.",
-        ),
-      ],
-    },
-  ),
-  boundary(["apps/web/src/**/*.{ts,tsx}"], {
+  ...packageBoundary(["apps/service", "apps/reseller", "apps/agent-cli"], {
     patterns: [
       {
-        group: [
-          "@payasyouask/service",
-          "@payasyouask/service/*",
-          "@payasyouask/reseller",
-          "@payasyouask/reseller/*",
-        ],
-        message: "The user app never imports server code.",
+        group: ["@payasyouask/web", "@payasyouask/web/*"],
+        message: "Server code never imports the user app.",
       },
       {
-        group: PROVIDER_SDK_PATTERNS,
+        group: ["@payasyouask/*", "!@payasyouask/core", "!@payasyouask/fiber"],
         message:
-          "The user app never imports a model provider SDK: provider keys stay in the service.",
+          "apps/service, apps/reseller and apps/agent-cli may depend on @payasyouask/core and @payasyouask/fiber only.",
       },
+      packages(["react", "react-dom"], "Server code has no user interface."),
+      packages(
+        ["@nervosnetwork/fiber-js"],
+        "Servers reach their own fnn over JSON-RPC (@payasyouask/fiber), never the in-page node.",
+      ),
+      packages(
+        BROWSER_WALLET_MODULES,
+        "Server code never imports browser wallet connectors; use @ckb-ccc/shell.",
+      ),
     ],
-    paths: ioModules("Browser code cannot use Node I/O."),
   }),
+  boundary(["apps/web/**/*.{ts,tsx}"], { patterns: WEB_PATTERNS }),
+  webLayer("src", []),
+  webLayer("src/features", [NO_APP_PATTERN]),
+  webLayer("src/features/*", [NO_APP_PATTERN, NO_UI_PATTERN], "*.{ts,tsx}"),
+  webLayer("src/shared", [NO_APP_PATTERN, NO_FEATURES_PATTERN]),
   {
     files: ["apps/web/**/*.{ts,tsx}"],
     extends: [reactHooks.configs.flat["recommended-latest"]],
@@ -219,7 +260,7 @@ export default defineConfig([
   },
   {
     files: ["apps/web/src/**/*.tsx"],
-    ignores: ["apps/web/src/i18n/**", "apps/web/src/**/*.test.tsx"],
+    ignores: ["apps/web/src/shared/i18n/**"],
     rules: { "no-restricted-syntax": ["error", ...HARDCODED_STRING_SELECTORS] },
   },
   {

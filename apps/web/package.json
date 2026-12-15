@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#src/*": "./src/*"
+    "#src/*": "./src/*",
+    "#test/*": "./test/*",
+    "#cross-origin-isolation.ts": "./cross-origin-isolation.ts",
+    "#vite.config.ts": "./vite.config.ts"
   },
   "scripts": {
     "dev": "vite",
@@ -11,7 +14,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "smoke:release": "node src/smoke/release-smoke.ts"
+    "smoke:release": "node smoke/release-smoke.ts"
   },
   "dependencies": {
     "@ant-design/x": "2.10.0",

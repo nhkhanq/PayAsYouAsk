@@ -7,7 +7,7 @@ import {
   createChatGateway,
   type ChatGateway,
   type ChatRoute,
-} from "#src/chat-gateway.ts";
+} from "#src/chat/chat-gateway.ts";
 import {
   APP_SUFFIX,
   CHAT_MODELS,
@@ -19,75 +19,85 @@ import {
   promptMaxBytesOf,
   type ChatModel,
   type OfferedChatModel,
-} from "#src/chat-models.ts";
-import { createSimulatedAppProvider, createSimulatedChatProvider } from "#src/chat-provider.ts";
+} from "#src/chat/chat-models.ts";
+import {
+  createSimulatedAppProvider,
+  createSimulatedChatProvider,
+} from "#src/chat/chat-provider.ts";
 import { loadServiceConfig, ServiceConfigError, type ServiceConfig } from "#src/config.ts";
-import { createCreditLedger, type CreditState } from "#src/credit-ledger.ts";
-import { createCreditSpender } from "#src/credit-spender.ts";
-import { CreditStoreError, loadCreditState, saveCreditState } from "#src/credit-store.ts";
-import { createCreditTopUps } from "#src/credit-topups.ts";
-import { createHttpRateSource, createUsdPerCkbParser } from "#src/http-rate-source.ts";
-import { createSimulatedImageGenerator } from "#src/image-generator.ts";
-import { createImageJobs } from "#src/image-jobs.ts";
-import { IMAGE_MODELS, imageQuoteTable, offeredImageModels } from "#src/image-models.ts";
-import { createOpenRouterVideoGenerator } from "#src/openrouter-video-generator.ts";
-import { offeredVideoModels, VIDEO_MODELS, videoQuoteTable } from "#src/video-models.ts";
-import { createFiberInvoiceNode } from "#src/invoice-node.ts";
-import { createF402Gate } from "#src/f402-gate.ts";
-import { createPageFetcher } from "#src/safe-fetch.ts";
-import { createTools, toolQuoteTable, type Summarizer } from "#src/tools.ts";
-import { createSyncFiles, createSyncStore, DEFAULT_SYNC_LIMITS } from "#src/sync-store.ts";
-import { createOpenRouterWebSearcher, type WebSearcher } from "#src/web-search.ts";
+import { createCreditLedger, type CreditState } from "#src/credit/credit-ledger.ts";
+import { createCreditSpender } from "#src/credit/credit-spender.ts";
+import { CreditStoreError, loadCreditState, saveCreditState } from "#src/credit/credit-store.ts";
+import { createCreditTopUps } from "#src/credit/credit-topups.ts";
+import { createHttpRateSource, createUsdPerCkbParser } from "#src/pricing/http-rate-source.ts";
+import { createSimulatedImageGenerator } from "#src/media/image-generator.ts";
+import { createImageJobs } from "#src/media/image-jobs.ts";
+import { IMAGE_MODELS, imageQuoteTable, offeredImageModels } from "#src/media/image-models.ts";
+import { createOpenRouterVideoGenerator } from "#src/media/openrouter-video-generator.ts";
+import { offeredVideoModels, VIDEO_MODELS, videoQuoteTable } from "#src/media/video-models.ts";
+import { createFiberInvoiceNode } from "#src/payments/invoice-node.ts";
+import { createF402Gate } from "#src/payments/f402-gate.ts";
+import { createPageFetcher } from "#src/tools/safe-fetch.ts";
+import { createTools, toolQuoteTable, type Summarizer } from "#src/tools/tools.ts";
+import { createSyncFiles, createSyncStore, DEFAULT_SYNC_LIMITS } from "#src/sync/sync-store.ts";
+import { createOpenRouterWebSearcher, type WebSearcher } from "#src/tools/web-search.ts";
 import {
   createChatProbe,
   createLiveTables,
   createModelCatalogUpdater,
   type ModelCatalogUpdater,
-} from "#src/live-models.ts";
+} from "#src/catalog/live-models.ts";
 import {
   AUTO_DOCUMENT_MODEL,
   AUTO_MODEL,
   createAutoModel,
   withAutoQuote,
-} from "#src/auto-model.ts";
-import { createProviderCreditGuard, type ProviderCreditGuard } from "#src/provider-credit.ts";
+} from "#src/chat/auto-model.ts";
+import {
+  createProviderCreditGuard,
+  type ProviderCreditGuard,
+} from "#src/credit/provider-credit.ts";
 import {
   createPauseBook,
   GEMINI_FIRST_DELTA_TIMEOUT_MS,
   GEMINI_PAUSE_MS,
   geminiRouteFor,
-} from "#src/gemini-direct.ts";
-import { createLogger, type Logger } from "#src/logger.ts";
-import { buildOperatorView } from "#src/operator-view.ts";
-import { createNodeInfoProbe } from "#src/node-probe.ts";
-import { createOpenAiCompatibleModeration } from "#src/moderation.ts";
-import { createOpenAiCompatibleChatProvider } from "#src/openai-compatible-chat-provider.ts";
+} from "#src/chat/gemini-direct.ts";
+import { createLogger, type Logger } from "#src/logging/logger.ts";
+import { buildOperatorView } from "#src/http/operator-view.ts";
+import { createNodeInfoProbe } from "#src/payments/node-probe.ts";
+import { createOpenAiCompatibleModeration } from "#src/chat/moderation.ts";
+import { createOpenAiCompatibleChatProvider } from "#src/chat/openai-compatible-chat-provider.ts";
 import {
   createOpenRouterImageGenerator,
   routeImageGenerators,
-} from "#src/openrouter-image-generator.ts";
-import { createQuoteBook } from "#src/quote-book.ts";
-import type { QuoteTable } from "#src/quote.ts";
-import { createRateProvider, createSingleFlight, type RateSource } from "#src/rate-source.ts";
-import { startupLogFields } from "#src/startup-log.ts";
+} from "#src/media/openrouter-image-generator.ts";
+import { createQuoteBook } from "#src/pricing/quote-book.ts";
+import type { QuoteTable } from "#src/pricing/quote.ts";
+import {
+  createRateProvider,
+  createSingleFlight,
+  type RateSource,
+} from "#src/pricing/rate-source.ts";
+import { startupLogFields } from "#src/logging/startup-log.ts";
 import {
   createServiceServer,
   serveFromGateway,
   type ServeFreeTry,
   type ToolsOptions,
   type SyncOptions,
-} from "#src/server.ts";
-import { createUsageLedger, type UsageState } from "#src/usage-ledger.ts";
-import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage-store.ts";
+} from "#src/http/server.ts";
+import { createUsageLedger, type UsageState } from "#src/usage/usage-ledger.ts";
+import { loadUsageState, saveUsageState, UsageStoreError } from "#src/usage/usage-store.ts";
 import {
   createMemoryUsedTokenStore,
   loadServedTokens,
   saveServedTokens,
   UsedTokensFileError,
   type ServedToken,
-} from "#src/used-tokens.ts";
-import { createUsageWriter, type UsageWriter } from "#src/usage-writer.ts";
-import { createChannelRoutes } from "#src/channel-routes.ts";
+} from "#src/payments/used-tokens.ts";
+import { createUsageWriter, type UsageWriter } from "#src/usage/usage-writer.ts";
+import { createChannelRoutes } from "#src/payments/channel-routes.ts";
 import {
   createShareFiles,
   createShareStore,
@@ -95,7 +105,7 @@ import {
   MEMORY_SHARE_FILES,
   type ShareFiles,
   type ShareStore,
-} from "#src/share-store.ts";
+} from "#src/sharing/share-store.ts";
 
 const NODE_PROBE_TIMEOUT_MS = 2000;
 const RATE_FETCH_TIMEOUT_MS = 5000;

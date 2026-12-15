@@ -1,11 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "#src/app.tsx";
-import { listenForRedeemLinks } from "#src/gift-link.ts";
-import { pendingVoucher } from "#src/pending-voucher.ts";
-import "#src/styles/fonts.css";
-import "#src/styles/tokens.css";
-import "#src/styles/global.css";
+import { App } from "#src/app/app.tsx";
+import { listenForRedeemLinks } from "#src/features/gift/gift-link.ts";
+import { pendingVoucher } from "#src/features/redeem/pending-voucher.ts";
+import "#src/shared/styles/fonts.css";
+import "#src/shared/styles/tokens.css";
+import "#src/shared/styles/global.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {

@@ -1,9 +1,9 @@
 import { F402_ROOT_KEY_MIN_BYTES, type FiberCurrency } from "@payasyouask/core";
-import { CHAT_MODELS, offeredChatModels } from "#src/chat-models.ts";
-import type { TopUpLimits } from "#src/credit-ledger.ts";
-import { DEFAULT_BLOCKED } from "#src/model-catalog.ts";
-import type { LedgerLimits } from "#src/usage-ledger.ts";
-import { VIDEO_MODELS } from "#src/video-models.ts";
+import { CHAT_MODELS, offeredChatModels } from "#src/chat/chat-models.ts";
+import type { TopUpLimits } from "#src/credit/credit-ledger.ts";
+import { DEFAULT_BLOCKED } from "#src/catalog/model-catalog.ts";
+import type { LedgerLimits } from "#src/usage/usage-ledger.ts";
+import { VIDEO_MODELS } from "#src/media/video-models.ts";
 
 export type ServiceConfig = {
   readonly host: string;

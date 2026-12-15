@@ -30,36 +30,36 @@ channel to the service when float runs low, if the operator turns that on.
 
 ## Contents
 
-| Module                                | What                                                                              |
-| ------------------------------------- | --------------------------------------------------------------------------------- |
-| `src/main.ts`                         | Reads the configuration, the key file and the voucher file, then serves           |
-| `src/config.ts`                       | Configuration from the environment; refuses any network but testnet               |
-| `src/key-file.ts`                     | Reads the voucher wallet's key file; refuses a file other users can read          |
-| `src/logger.ts`                       | JSON log lines; redacts secrets and anything shaped like a voucher code           |
-| `src/issue-vouchers.ts`               | Makes codes, stores only the SHA-256 of each code with its value                  |
-| `src/voucher-store.ts`                | The voucher and gift records: single-use claim, atomic JSON file                  |
-| `src/make-gift.ts`                    | Swaps an unredeemed voucher for a gift code that expires; stores its hash         |
-| `src/gift-status.ts`                  | Where each gift link stands, for the app and as counts for the dashboard          |
-| `src/redeem-voucher.ts`               | Checks a code and an address, claims the code, pays it once, waits for CKB        |
-| `src/redeem-credit.ts`                | Redeems a code to credit: pays the service's top-up invoice once, confirms        |
-| `src/service-client.ts`               | Asks the service for a top-up invoice and confirms it, with a timeout             |
-| `src/voucher-wallet.ts`               | The wallet interface, CKB status to poll state, one transfer at a time            |
-| `src/ccc-voucher-wallet.ts`           | The wallet on CCC: address check, build, sign, broadcast, read status             |
-| `src/voucher-summary.ts`              | Voucher counts and values by state, for the dashboard                             |
-| `src/channel-summary.ts`              | User channels, takings locked and float from the node's channel list              |
-| `src/fee-ledger.ts`                   | Routing fees estimated from the rise on user channels, by UTC day and week        |
-| `src/channel-monitor.ts`              | Reads the node's channels on an interval; keeps the last good read                |
-| `src/channel-recycler.ts`             | Closes spent user channels cooperatively; opens channels to the service           |
-| `src/dashboard.ts`                    | The dashboard's numbers and the low-float alert                                   |
-| `src/dashboard-page.ts`               | The dashboard as one HTML page, no script, every value escaped                    |
-| `src/voucher-sheet-page.ts`           | The printable voucher sheet: each new code once, with its value and a QR          |
-| `src/operator-sessions.ts`            | Dashboard sign-in: sessions in memory, the cookie, a limit on wrong tokens        |
-| `src/voucher-batches.ts`              | Dashboard batches kept to open again, their codes sealed under the operator token |
-| `src/server.ts`                       | HTTP routes                                                                       |
-| `src/fixtures/fake-voucher-wallet.ts` | A wallet for tests, with scripted statuses; never touches the network             |
-| `src/fixtures/fnn-list-channels.ts`   | `list_channels` replies in the fnn 0.10.1 shape, labelled constructed             |
-| `src/smoke/redeem-smoke.ts`           | Testnet: issues one voucher and redeems it to a given address                     |
-| `src/package-manifest.test.ts`        | Checks that dependencies are exact and stay server-side                           |
+| Module                                 | What                                                                              |
+| -------------------------------------- | --------------------------------------------------------------------------------- |
+| `src/main.ts`                          | Reads the configuration, the key file and the voucher file, then serves           |
+| `src/config.ts`                        | Configuration from the environment; refuses any network but testnet               |
+| `src/wallet/key-file.ts`               | Reads the voucher wallet's key file; refuses a file other users can read          |
+| `src/logging/logger.ts`                | JSON log lines; redacts secrets and anything shaped like a voucher code           |
+| `src/vouchers/issue-vouchers.ts`       | Makes codes, stores only the SHA-256 of each code with its value                  |
+| `src/vouchers/voucher-store.ts`        | The voucher and gift records: single-use claim, atomic JSON file                  |
+| `src/gifts/make-gift.ts`               | Swaps an unredeemed voucher for a gift code that expires; stores its hash         |
+| `src/gifts/gift-status.ts`             | Where each gift link stands, for the app and as counts for the dashboard          |
+| `src/redeem/redeem-voucher.ts`         | Checks a code and an address, claims the code, pays it once, waits for CKB        |
+| `src/redeem/redeem-credit.ts`          | Redeems a code to credit: pays the service's top-up invoice once, confirms        |
+| `src/redeem/service-client.ts`         | Asks the service for a top-up invoice and confirms it, with a timeout             |
+| `src/wallet/voucher-wallet.ts`         | The wallet interface, CKB status to poll state, one transfer at a time            |
+| `src/wallet/ccc-voucher-wallet.ts`     | The wallet on CCC: address check, build, sign, broadcast, read status             |
+| `src/vouchers/voucher-summary.ts`      | Voucher counts and values by state, for the dashboard                             |
+| `src/channels/channel-summary.ts`      | User channels, takings locked and float from the node's channel list              |
+| `src/channels/fee-ledger.ts`           | Routing fees estimated from the rise on user channels, by UTC day and week        |
+| `src/channels/channel-monitor.ts`      | Reads the node's channels on an interval; keeps the last good read                |
+| `src/channels/channel-recycler.ts`     | Closes spent user channels cooperatively; opens channels to the service           |
+| `src/dashboard/dashboard.ts`           | The dashboard's numbers and the low-float alert                                   |
+| `src/dashboard/dashboard-page.ts`      | The dashboard as one HTML page, no script, every value escaped                    |
+| `src/dashboard/voucher-sheet-page.ts`  | The printable voucher sheet: each new code once, with its value and a QR          |
+| `src/dashboard/operator-sessions.ts`   | Dashboard sign-in: sessions in memory, the cookie, a limit on wrong tokens        |
+| `src/vouchers/voucher-batches.ts`      | Dashboard batches kept to open again, their codes sealed under the operator token |
+| `src/http/server.ts`                   | HTTP routes                                                                       |
+| `test/fixtures/fake-voucher-wallet.ts` | A wallet for tests, with scripted statuses; never touches the network             |
+| `test/fixtures/fnn-list-channels.ts`   | `list_channels` replies in the fnn 0.10.1 shape, labelled constructed             |
+| `smoke/redeem-smoke.ts`                | Testnet: issues one voucher and redeems it to a given address                     |
+| `test/package-manifest.test.ts`        | Checks that dependencies are exact and stay server-side                           |
 
 ## Configuration
 
