@@ -261,38 +261,46 @@ function ProductShot(): JSX.Element {
       <span className={styles.glow} />
       <div className={styles.shot}>
         <div className={styles.shotBar}>
-          <span className={styles.dots}>
-            <span />
-            <span />
-            <span />
-          </span>
           <span className={styles.shotBrand}>
-            <LogoMark size={18} hasSpark={false} />
-            {BRAND_NAME}
+            <LogoMark size={22} hasSpark={false} />
+            <Wordmark />
           </span>
           <span className={styles.shotBalance}>{t("landing.shot.balance")}</span>
         </div>
         <div className={styles.shotBody}>
           <span className={styles.mine}>{t("landing.mock.question")}</span>
           <div className={styles.shotReply}>
-            <LogoMark size={28} hasSpark={false} />
+            <LogoMark size={24} hasSpark={false} />
             <div className={styles.shotAnswer}>
               <span>{t("landing.shot.intro")}</span>
-              <span className={styles.shotLine}>{t("landing.shot.day1")}</span>
-              <span className={styles.shotLine}>{t("landing.shot.day2")}</span>
-              <span className={styles.meta}>
-                <span className={styles.paidTag}>{t("landing.mock.paid")}</span>
-                <span>{t("landing.mock.price")}</span>
-                <span>{t("landing.shot.receipt")}</span>
+              <ul className={styles.shotList}>
+                <li>{t("landing.shot.day1")}</li>
+                <li>{t("landing.shot.day2")}</li>
+              </ul>
+              <span className={styles.shotActions}>
+                <span className={styles.shotPaid}>
+                  <Icon name="check" size={12} />
+                  {t("landing.mock.paid")}
+                </span>
+                <Icon name="copy" size={14} />
+                <span className={styles.shotReceipt}>
+                  <Icon name="receipt" size={12} />
+                  {t("landing.shot.receipt")}
+                </span>
               </span>
             </div>
           </div>
         </div>
         <div className={styles.shotComposer}>
           <span className={styles.shotPlaceholder}>{t("landing.mock.placeholder")}</span>
-          <span className={styles.shotModel}>{t("landing.shot.model")}</span>
-          <span className={styles.miniSend}>
-            <Icon name="send" size={14} />
+          <span className={styles.shotTools}>
+            <span className={styles.shotAdd}>
+              <Icon name="plus" size={14} />
+            </span>
+            <span className={styles.shotModel}>{t("landing.shot.model")}</span>
+            <span className={styles.miniSend}>
+              <Icon name="send" size={14} />
+            </span>
           </span>
         </div>
       </div>
