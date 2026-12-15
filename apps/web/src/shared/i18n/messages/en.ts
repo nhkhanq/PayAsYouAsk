@@ -82,8 +82,7 @@ export const en = {
   "landing.fiber.eyebrow": "Under the hood",
   "landing.fiber.title": "Built on Fiber Network",
   "landing.fiber.body":
-    "Fiber is a payment channel network on CKB, the Nervos layer-1 blockchain. Your wallet " +
-    "opens a channel on CKB once. After that, each message is paid off-chain in seconds, for a tiny fee.",
+    "Fiber is a payment channel network on CKB, the Nervos blockchain. Your wallet opens a channel once; then each message is paid off-chain in seconds, for a tiny fee.",
   "landing.fiber.you": "You",
   "landing.fiber.youHint": "Your wallet, in this browser",
   "landing.fiber.reseller": "Reseller",
@@ -209,8 +208,7 @@ export const en = {
   "chat.priceShort": "{cents}¢ a message",
   "agent.title": "Agent",
   "agent.lead":
-    "Say what you need. It suggests what to cover, you pick, and it writes the document, paying " +
-    "each part from your wallet, never above your budget.",
+    "Say what you need, pick what to cover, and the agent writes the document, paying each part from your wallet within your budget.",
   "agent.goal": "Goal",
   "agent.goalPlaceholder": "What should the document be about?",
   "agent.planNote": "Planning is one paid message. Then you pick what to cover.",
@@ -230,8 +228,7 @@ export const en = {
   "agent.budget": "Budget, CKB",
   "agent.stepCap": "Most per step, CKB",
   "agent.rules":
-    "Each step is a paid message from your own wallet, using Auto. A step starts only if its highest " +
-    "possible price still fits the budget and the per-step limit. Your spending limits apply too.",
+    "Each step is a paid message from your wallet, using Auto. It starts only if its highest price fits the budget, the per-step limit and your spending limits.",
   "agent.waitingForWallet": "Your wallet is starting. The agent can start once it is ready.",
   "agent.needsWallet":
     "The agent pays each step from your own wallet, which this browser can't run. Use a desktop " +
@@ -272,12 +269,9 @@ export const en = {
   "chat.priceDocumentShort": "{cents}¢ a document",
   "chat.priceAutoDocumentShort": "Up to {cents}¢ a document",
   "chat.priceDocument":
-    "Document mode: the answer may run to about 2000 words (4096 tokens), four times a message, " +
-    "so it is priced at that length: {cents}¢ ({ckb}), plus a reseller fee of up to {fee}.",
+    "Document mode: answers up to about 2000 words, priced at that length: {cents}¢ ({ckb}), plus a reseller fee of up to {fee}.",
   "chat.priceAuto":
-    "Auto sends a short question to a small fast model and code, maths or a long prompt to a " +
-    "stronger one, the cheapest that fits. You are charged that model's price: at most {cents}¢ " +
-    "({ckb}) per message, plus a reseller fee of up to {fee}.",
+    "Auto picks the cheapest model that fits: a small one for short questions, a stronger one for code, maths or long prompts. At most {cents}¢ ({ckb}) per message, plus a reseller fee of up to {fee}.",
   "composer.tooLong": "Too long to send: shorten it by about {over} characters.",
   "chat.priceInfo": "Price details",
   "chat.price": "{model}: {cents}¢ ({ckb}) per message, plus a reseller fee of up to {fee}.",
@@ -403,8 +397,7 @@ export const en = {
   "backup.title": "Back up your keys",
   "backup.prompt": "Your balance lives on this device. Back up your keys.",
   "backup.lead":
-    "A backup restores your keys and the money they hold on chain. It can't bring back a " +
-    "channel's balance if this browser's data is lost, so withdraw first.",
+    "A backup restores your keys and their on-chain money, but not a channel's balance if this browser's data is lost. Withdraw first.",
   "backup.password": "Backup password",
   "password.show": "Show password",
   "password.hide": "Hide password",
@@ -429,13 +422,9 @@ export const en = {
     "We can't check yet whether the keys here hold money, so nothing was replaced. Try again " +
     "shortly.",
   "restore.RESTORE_SETUP_IN_PROGRESS":
-    "A voucher setup is still running on these keys, so nothing was replaced. Let it finish in " +
-    "Redeem a voucher, or start again with a code there. An open with no channel is let go " +
-    "about ten minutes after it was asked.",
+    "A voucher setup is still running on these keys, so nothing was replaced. Let it finish in Redeem a voucher; a pending channel open is released after about ten minutes.",
   "restore.RESTORE_SETUP_STOPPED_TRANSFER":
-    "A stopped setup may still have money on its way here, so nothing was replaced. Keep the " +
-    "app open and try again in about ten minutes. If the money never arrives, contact your " +
-    "reseller.",
+    "Money from a stopped setup may still be on its way, so nothing was replaced. Try again in about ten minutes; if it never arrives, contact your reseller.",
   "restore.RESTORE_SETUP_STOPPED_OPEN":
     "A stopped setup's channel may still appear, so nothing was replaced. Keep the app open and " +
     "try again in about ten minutes.",
@@ -452,13 +441,11 @@ export const en = {
   "withdraw.amountUnit": "CKB",
   "withdraw.max": "Max",
   "withdraw.amountHint":
-    "Leave empty to withdraw everything, deposit included. For part of it, your channel closes " +
-    "and reopens with the rest: chat pauses for a few minutes.",
+    "Leave empty to withdraw everything, deposit included. For part of it, your channel closes and reopens with the rest; chat pauses a few minutes.",
   "withdraw.AMOUNT_INVALID": "Enter an amount in CKB, like 500 or 12.5.",
   "withdraw.partConfirmTitle": "Withdraw {amount}?",
   "withdraw.partConfirmBody":
-    "{amount} goes to this address. Your channel closes and reopens with the rest, about " +
-    "{left}, minus small network fees. Chat pauses until it's ready. This cannot be undone.",
+    "{amount} goes to this address. Your channel closes and reopens with about {left}, minus small network fees; chat pauses until then. This can't be undone.",
   "withdraw.partConfirmYes": "Withdraw {amount}",
   "withdraw.part.closing": "Closing your channel…",
   "withdraw.part.sending": "Sending {amount} to the address…",
@@ -535,9 +522,7 @@ export const en = {
   "sweep.SWEEP_NOTHING_TO_SEND": "There's nothing on chain to send.",
   "sweep.SWEEP_TOO_SMALL": "Too small to send: the network needs at least 61 CKB.",
   "sweep.SWEEP_SETUP_OPENING":
-    "This money is being used to open a channel, so nothing was sent. Follow it in Redeem a " +
-    "voucher. If no channel shows about ten minutes after it was asked, sending is allowed " +
-    "again, though we can't confirm yet that the open didn't go through.",
+    "This money is opening a channel, so nothing was sent. Follow it in Redeem a voucher. If no channel shows within about ten minutes, you can send again, though we can't confirm yet that it didn't open.",
   "sweep.SWEEP_CHANNEL_OPENING": "A channel is opening with this money. Wait until it's ready.",
   "clear.title": "Remove from this browser",
   "clear.lead": "Deletes your keys and channel data from this browser.",
@@ -545,12 +530,9 @@ export const en = {
     "You have an open channel. Withdraw first: once this data is gone, its balance can't be " +
     "recovered, not even from a backup.",
   "clear.CLEAR_SETUP_IN_PROGRESS":
-    "A voucher setup is still running, so nothing was removed. Let it finish in Redeem a " +
-    "voucher, or start again with a code there. An open with no channel is let go about ten " +
-    "minutes after it was asked.",
+    "A voucher setup is still running, so nothing was removed. Let it finish in Redeem a voucher; a pending channel open is released after about ten minutes.",
   "clear.CLEAR_SETUP_STOPPED_TRANSFER":
-    "A stopped setup may still have money on its way here, so nothing was removed. Keep the app " +
-    "open and try again in about ten minutes. If it never arrives, contact your reseller.",
+    "Money from a stopped setup may still be on its way, so nothing was removed. Try again in about ten minutes; if it never arrives, contact your reseller.",
   "clear.CLEAR_SETUP_STOPPED_OPEN":
     "A stopped setup's channel may still appear, so nothing was removed. Keep the app open and " +
     "try again in about ten minutes.",
@@ -585,7 +567,7 @@ export const en = {
   "gift.give.VOUCHER_USED": "This voucher is already redeemed (or being redeemed).",
   "gift.give.GIFT_NOT_REGIFTABLE": "This is a gift code. Redeem it; it can't be gifted again.",
   "gift.give.GIFT_ALREADY_MADE":
-    "This voucher already has a gift link, valid until {date}. If you made it here, it's under Gift links you made. You can make a new one after it expires.",
+    "This voucher already has a gift link, valid until {date}. You can make a new one after it expires.",
   "gift.give.GIFT_ALREADY_MADE.noDate":
     "This voucher already has a gift link that hasn't expired. If you made it here, it's under Gift links you made.",
   "gift.links.title": "Gift links you made",
@@ -681,10 +663,7 @@ export const en = {
     "A stopped setup's channel may still appear, so a new voucher waits. Continue that setup, " +
     "or keep the app open and retry in about ten minutes.",
   "redeem.SETUP_STOPPED_TRANSFER_PENDING":
-    "Redeemed: its money is on its way to your wallet's keys. A stopped setup may have money " +
-    "on its way too, so no channel opens yet. Keep the app open and enter this code again " +
-    "later: you get the same money, never twice. Or continue the stopped setup now. If money " +
-    "never arrives, contact your reseller.",
+    "Redeemed: the money is on its way to your wallet. A stopped setup may still be receiving money, so no channel opens yet. Continue that setup, or enter this code again later: you get the same money, never twice.",
   "redeem.SETUP_NODE_UNSUPPORTED":
     "This browser can't run your wallet, so nothing was sent. Use Chrome or Edge on Android or " +
     "a computer.",
@@ -699,8 +678,7 @@ export const en = {
     "retry shortly.",
   "redeem.CHANNEL_OPEN_FAILED": "The channel couldn't open. The money comes back; retry shortly.",
   "redeem.CHANNEL_OPEN_UNCONFIRMED":
-    "We can't confirm yet whether your channel opened. Try again: if it shows up, your wallet " +
-    "takes it over instead of opening another. If this keeps happening, contact your reseller.",
+    "We can't confirm yet whether your channel opened. Try again: if it appears, it is used instead of opening another. If this keeps happening, contact your reseller.",
   "redeem.OPEN_NOT_ONE_WAY":
     "The channel that opened isn't the right kind, so it isn't used. The money stays with your " +
     "keys; contact your reseller.",
@@ -725,8 +703,7 @@ export const en = {
     "paid from your channel, a few cents at a time.",
   "help.q.hold": "Who holds my money?",
   "help.a.hold":
-    "You do. Your balance sits in a channel your browser opened, and only your browser can pay " +
-    "from it. Withdraw when you're done: what you didn't spend comes back.",
+    "You do. Your balance is in a channel your browser opened, and only your browser can pay from it. Withdraw when you're done to get back what you didn't spend.",
   "help.q.fail": "Am I charged if something fails?",
   "help.a.fail":
     "A message counts as paid only once its payment goes through. Images are charged only when " +
@@ -771,15 +748,12 @@ export const en = {
   "node.useHere": "Use it here",
   "node.credit.title": "Credit mode",
   "node.credit.body":
-    "This browser can't run your own wallet. Here, a redeemed voucher becomes credit held by " +
-    "{brand}: bought on purpose, shown as credit, capped at one large voucher.",
+    "This browser can't run your own wallet, so a redeemed voucher becomes credit held by {brand}, capped at one large voucher.",
   "node.credit.howTo": "For a balance in your own channel, use Chrome or Edge on Android or a PC.",
   "credit.title": "Credit mode",
   "credit.heldBy": "Credit held by {brand}",
   "credit.why":
-    "This browser can't run your own wallet, so a redeemed voucher becomes credit held by " +
-    "{brand}: bought on purpose, shown as credit, capped at one large voucher. Each message or " +
-    "image is paid from it.",
+    "This browser can't run your own wallet, so a redeemed voucher becomes credit held by {brand}, capped at one large voucher. Each message or image is paid from it.",
   "credit.noWithdraw": "Credit can't be withdrawn or turned back into CKB.",
   "credit.keyLoss":
     "Your credit is tied to a key in this browser. Lose it or clear site data, and the credit " +
@@ -877,8 +851,7 @@ export const en = {
   "build.title": "Build",
   "build.heroTitle": "Build your ideas",
   "build.lead":
-    "Describe an app. An agent plans its files, writes each one, runs it and fixes what breaks. " +
-    "Every step is its own payment from your wallet, within the budget you set.",
+    "Describe an app. An agent plans, writes, runs and fixes it, paying each step from your wallet within your budget.",
   "build.placeholder": "What do you want to build today?",
   "build.start": "Build it",
   "build.needsWallet":
@@ -892,8 +865,7 @@ export const en = {
   "build.budget": "Budget for this run, CKB",
   "build.stepCap": "Most per step, CKB",
   "build.rules":
-    "A step starts only while its highest price, fee included, fits your per-step limit and what " +
-    "is left of the budget. A step we can't confirm yet counts at its highest price.",
+    "A step starts only if its highest price, fee included, fits your per-step limit and the budget left. A step we can't confirm yet counts at its highest price.",
   "build.suggestions": "Ideas to start from",
   "build.idea.snake": "Snake game",
   "build.idea.snakePrompt":
@@ -964,7 +936,7 @@ export const en = {
     "A change is one step, about {typical}; at most {max} if it needs to continue or fix.",
   "build.approve.title": "Ready to build",
   "build.approve.body":
-    "The plan has {files} files: about {typical}, one step each. At most {max} if files need to continue or the app needs fixing. Nothing more is spent without asking you.",
+    "{files} files planned: about {typical}, at most {max} if files continue or need fixes. Nothing more is spent without asking you.",
   "build.approve.yes": "Build it, up to {max}",
   "build.approve.no": "Not now",
   "build.more.title": "It needs a little more to finish",
@@ -1040,7 +1012,7 @@ export const en = {
   "workspace.leave": "Leave {name} and go back to general chat",
   "workspaces.title": "Workspaces",
   "workspaces.lead":
-    "A workspace is a space of its own: its agents, notes, starters and daily budget, and the chats, images, documents and apps made in it. Chat, Images, Agent and Build in the menu stay general.",
+    "A workspace keeps its own agents, notes, starters and daily budget, and the chats, images, documents and apps made in it. Chat, Images, Agent and Build stay general.",
   "workspaces.openNow": "Open now",
   "workspaces.newText": "Start from a template or from scratch.",
   "workspace.busy": "Wait until the use in progress settles, then switch.",
@@ -1096,7 +1068,7 @@ export const en = {
   "workspace.cancel": "Cancel",
   "workspace.delete": "Delete workspace",
   "workspace.deleteBody":
-    "The workspace, its instructions, notes and agents are removed from this device. Its chats, documents, apps and pictures stay, and move back to the general space.",
+    "The workspace, its instructions, notes and agents are removed from this device. Its chats, documents, apps and pictures move back to the general space.",
   "workspace.saved": "{name} is ready.",
   "workspace.savedNotOpened": "Saved. Switch to it once the use in progress settles.",
   "workspace.notSaved": "The workspace could not be saved on this device.",
@@ -1162,10 +1134,10 @@ export const en = {
   "workspace.skills": "Skills",
   "skill.webSearch": "Search the web",
   "skill.webSearchHint":
-    "When on, each question is searched on the web first, and the answer uses what was found, with its sources. Each search is paid at the price shown.",
+    "When on, each question is searched on the web first and answered with its sources. Each search is paid at the price shown.",
   "skill.summarizePage": "Summarize a page",
   "skill.summarizePageHint":
-    "When on, the link in your question, or the top search result, is read and summarized first, and the answer uses it. Each page is paid at the price shown.",
+    "When on, the link in your question, or the top search result, is summarized first and used in the answer. Each page is paid at the price shown.",
   "skill.charts": "Charts",
   "skill.chartsHint":
     "Answers draw a bar or line chart when numbers are compared or change over time. Free: the chart is drawn on this device.",
@@ -1178,7 +1150,7 @@ export const en = {
   "chat.research.reading": "Reading {host}…",
   "tools.search.title": "Search the web",
   "tools.search.hint":
-    "The service searches the web for your question and writes a short answer with the pages it used. You can read it, then attach it to your message.",
+    "Searches the web and writes a short answer with its sources. Read it, then attach it to your message.",
   "tools.query": "What to search for",
   "tools.queryPlaceholder": "Your question",
   "wallet.safety.sync": "Sync across devices",
@@ -1186,7 +1158,7 @@ export const en = {
   "wallet.safety.syncOff": "Off",
   "sync.title": "Sync across devices",
   "sync.lead":
-    "Your chats, workspaces, documents and apps are sealed on this device with a key made from your wallet keys, then kept by the service. Another device restored from the same backup opens them; the service cannot read them.",
+    "Your chats, workspaces, documents and apps are sealed with your wallet keys before the service stores them. Only a device restored from the same backup can open them.",
   "sync.notSynced": "Pictures, spending, limits and your channel stay on this device.",
   "sync.toggle": "Sync this device",
   "sync.now": "Sync now",

@@ -410,7 +410,7 @@ describe("redeem screen: each failure has its own message", () => {
     });
     await show(servicesFor(setup));
     const text = resultOf("refused")?.textContent ?? "";
-    expect(text).toContain("Redeemed: its money is on its way to your wallet's keys");
+    expect(text).toContain("Redeemed: the money is on its way to your wallet");
     expect(text).toContain("enter this code again");
     expect(text).toContain("never twice");
   });
@@ -427,7 +427,7 @@ describe("redeem screen: each failure has its own message", () => {
     const text = resultOf("refused")?.textContent ?? "";
     expect(text).toContain("We can't confirm yet");
     expect(text).not.toContain("could not be opened");
-    expect(text).toContain("takes it over instead of opening another");
+    expect(text).toContain("is used instead of opening another");
     await settle(() => {
       actionButton("retry")?.click();
     });
