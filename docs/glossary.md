@@ -25,3 +25,11 @@
 | **In-page node**            | A Fiber node running inside the user app in the browser                                                                                                            |
 | **CKB**                     | The Nervos Common Knowledge Base, the layer-1 chain Fiber settles on; also its native token                                                                        |
 | **JoyID**                   | A passkey wallet; a user who holds CKB can fund a channel from it without a seed phrase                                                                            |
+| **Workspace**               | A space for one field of work in the app, with its own instructions, notes, agents and daily budget                                                                |
+| **Workspace agent**         | A specialist inside a workspace, asked with `@Name`; it has a role, and may have its own model and skills                                                          |
+| **Skill**                   | What a workspace agent can do besides answering: a paid web tool, or drawing charts                                                                                |
+| **Paid tool**               | A service call sold on its own over L402, such as web search or a page summary                                                                                     |
+| **Agent run**               | A document the Agent writes part by part, each part a paid message, within an estimate the user approved                                                           |
+| **Build step**              | One paid message of the app builder: a plan, a file, a fix or a change                                                                                             |
+| **Spending limit**          | The most a device may spend in a day, overall or per model; set by the user and checked before every payment                                                       |
+| **Sync**                    | Copying chats, workspaces, documents and apps across the user's devices, sealed on the device so the service cannot read them                                      |
