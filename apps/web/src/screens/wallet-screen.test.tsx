@@ -225,11 +225,12 @@ describe("wallet screen: links", () => {
     expect(container.querySelector("a[href='#/gift']")).not.toBeNull();
   });
 
-  it("shows a short wallet id, never the whole node id", async () => {
+  it("shows a short node id, never the whole one, and never calls it an address", async () => {
     const nodeId = `02${"ab".repeat(32)}`;
     const { services } = fakeServices({ status: { phase: "ready", channels: [], nodeId } });
     await show(services);
-    expect(container.textContent).toContain(`Wallet ${nodeId.slice(0, 10)}`);
+    expect(container.textContent).toContain(`ID ${nodeId.slice(0, 10)}`);
+    expect(container.querySelector(`[title*="not an address"]`)).not.toBeNull();
     expect(container.textContent).not.toContain(nodeId);
   });
 });

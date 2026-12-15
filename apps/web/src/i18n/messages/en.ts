@@ -383,7 +383,9 @@ export const en = {
   "wallet.depositNote": "Plus a 162 CKB deposit, returned when you withdraw.",
   "wallet.noBalance": "No balance yet",
   "wallet.noBalanceHint": "Redeem a voucher to start. The first setup takes about two minutes.",
-  "wallet.id": "Wallet {id}",
+  "wallet.id": "ID {id}",
+  "wallet.idHint":
+    "This device's ID on the Fiber network. It is not an address: never send CKB to it.",
   "wallet.actions": "Quick actions",
   "wallet.action.redeem": "Redeem",
   "wallet.action.gift": "Gift",

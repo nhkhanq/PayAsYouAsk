@@ -438,7 +438,7 @@ export function WalletScreen({
         <div className={styles.cardHead}>
           <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
           {nodeId !== undefined && (
-            <p className={styles.cardId} translate="no">
+            <p className={styles.cardId} translate="no" title={t("wallet.idHint")}>
               {t("wallet.id", { id: nodeId.slice(0, NODE_ID_SHOWN_CHARS) })}
             </p>
           )}
