@@ -68,6 +68,10 @@
   font-size: var(--text-xs);
 }
 
+.prompts {
+  max-width: 40rem;
+}
+
 .prompts :global(.ant-prompts-list) {
   justify-content: center;
 }
