@@ -18,6 +18,7 @@ import {
 import { issueVouchers } from "#src/issue-vouchers.ts";
 import { KeyFileError, readVoucherWalletKey } from "#src/key-file.ts";
 import { createLogger } from "#src/logger.ts";
+import { checkGifts, summarizeGifts } from "#src/gift-status.ts";
 import { makeGift } from "#src/make-gift.ts";
 import { createCreditPayer, createRedeemCredit } from "#src/redeem-credit.ts";
 import { createRedeemVoucher, reserveSendingInputs } from "#src/redeem-voucher.ts";
@@ -187,6 +188,7 @@ async function main(): Promise<void> {
         nowMs: Date.now(),
         store,
       }),
+    giftStatus: (codes) => checkGifts({ codes, store, nowMs: Date.now() }),
     operatorToken: config.operatorToken,
     ...(config.appOrigin === undefined ? {} : { appOrigin: config.appOrigin }),
     isRateSimulated: config.isRateSimulated,
@@ -194,6 +196,7 @@ async function main(): Promise<void> {
       const nowMs = Date.now();
       return buildDashboard({
         vouchers: store.list(),
+        gifts: summarizeGifts(store, nowMs),
         monitor: monitor.state(),
         fees: ledger.totals(nowMs),
         servicePubkey: config.serviceNodePubkey,

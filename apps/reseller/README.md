@@ -39,6 +39,7 @@ channel to the service when float runs low, if the operator turns that on.
 | `src/issue-vouchers.ts`               | Makes codes, stores only the SHA-256 of each code with its value                  |
 | `src/voucher-store.ts`                | The voucher and gift records: single-use claim, atomic JSON file                  |
 | `src/make-gift.ts`                    | Swaps an unredeemed voucher for a gift code that expires; stores its hash         |
+| `src/gift-status.ts`                  | Where each gift link stands, for the app and as counts for the dashboard          |
 | `src/redeem-voucher.ts`               | Checks a code and an address, claims the code, pays it once, waits for CKB        |
 | `src/redeem-credit.ts`                | Redeems a code to credit: pays the service's top-up invoice once, confirms        |
 | `src/service-client.ts`               | Asks the service for a top-up invoice and confirms it, with a timeout             |
@@ -146,6 +147,7 @@ SHA-256 of the gift code with the voucher it spends and its expiry, never the co
 | `404`  | `VOUCHER_UNKNOWN`                                    | Not issued by this kit                   |
 | `409`  | `VOUCHER_USED`                                       | Redeemed, or being redeemed              |
 | `409`  | `GIFT_NOT_REGIFTABLE`                                | A gift code, which cannot be given again |
+| `409`  | `GIFT_ALREADY_MADE`, `expiresAtMs`                   | The voucher has a link not yet expired   |
 
 A gift code is redeemed with `POST /v1/redeem` like any voucher code. It spends the voucher it was made from, so the
 voucher pays once whichever code is used: after the gift is redeemed the giver's code answers `VOUCHER_USED`, and the
@@ -154,7 +156,16 @@ it). After that the gift code answers `410 VOUCHER_EXPIRED` and the giver's own 
 lost and the giver can make a new link. A redemption that began before the expiry finishes after it: the same address
 retrying gets the same transaction. A redemption that sent nothing (`503 TRANSFER_UNAVAILABLE` or `RATE_UNAVAILABLE`)
 releases its claim, so a retry with the gift code after the expiry answers `410 VOUCHER_EXPIRED`; the giver's own code
-still redeems. A giver can make several links for one voucher; the first one redeemed wins.
+still redeems. A voucher has at most one link that has not expired: asking for another answers `409 GIFT_ALREADY_MADE`
+with that link's `expiresAtMs`, and a new link can be made once it expires. The kit cannot show the earlier link again,
+since it keeps only its hash; the app keeps the links it made on the giver's device.
+
+`POST /v1/gifts/status`: body `{ "codes": ["PAYA-...", ...] }`, 1 to 50 gift codes. Public, like making a gift: only
+someone holding a link knows its code. Answers `200` with `{ "gifts": [{ "state": "...", "expiresAtMs": ... }] }`, one
+entry per code in the order sent. `state` is `waiting` (not used, not expired), `redeeming`, `used` (its voucher was
+redeemed, by the link or by the giver's own code; the kit does not record which), `expired`, or `unknown` (not a gift
+code of this kit, with `expiresAtMs: null`). It reads only: nothing is claimed or changed. The dashboard shows the same
+states as counts, under Gift links.
 
 Gifts are kept in the voucher file under a `gifts` key, and the file version stays 1. A build of the kit from before
 gift links loads such a file but drops the `gifts` key at its next save, so rolling back to it ends every gift link

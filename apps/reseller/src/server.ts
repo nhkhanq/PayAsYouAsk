@@ -22,6 +22,7 @@ import { openCodes, sealCodes, type BatchStore } from "#src/voucher-batches.ts";
 import type { IssueResult } from "#src/issue-vouchers.ts";
 import type { ChannelRecycler } from "#src/channel-recycler.ts";
 import type { Logger } from "#src/logger.ts";
+import type { GiftStatus } from "#src/gift-status.ts";
 import type { GiftRefusalCode, MakeGiftResult } from "#src/make-gift.ts";
 import type { RedeemCredit, RedeemCreditRefusalCode } from "#src/redeem-credit.ts";
 import type { RedeemedTransfer, RedeemVoucher } from "#src/redeem-voucher.ts";
@@ -33,6 +34,8 @@ export type ResellerServerOptions = {
   readonly issue: (input: { count: number; valueUsdCents: bigint }) => Promise<IssueResult>;
   /** Swaps the giver's own voucher code for a gift code; public, like redeeming. */
   readonly gift: (input: { code: string }) => Promise<MakeGiftResult>;
+  /** Where each gift link stands; public, since only a holder of the link knows its code. */
+  readonly giftStatus: (codes: readonly string[]) => readonly GiftStatus[];
   /** Without it, `/v1/redeem-credit` does not exist. */
   readonly redeemCredit?: RedeemCredit;
   readonly operatorToken: string;
@@ -71,7 +74,15 @@ const BATCH_PATTERN = /^[0-9a-f]{32}$/;
 const COUNT_PATTERN = /^\d{1,3}$/;
 const VALUE_USD_PATTERN = /^(\d{1,3})(?:\.(\d{1,2}))?$/;
 const MINT_BATCHES_KEPT = 1000;
-const PUBLIC_PATHS = new Set(["/health", "/v1/redeem", "/v1/redeem-credit", "/v1/gifts"]);
+const PUBLIC_PATHS = new Set([
+  "/health",
+  "/v1/redeem",
+  "/v1/redeem-credit",
+  "/v1/gifts",
+  "/v1/gifts/status",
+]);
+// Enough for the links one person keeps on a device.
+const GIFT_STATUS_MAX_CODES = 50;
 // The page has no script and loads only the app's fonts from its own origin; its one style element
 // is inline. Its one form posts to the kit itself.
 const PAGE_HEADERS: Readonly<Record<string, string>> = {
@@ -136,6 +147,7 @@ const GIFT_REFUSAL_STATUS: Readonly<Record<GiftRefusalCode, number>> = {
   VOUCHER_UNKNOWN: 404,
   VOUCHER_USED: 409,
   GIFT_NOT_REGIFTABLE: 409,
+  GIFT_ALREADY_MADE: 409,
 };
 
 const GIFT_REFUSAL_MESSAGE: Readonly<Record<GiftRefusalCode, string>> = {
@@ -144,6 +156,8 @@ const GIFT_REFUSAL_MESSAGE: Readonly<Record<GiftRefusalCode, string>> = {
   VOUCHER_UNKNOWN: REFUSAL_MESSAGE.VOUCHER_UNKNOWN,
   VOUCHER_USED: "This code was already used, so it cannot be given as a gift.",
   GIFT_NOT_REGIFTABLE: "This is a gift code. Redeem it; it cannot be given again.",
+  GIFT_ALREADY_MADE:
+    "This voucher already has a gift link that has not expired. Use that link, or make a new one after it expires.",
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -544,7 +558,11 @@ export function createResellerServer(options: ResellerServerOptions): Server {
     if ("refuse" in result) {
       return {
         status: GIFT_REFUSAL_STATUS[result.refuse],
-        body: { error: result.refuse, message: GIFT_REFUSAL_MESSAGE[result.refuse] },
+        body: {
+          error: result.refuse,
+          message: GIFT_REFUSAL_MESSAGE[result.refuse],
+          ...(result.expiresAtMs === undefined ? {} : { expiresAtMs: result.expiresAtMs }),
+        },
       };
     }
     logger.info("gift made", {
@@ -555,6 +573,25 @@ export function createResellerServer(options: ResellerServerOptions): Server {
       status: 201,
       body: { giftCode: result.ok.giftCode, expiresAtMs: result.ok.expiresAtMs },
     };
+  };
+
+  // Codes come in the body, never the address, so no proxy log or history holds them.
+  const giftStatusReply = (json: unknown): Reply => {
+    if (!isRecord(json)) return error(400, "BODY_INVALID");
+    const { codes } = json;
+    if (
+      !Array.isArray(codes) ||
+      codes.length === 0 ||
+      codes.length > GIFT_STATUS_MAX_CODES ||
+      !codes.every((code) => typeof code === "string" && code.length <= CODE_MAX_LENGTH)
+    ) {
+      return error(400, "BODY_INVALID");
+    }
+    const gifts = options.giftStatus(codes as readonly string[]).map((status) => ({
+      state: status.state,
+      expiresAtMs: status.state === "unknown" ? null : status.expiresAtMs,
+    }));
+    return { status: 200, body: { gifts } };
   };
 
   const route = async (request: IncomingMessage, path: string): Promise<Reply> => {
@@ -621,6 +658,11 @@ export function createResellerServer(options: ResellerServerOptions): Server {
       if (method !== "POST") return error(405, "METHOD_NOT_ALLOWED");
       const body = await readJson(request);
       return "json" in body ? redeemCreditReply(redeemCredit, body.json) : body;
+    }
+    if (path === "/v1/gifts/status") {
+      if (method !== "POST") return error(405, "METHOD_NOT_ALLOWED");
+      const body = await readJson(request);
+      return "json" in body ? giftStatusReply(body.json) : body;
     }
     if (path === "/v1/redeem" || path === "/v1/vouchers" || path === "/v1/gifts") {
       if (method !== "POST") return error(405, "METHOD_NOT_ALLOWED");

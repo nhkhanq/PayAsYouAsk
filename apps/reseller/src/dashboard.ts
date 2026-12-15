@@ -1,6 +1,7 @@
 import { isFloatLow, type ChannelMonitorState, type NodeReadStatus } from "#src/channel-monitor.ts";
 import { summarizeChannels, type ChannelSummary } from "#src/channel-summary.ts";
 import type { FeeTotals } from "#src/fee-ledger.ts";
+import type { GiftSummary } from "#src/gift-status.ts";
 import type { VoucherRecord } from "#src/voucher-store.ts";
 import { summarizeVouchers, type VoucherSummary } from "#src/voucher-summary.ts";
 
@@ -12,6 +13,8 @@ export type DashboardView = {
     readonly errorCode: string | undefined;
   };
   readonly vouchers: VoucherSummary;
+  /** Gift links made from this kit's vouchers; absent where the caller has none to count. */
+  readonly gifts?: GiftSummary;
   /** True while voucher values are converted to CKB at a configured rate, not a market price. */
   readonly isRateSimulated: boolean;
   /** From the last good read; undefined until the node was read once. */
@@ -24,6 +27,7 @@ export type DashboardView = {
 
 export function buildDashboard(input: {
   readonly vouchers: Iterable<VoucherRecord>;
+  readonly gifts?: GiftSummary;
   readonly monitor: ChannelMonitorState;
   readonly fees: FeeTotals;
   readonly servicePubkey: string;
@@ -40,6 +44,7 @@ export function buildDashboard(input: {
     asOfMs: input.nowMs,
     node: { status: monitor.status, readAtMs: monitor.readAtMs, errorCode: monitor.errorCode },
     vouchers: summarizeVouchers(input.vouchers),
+    ...(input.gifts === undefined ? {} : { gifts: input.gifts }),
     isRateSimulated: input.isRateSimulated,
     channels,
     fees: input.fees,
@@ -69,6 +74,7 @@ export function dashboardJson(view: DashboardView): Record<string, unknown> {
       errorCode: view.node.errorCode ?? null,
     },
     vouchers: amounts(view.vouchers),
+    gifts: view.gifts ?? null,
     rateSimulated: view.isRateSimulated,
     channels: view.channels === undefined ? null : amounts(view.channels),
     fees: {

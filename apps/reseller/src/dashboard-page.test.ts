@@ -54,6 +54,18 @@ describe("renderDashboardPage", () => {
     expect(renderDashboardPage({ ...VIEW, isRateSimulated: false })).not.toContain("simulated");
   });
 
+  it("counts gift links waiting, used and expired, and leaves them out when not given", () => {
+    const html = renderDashboardPage({
+      ...VIEW,
+      gifts: { waitingCount: 4, redeemingCount: 1, usedCount: 2, expiredCount: 3 },
+    });
+    expect(html).toContain("Gift links");
+    expect(html).toMatch(/Waiting<\/p><p class="value">4<\/p><p class="note">1 being redeemed now/);
+    expect(html).toMatch(/Used<\/p><p class="value">2</);
+    expect(html).toMatch(/Expired<\/p><p class="value">3</);
+    expect(renderDashboardPage(VIEW)).not.toContain("Gift links");
+  });
+
   it("states a low float in words with a mark, not by colour alone", () => {
     const html = renderDashboardPage(VIEW);
     expect(html).toContain(

@@ -299,6 +299,13 @@ describe("gift records", () => {
     expect(store.getGift(OTHER_ID)).toBeUndefined();
   });
 
+  it("lists every gift with its id, as a copy", async () => {
+    const { store } = await storeWithGift();
+    expect(store.listGifts()).toEqual([GIFT]);
+    (store.listGifts() as unknown[]).length = 0;
+    expect(store.listGifts()).toHaveLength(1);
+  });
+
   it("keeps a gift after a reload, and does not count it as a voucher", async () => {
     const { path } = await storeWithGift();
     const file = loadVoucherFile(path);

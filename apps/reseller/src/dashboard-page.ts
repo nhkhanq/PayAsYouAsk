@@ -1,5 +1,6 @@
 import { formatCkb } from "@payasyouask/core";
 import type { DashboardView } from "#src/dashboard.ts";
+import type { GiftSummary } from "#src/gift-status.ts";
 
 const ESCAPES: Readonly<Record<string, string>> = {
   "&": "&amp;",
@@ -399,6 +400,26 @@ function voucherCards(view: DashboardView): string {
   ].join("");
 }
 
+function giftCards(gifts: GiftSummary): string {
+  return [
+    card({
+      label: "Waiting",
+      value: String(gifts.waitingCount),
+      note: `${String(gifts.redeemingCount)} being redeemed now`,
+    }),
+    card({
+      label: "Used",
+      value: String(gifts.usedCount),
+      note: "By the link, or by the giver's own code",
+    }),
+    card({
+      label: "Expired",
+      value: String(gifts.expiredCount),
+      note: "Not used in time; their vouchers still work",
+    }),
+  ].join("");
+}
+
 export const MINT_COUNT_DEFAULT = 10;
 export const MINT_VALUE_USD_DEFAULT = "2.00";
 
@@ -473,6 +494,9 @@ export function renderDashboardPage(
       status.notice,
       floatNotice(view),
       section("vouchers", "Vouchers", `<div class="cards">${voucherCards(view)}</div>`),
+      view.gifts === undefined
+        ? ""
+        : section("gifts", "Gift links", `<div class="cards">${giftCards(view.gifts)}</div>`),
       mint === undefined ? "" : mintForm(mint.batchId),
       batches === undefined ? "" : section("batches", "Voucher batches", batchTable(batches)),
       section("channels", "Channels", `<div class="cards">${channelCards(view)}</div>`),
