@@ -357,7 +357,8 @@
 
 .checkbox input:checked {
   border-color: transparent;
-  background: var(--gradient-brand);
+  /* Under the transparent border too, or the gradient repeats there and shows a square. */
+  background: var(--gradient-brand) border-box;
 }
 
 .checkbox input:checked::after {
