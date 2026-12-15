@@ -403,8 +403,10 @@ describe("wallet screen: withdraw part of the channel", () => {
     const { services } = fakeServices({ status: ready });
     await show({ ...services, setup: fixed.setup });
     const done = resultOf("part-done");
-    expect(done?.textContent).toContain(SEND_TX);
-    expect(done?.textContent).toContain(ADDRESS);
+    expect(done?.textContent).toBe(
+      `Withdrew 100 CKB to ${ADDRESS.slice(0, 8)}…${ADDRESS.slice(-6)}. Your channel is open again.`,
+    );
+    expect(done?.getAttribute("data-tx")).toBe(SEND_TX);
   });
 
   it("offers to try a refused send again", async () => {
@@ -438,8 +440,10 @@ describe("wallet screen: withdraw", () => {
     await show(services);
     await withdrawTo(ADDRESS);
     const reached = resultOf("withdraw-reached");
-    expect(reached?.textContent).toContain(CLOSING_TX);
-    expect(reached?.textContent).toContain(ADDRESS);
+    expect(reached?.getAttribute("data-tx")).toBe(CLOSING_TX);
+    expect(reached?.textContent).toBe(
+      `Withdrew everything to ${ADDRESS.slice(0, 8)}…${ADDRESS.slice(-6)}.`,
+    );
   });
 
   it("withdraws with every spending limit reached", async () => {
@@ -460,7 +464,7 @@ describe("wallet screen: withdraw", () => {
     await show(services);
     await withdrawTo(ADDRESS);
     expect(calls).toContain("closeChannel");
-    expect(resultOf("withdraw-reached")?.textContent).toContain(CLOSING_TX);
+    expect(resultOf("withdraw-reached")?.getAttribute("data-tx")).toBe(CLOSING_TX);
     window.localStorage.clear();
   });
 
@@ -497,7 +501,7 @@ describe("wallet screen: withdraw", () => {
     });
     await show(services);
     await withdrawTo(ADDRESS);
-    expect(resultOf("withdraw-reached")?.textContent).toContain(CLOSING_TX);
+    expect(resultOf("withdraw-reached")?.getAttribute("data-tx")).toBe(CLOSING_TX);
     expect(calls).toEqual(["listChannels", "closeChannel"]);
   });
 

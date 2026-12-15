@@ -462,8 +462,7 @@ export const en = {
   "withdraw.part.opening": "Reopening your channel with the rest…",
   "withdraw.part.unknown":
     "We can't confirm this step yet. Keep this page open: it's checked again, never done twice.",
-  "withdraw.part.done":
-    "Sent {amount} to {address} in transaction {txHash}. Your channel is open again.",
+  "withdraw.part.done": "Withdrew {amount} to {address}. Your channel is open again.",
   "withdraw.part.retry": "Try again",
   "withdraw.confirmTitle": "Close your channel and withdraw?",
   "withdraw.confirmBody":
@@ -475,7 +474,7 @@ export const en = {
   "withdraw.ADDRESS_NETWORK_MISMATCH": "Wrong network: use a testnet address (starts with ckt1).",
   "withdraw.WITHDRAW_NO_CHANNEL": "You have no open channel to withdraw.",
   "withdraw.WITHDRAW_PAYMENT_IN_FLIGHT": "A payment is still being confirmed. Try once it's done.",
-  "withdraw.reached": "Withdrawn to {address} in transaction {txHash}.",
+  "withdraw.reached": "Withdrew everything to {address}.",
   "withdraw.failed":
     "Your channel was force-closed, so the money didn't go to this address. It stays with this " +
     "device's keys.",

@@ -268,6 +268,8 @@ function Result(props: {
   readonly tone: Tone;
   readonly "data-state": string;
   readonly "data-code"?: string;
+  /** The transaction the result is about, kept out of the text so the message stays short. */
+  readonly "data-tx"?: string;
   readonly children: ReactNode;
 }): JSX.Element {
   const isAlert = props.tone === "refused" || props.tone === "unknown";
@@ -276,11 +278,21 @@ function Result(props: {
       className={classNames(styles.result, TONE_CLASSES[props.tone])}
       data-state={props["data-state"]}
       data-code={props["data-code"]}
+      data-tx={props["data-tx"]}
       role={isAlert ? "alert" : "status"}
     >
       <p className={styles.resultText}>{props.children}</p>
     </div>
   );
+}
+
+const ADDRESS_HEAD_CHARS = 8;
+const ADDRESS_TAIL_CHARS = 6;
+
+// Enough to recognise the address the user typed, short enough for one line.
+function shortAddress(address: string): string {
+  if (address.length <= ADDRESS_HEAD_CHARS + ADDRESS_TAIL_CHARS + 1) return address;
+  return `${address.slice(0, ADDRESS_HEAD_CHARS)}…${address.slice(-ADDRESS_TAIL_CHARS)}`;
 }
 
 type SheetId = "fund" | "withdraw" | "backup" | "restore" | "clear" | "limits" | "sync";
@@ -1383,8 +1395,12 @@ function PartResult(props: {
       );
     case "ready":
       return (
-        <Result tone="paid" data-state="part-done">
-          {t("withdraw.part.done", { amount, address, txHash: sendTxHash ?? "" })}
+        <Result
+          tone="paid"
+          data-state="part-done"
+          {...(sendTxHash === undefined ? {} : { "data-tx": sendTxHash })}
+        >
+          {t("withdraw.part.done", { amount, address: shortAddress(address) })}
         </Result>
       );
   }
@@ -1416,9 +1432,13 @@ function WithdrawResult({ state }: { readonly state: WithdrawState }): JSX.Eleme
     case "result": {
       const { result } = state;
       return (
-        <Result tone={WITHDRAW_TONES[result.outcome]} data-state={`withdraw-${result.outcome}`}>
+        <Result
+          tone={WITHDRAW_TONES[result.outcome]}
+          data-state={`withdraw-${result.outcome}`}
+          {...(result.outcome === "reached" ? { "data-tx": result.closingTxHash } : {})}
+        >
           {result.outcome === "reached"
-            ? t("withdraw.reached", { address: state.address, txHash: result.closingTxHash })
+            ? t("withdraw.reached", { address: shortAddress(state.address) })
             : t(`withdraw.${result.outcome}`)}
         </Result>
       );
