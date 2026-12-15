@@ -1125,10 +1125,10 @@ export const en = {
   "workspace.skills": "Skills",
   "skill.webSearch": "Search the web",
   "skill.webSearchHint":
-    "Searches the web for your question and attaches an answer with its sources before you send. Paid per search; the price is shown first.",
+    "When on, each question is searched on the web first, and the answer uses what was found, with its sources. Each search is paid at the price shown.",
   "skill.summarizePage": "Summarize a page",
   "skill.summarizePageHint":
-    "Summarizes the link in your message and attaches the summary. Paid per page; the price is shown first.",
+    "When on, the link in your question, or the top search result, is read and summarized first, and the answer uses it. Each page is paid at the price shown.",
   "skill.charts": "Charts",
   "skill.chartsHint":
     "Answers draw a bar or line chart when numbers are compared or change over time. Free: the chart is drawn on this device.",
@@ -1137,6 +1137,8 @@ export const en = {
   "chat.yourModes": "Your workspaces",
   "chat.skills": "Skills of this workspace",
   "chat.skillMissing": "The service does not offer this skill right now.",
+  "chat.research.searching": "Searching the web for your question…",
+  "chat.research.reading": "Reading {host}…",
   "tools.search.title": "Search the web",
   "tools.search.hint":
     "The service searches the web for your question and writes a short answer with the pages it used. You can read it, then attach it to your message.",

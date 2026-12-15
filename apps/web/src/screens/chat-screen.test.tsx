@@ -4,7 +4,7 @@ import axe from "axe-core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChatHistory } from "#src/chat/chat-history.ts";
 import type { ChatMessage, ChatSession, ChatState } from "#src/chat/chat-session.ts";
 import type { ChatQuote } from "#src/chat/service-client.ts";
@@ -318,6 +318,72 @@ describe("chat screen: workspaces", () => {
         button.getAttribute("data-skill"),
       ),
     ).toEqual(["web-search"]);
+  });
+
+  it("researches a question on the web before sending it when the skill is on", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            tools: [
+              {
+                name: "web-search",
+                priceUsdMicros: "15000",
+                priceShannons: "100",
+                feeShannons: "1",
+                validUntilMs: Number.MAX_SAFE_INTEGER,
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    const ran: string[] = [];
+    let toolState: ReturnType<ToolRunner["getState"]> = { status: "idle" };
+    const runner: ToolRunner = {
+      getState: () => toolState,
+      subscribe: () => () => undefined,
+      run: (quote, input) => {
+        ran.push(`${quote.name}:${input.query ?? ""}`);
+        toolState = {
+          status: "done",
+          tool: quote.name,
+          output: { query: input.query, answer: "CKB rose on volume.", sources: [] },
+        };
+        return Promise.resolve();
+      },
+      checkAgain: () => Promise.resolve(),
+      reset: () => {
+        toolState = { status: "idle" };
+        return true;
+      },
+    };
+    const sent: string[] = [];
+    await show(READY, sent, runner);
+    const chip = container.querySelector<HTMLButtonElement>('[data-skill="web-search"]');
+    expect(chip?.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => {
+      chip?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(chip?.getAttribute("aria-pressed")).toBe("true");
+    const area = container.querySelector("textarea");
+    act(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+      setValue?.set?.call(area, "What moved CKB today?");
+      area?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[data-action="send"]')?.click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(ran).toEqual(["web-search:What moved CKB today?"]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("What moved CKB today?");
+    expect(sent[0]).toContain("[Attached file: web-search.md]");
+    expect(sent[0]).toContain("CKB rose on volume.");
+    vi.unstubAllGlobals();
   });
 
   it("lists the workspaces in the general chat, and opens one from there", async () => {
