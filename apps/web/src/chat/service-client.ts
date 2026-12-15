@@ -1,4 +1,4 @@
-import { parseL402Challenge } from "@payasyouask/core";
+import { parseF402Challenge } from "@payasyouask/core";
 import type { FetchFn } from "#src/reseller-client.ts";
 
 export type ChatQuote = {
@@ -165,7 +165,7 @@ export async function fetchQuotes(
 }
 
 export function readChallenge(header: string | null, body: unknown): ChatChallenge | undefined {
-  const credentials = parseL402Challenge(header);
+  const credentials = parseF402Challenge(header);
   if (credentials === undefined || !isRecord(body) || !isTime(body.validUntilMs)) return undefined;
   const priceShannons = readAmount(body.priceShannons);
   const feeShannons = readAmount(body.feeShannons);

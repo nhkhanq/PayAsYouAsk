@@ -340,13 +340,13 @@ Code imports its own sources through `#src/...` (a Node subpath import declared 
 
 `#/chat` shows the price of the next message before it is sent: the model, US cents, CKB, and the reseller's fee
 (an upper bound; a simulated price is labelled). "Pay and send" asks the service for the message's invoice
-(`POST /service/v1/chat`, answered with `402` and an L402 challenge) and pays it from the user's channel only when its
+(`POST /service/v1/chat`, answered with `402` and an F402 challenge) and pays it from the user's channel only when its
 price and fee are not above the price shown; otherwise nothing is paid and the new price is shown.
 
-- **Saved before paying.** The message, its invoice and its L402 token are saved in the node-keys database under the
+- **Saved before paying.** The message, its invoice and its F402 token are saved in the node-keys database under the
   key `pending-chat` before the node pays, and removed once the answer is shown or the payment did not go through. The
   composer waits while a message is pending: one paid use at a time.
-- **Paid only after `Success`.** The answer is then asked with `Authorization: L402 <token>:<preimage>` and streamed
+- **Paid only after `Success`.** The answer is then asked with `Authorization: F402 <token>:<preimage>` and streamed
   into the message. Each paid message gets a receipt: price, the fee actually paid, payment hash and time. The balance
   **in your channel** is read again after each payment.
 - **Never paid twice.** If the payment cannot be confirmed in time, the message says "We can't confirm yet" and "Check
@@ -386,7 +386,7 @@ with `402`) and pays it from the user's channel only when its price and fee are 
   outcome.
 - **Delivered means charged.** Only when the node reports `Success` with the preimage is the image shown as delivered
   and charged, with a receipt (price, fee actually paid, payment hash, time). It is then fetched with
-  `Authorization: L402 <token>:<preimage>`; a failed download can be fetched again with the same payment.
+  `Authorization: F402 <token>:<preimage>`; a failed download can be fetched again with the same payment.
 - **Not charged names its reason.** A refused prompt (`CONTENT_REFUSED`) or a failure (`GENERATION_FAILED`,
   `HOLD_LIMIT_REACHED`, `INVOICE_EXPIRED`, `SERVICE_STOPPING`, or `PAYMENT_FAILED` when the payment failed on the way)
   releases the hold: the balance shown is unchanged.

@@ -1,4 +1,4 @@
-// Paid tools over L402: list what the service sells, and call one, paid per call from the caller's
+// Paid tools over F402: list what the service sells, and call one, paid per call from the caller's
 // own Fiber node. The flow is the same as a question's; only what is bought differs.
 import {
   amountOf,

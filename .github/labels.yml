@@ -19,7 +19,7 @@
 
 - name: "area: core"
   color: "5319e7"
-  description: "Shared rules: prices, L402 tokens, voucher codes, payment checks"
+  description: "Shared rules: prices, F402 tokens, voucher codes, payment checks"
 - name: "area: fiber"
   color: "1d76db"
   description: "Fiber node integration: invoices, payments, channels"
@@ -28,7 +28,7 @@
   description: "CKB integration: voucher transfers, channel funding and closing"
 - name: "area: service"
   color: "fbca04"
-  description: "The PayAsYouAsk service: L402, pricing, model providers, image holds"
+  description: "The PayAsYouAsk service: F402, pricing, model providers, image holds"
 - name: "area: reseller"
   color: "c2e0c6"
   description: "The reseller kit: vouchers, dashboard, channel recycling"

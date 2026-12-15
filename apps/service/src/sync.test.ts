@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { syncKeysOf } from "@payasyouask/core";
 import { afterEach, describe, expect, it } from "vitest";
 import type { InvoiceNode } from "#src/invoice-node.ts";
-import { createL402Gate } from "#src/l402-gate.ts";
+import { createF402Gate } from "#src/f402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
@@ -91,8 +91,8 @@ async function startSync() {
     validitySec: 60,
     isSimulated: false,
   });
-  const gate = createL402Gate({
-    l402RootKey: new Uint8Array(32).fill(1),
+  const gate = createF402Gate({
+    f402RootKey: new Uint8Array(32).fill(1),
     node: UNUSED_NODE,
     usedTokens: createMemoryUsedTokenStore(),
     quotes: book,

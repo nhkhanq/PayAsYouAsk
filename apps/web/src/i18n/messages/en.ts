@@ -125,14 +125,14 @@ export const en = {
     "Call every model from your own code or AI agent. Each request is paid from your own Fiber node, a few cents at a time.",
   "api.base": "Base URL",
   "api.noKey":
-    "No account and no API key: the payment is the key (L402). Testnet only: your node pays in testnet CKB.",
+    "No account and no API key: the payment is the key (F402). Testnet only: your node pays in testnet CKB.",
   "api.quickstart": "Quickstart",
   "api.quickstartLead":
     "One paid request takes four calls: two to the service, two to your own Fiber node.",
   "api.language": "Language",
   "api.step.ask.title": "Ask for the price",
   "api.step.ask.body":
-    "POST your prompt. The service answers 402 with the price and an L402 challenge: a token and a Fiber invoice.",
+    "POST your prompt. The service answers 402 with the price and an F402 challenge: a token and a Fiber invoice.",
   "api.step.pay.title": "Pay from your own node",
   "api.step.pay.body":
     "Pay the invoice with send_payment. Allow a fee of up to 150 per thousand: the reseller's routing fee is its commission.",
@@ -141,7 +141,7 @@ export const en = {
     "Fiber pushes no events, so poll get_payment. On Success its preimage is your proof of payment.",
   "api.step.read.title": "Send it again with the proof",
   "api.step.read.body":
-    "Repeat the same request with Authorization: L402 <token>:<preimage>. The answer streams as JSON lines.",
+    "Repeat the same request with Authorization: F402 <token>:<preimage>. The answer streams as JSON lines.",
   "api.unknownRule":
     "A payment you can't confirm yet is not a failure: keep the token and check the same payment again. Never pay a second invoice for the same request.",
   "api.response": "Response",

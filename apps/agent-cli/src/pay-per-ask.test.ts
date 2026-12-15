@@ -1,4 +1,4 @@
-import { formatL402Challenge, mintL402Token } from "@payasyouask/core";
+import { formatF402Challenge, mintF402Token } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 import { payPerAsk, type Payer, type PayOutcome } from "#src/pay-per-ask.ts";
 
@@ -6,9 +6,9 @@ const PAYMENT_HASH = new Uint8Array(32).fill(7);
 const HASH_HEX = `0x${"07".repeat(32)}`;
 const PREIMAGE = `0x${"ab".repeat(32)}`;
 const INVOICE = "fibt1000example";
-const TOKEN = mintL402Token({
+const TOKEN = mintF402Token({
   tokenId: new Uint8Array(16).fill(1),
-  l402RootKey: new Uint8Array(32).fill(9),
+  f402RootKey: new Uint8Array(32).fill(9),
   paymentHash: PAYMENT_HASH,
   model: "claude-haiku-5.5",
   outputCapTokens: 1024,
@@ -31,7 +31,7 @@ function service(answers: readonly Response[]) {
       return Promise.resolve(
         new Response(JSON.stringify({ priceShannons: "100", feeShannons: "10" }), {
           status: 402,
-          headers: { "www-authenticate": formatL402Challenge({ token: TOKEN, invoice: INVOICE }) },
+          headers: { "www-authenticate": formatF402Challenge({ token: TOKEN, invoice: INVOICE }) },
         }),
       );
     }
@@ -89,7 +89,7 @@ describe("payPerAsk", () => {
       },
     });
     expect(node.paid).toEqual([`${INVOICE} ${HASH_HEX}`]);
-    expect(svc.calls[1]?.authorization).toBe(`L402 ${TOKEN}:${"ab".repeat(32)}`);
+    expect(svc.calls[1]?.authorization).toBe(`F402 ${TOKEN}:${"ab".repeat(32)}`);
     expect(svc.calls[1]?.body).toBe(svc.calls[0]?.body);
   });
 

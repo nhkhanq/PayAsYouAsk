@@ -6,7 +6,7 @@ import {
   creditAccountId,
   formatCreditKey,
   PROMPT_MAX_BYTES,
-  type L402Grant,
+  type F402Grant,
 } from "@payasyouask/core";
 import { FiberRpcError, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,7 +26,7 @@ import { createCreditTopUps } from "#src/credit-topups.ts";
 import { createSimulatedImageGenerator, type ImageGenerator } from "#src/image-generator.ts";
 import { createImageJobs } from "#src/image-jobs.ts";
 import type { HoldInvoiceNode, InvoiceNode } from "#src/invoice-node.ts";
-import { createL402Gate, type L402Gate } from "#src/l402-gate.ts";
+import { createF402Gate, type F402Gate } from "#src/f402-gate.ts";
 import { createLogger, type Logger } from "#src/logger.ts";
 import { ModerationUnavailableError, type Moderation } from "#src/moderation.ts";
 import { createNodeInfoProbe, type NodeProbe } from "#src/node-probe.ts";
@@ -121,9 +121,9 @@ function testGate(
   node: InvoiceNode,
   prices: QuoteTable = PLACEHOLDER_QUOTE_TABLE,
   now: () => number = Date.now,
-): L402Gate {
-  return createL402Gate({
-    l402RootKey: new Uint8Array(32).fill(0xcd),
+): F402Gate {
+  return createF402Gate({
+    f402RootKey: new Uint8Array(32).fill(0xcd),
     node,
     usedTokens: createMemoryUsedTokenStore(),
     // 1 US cent per CKB, observed a millisecond ago: a reading from the future is stale.
@@ -188,7 +188,7 @@ async function startService(
   logger: Logger,
   healthProbeTimeoutMs?: number,
   chat: {
-    readonly gate?: L402Gate;
+    readonly gate?: F402Gate;
     readonly serveUse?: ServeUse;
     readonly moderation?: Moderation;
     readonly promptMaxBytesOf?: (model: string) => number;
@@ -302,7 +302,7 @@ describe("createServiceServer", () => {
     const config = loadServiceConfig({
       FIBER_RPC_URL: "http://127.0.0.1:1",
       FIBER_CURRENCY: "Fibd",
-      L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+      F402_ROOT_KEY: TEST_ROOT_KEY_HEX,
       FIBER_RPC_TOKEN: TEST_RPC_TOKEN,
       PROVIDER_EXAMPLE_API_KEY: TEST_PROVIDER_API_KEY,
     });
@@ -353,8 +353,8 @@ async function startChat(
   const challenge = async (headers: Record<string, string> = {}, body = CHAT_BODY) => {
     const response = await post(headers, body);
     const header = response.headers.get("www-authenticate") ?? "";
-    const match = /^L402 token="([0-9a-f]+)", invoice="([^"]+)"$/.exec(header);
-    if (match?.[1] === undefined || match[2] === undefined) throw new Error("no L402 challenge");
+    const match = /^F402 token="([0-9a-f]+)", invoice="([^"]+)"$/.exec(header);
+    if (match?.[1] === undefined || match[2] === undefined) throw new Error("no F402 challenge");
     return { response, header, token: match[1], invoice: match[2] };
   };
   const pay = (invoice: string): string => {
@@ -370,7 +370,7 @@ async function startChat(
 }
 
 describe("POST /v1/chat", () => {
-  it("answers an unpaid request with 402, an L402 challenge and the quoted price", async () => {
+  it("answers an unpaid request with 402, an F402 challenge and the quoted price", async () => {
     const chat = await startChat();
     const { response } = await chat.challenge();
     expect(response.status).toBe(402);
@@ -387,7 +387,7 @@ describe("POST /v1/chat", () => {
   it("serves a paid request once and refuses the same token again with TOKEN_REUSED", async () => {
     const chat = await startChat();
     const { token, invoice } = await chat.challenge();
-    const authorization = `L402 ${token}:${chat.pay(invoice)}`;
+    const authorization = `F402 ${token}:${chat.pay(invoice)}`;
     const served = await chat.post({ authorization });
     expect(served.status).toBe(200);
     expect(served.headers.get("content-type")).toBe("application/x-ndjson; charset=utf-8");
@@ -406,7 +406,7 @@ describe("POST /v1/chat", () => {
     const chat = await startChat();
     const { token, invoice } = await chat.challenge();
     chat.pay(invoice);
-    const response = await chat.post({ authorization: `L402 ${token}:${"ab".repeat(32)}` });
+    const response = await chat.post({ authorization: `F402 ${token}:${"ab".repeat(32)}` });
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "PREIMAGE_MISMATCH" });
   });
@@ -414,7 +414,7 @@ describe("POST /v1/chat", () => {
   it("answers 503 PAYMENT_UNCONFIRMED with Retry-After while the node cannot confirm", async () => {
     const chat = await startChat();
     const { token, invoice } = await chat.challenge();
-    const authorization = `L402 ${token}:${chat.pay(invoice)}`;
+    const authorization = `F402 ${token}:${chat.pay(invoice)}`;
     chat.statusErrors.push(new FiberRpcError("RPC_TIMEOUT", "no reply"));
     const waiting = await chat.post({ authorization });
     expect(waiting.status).toBe(503);
@@ -433,7 +433,7 @@ describe("POST /v1/chat", () => {
       }),
     );
     const { token, invoice } = await chat.challenge();
-    const authorization = `L402 ${token}:${chat.pay(invoice)}`;
+    const authorization = `F402 ${token}:${chat.pay(invoice)}`;
     const unavailable = await chat.post({ authorization });
     expect(unavailable.status).toBe(503);
     expect(unavailable.headers.get("retry-after")).toBe("2");
@@ -459,7 +459,7 @@ describe("POST /v1/chat", () => {
       }),
     );
     const { token, invoice } = await chat.challenge();
-    const authorization = `L402 ${token}:${chat.pay(invoice)}`;
+    const authorization = `F402 ${token}:${chat.pay(invoice)}`;
     const cut = await chat.post({ authorization });
     expect(cut.status).toBe(200);
     const partial = await readAnswer(cut);
@@ -492,7 +492,7 @@ describe("POST /v1/chat", () => {
     const token = /token="([0-9a-f]+)"/.exec(header)?.[1] ?? "";
     const [hash, preimage] = [...fake.preimages][0] ?? ["", new Uint8Array()];
     fake.statuses.set(hash, "Paid");
-    const authorization = `L402 ${token}:${Buffer.from(preimage).toString("hex")}`;
+    const authorization = `F402 ${token}:${Buffer.from(preimage).toString("hex")}`;
     expect((await post({ authorization })).status).toBe(503);
     clock.nowMs += 24 * 3600 * 1000;
     const expired = await post({ authorization });
@@ -509,7 +509,7 @@ describe("POST /v1/chat", () => {
       }),
     );
     const { token, invoice } = await chat.challenge();
-    const served = await chat.post({ authorization: `L402 ${token}:${chat.pay(invoice)}` });
+    const served = await chat.post({ authorization: `F402 ${token}:${chat.pay(invoice)}` });
     const answer = await readAnswer(served);
     const capTokens = PLACEHOLDER_QUOTE_TABLE.get("test-model")?.outputCapTokens ?? 0;
     expect(answer.text.length).toBe(capTokens * 8);
@@ -539,7 +539,7 @@ describe("POST /v1/chat", () => {
       const paid = [...fake.statuses].find(([, status]) => status === "Open")?.[0] ?? "";
       fake.statuses.set(paid, "Paid");
       const preimage = Buffer.from(fake.preimages.get(paid) ?? new Uint8Array()).toString("hex");
-      const served = await post({ authorization: `L402 ${token}:${preimage}` });
+      const served = await post({ authorization: `F402 ${token}:${preimage}` });
       expect(served.status).toBe(200);
       const answer = await readAnswer(served);
       expect(answer.text).toBe("echo hello");
@@ -550,7 +550,7 @@ describe("POST /v1/chat", () => {
   it("labels a simulated answer in its header and its last line", async () => {
     const chat = await startChat(serveFromGateway(gatewayOf(echoProvider, ["test-model"], true)));
     const { token, invoice } = await chat.challenge();
-    const served = await chat.post({ authorization: `L402 ${token}:${chat.pay(invoice)}` });
+    const served = await chat.post({ authorization: `F402 ${token}:${chat.pay(invoice)}` });
     expect(served.headers.get("x-simulated")).toBe("true");
     expect((await readAnswer(served)).last).toMatchObject({ simulated: true });
   });
@@ -594,7 +594,7 @@ describe("POST /v1/chat", () => {
     };
     const first = await chat.challenge();
     seen.push(first.header, JSON.stringify(await first.response.json()));
-    const authorization = `L402 ${first.token}:${chat.pay(first.invoice)}`;
+    const authorization = `F402 ${first.token}:${chat.pay(first.invoice)}`;
     mode.status = 503;
     expect(await record(await chat.post({ authorization }))).toBe(503);
     mode.status = 200;
@@ -626,7 +626,7 @@ describe("POST /v1/chat", () => {
     const token = /token="([0-9a-f]+)"/.exec(header)?.[1] ?? "";
     const [hash, preimage] = [...fake.preimages][0] ?? ["", new Uint8Array()];
     fake.statuses.set(hash, "Paid");
-    const authorization = `L402 ${token}:${Buffer.from(preimage).toString("hex")}`;
+    const authorization = `F402 ${token}:${Buffer.from(preimage).toString("hex")}`;
     expect((await post({ authorization })).status).toBe(503);
     await (await post({ authorization })).text();
     await (await post({ authorization })).text();
@@ -715,7 +715,7 @@ describe("POST /v1/chat", () => {
     const chat = await startChat();
     const { token, invoice } = await chat.challenge();
     const preimageHex = chat.pay(invoice);
-    await chat.post({ authorization: `L402 ${token}:${preimageHex}` });
+    await chat.post({ authorization: `F402 ${token}:${preimageHex}` });
     const paymentHashHex = createHash("sha256")
       .update(Buffer.from(preimageHex, "hex"))
       .digest("hex");
@@ -727,7 +727,7 @@ describe("POST /v1/chat", () => {
   });
 
   it("ignores a price, amount or output cap the client sends in the body or a header", async () => {
-    const grants: L402Grant[] = [];
+    const grants: F402Grant[] = [];
     const chat = await startChat((grant, request, sink, signal) => {
       grants.push(grant);
       return echoUse(grant, request, sink, signal);
@@ -751,7 +751,7 @@ describe("POST /v1/chat", () => {
       validUntilMs: expect.any(Number) as number,
     });
     expect(chat.created).toEqual([100_000_000n]);
-    const authorization = `L402 ${token}:${chat.pay(invoice)}`;
+    const authorization = `F402 ${token}:${chat.pay(invoice)}`;
     const served = await chat.post({ ...headers, authorization }, clientPriced);
     expect(served.status).toBe(200);
     await readAnswer(served);
@@ -816,7 +816,7 @@ async function startImages(budget?: UsageLedger, moderation?: Moderation) {
     node: fake.node,
     generator: () =>
       Promise.resolve({ ok: { bytes: SIMULATED_PNG, mimeType: "image/png" }, simulated: true }),
-    l402RootKey: new Uint8Array(32).fill(0xcd),
+    f402RootKey: new Uint8Array(32).fill(0xcd),
     // 1 US cent per CKB, observed a millisecond ago: a reading from the future is stale.
     quotes: createQuoteBook({
       prices: PLACEHOLDER_IMAGE_QUOTE_TABLE,
@@ -855,7 +855,7 @@ async function startImages(budget?: UsageLedger, moderation?: Moderation) {
   const create = async (headers: Record<string, string> = {}, body = IMAGE_BODY) => {
     const response = await fetch(`${service}/v1/images`, { method: "POST", headers, body });
     const header = response.headers.get("www-authenticate") ?? "";
-    const token = /^L402 token="([0-9a-f]+)"/.exec(header)?.[1] ?? "";
+    const token = /^F402 token="([0-9a-f]+)"/.exec(header)?.[1] ?? "";
     const json = (await response.json()) as Record<string, string>;
     return { response, header, token, body: json, hash: json.paymentHash ?? "" };
   };
@@ -953,7 +953,7 @@ describe("image routes", () => {
     const missing = await images.content(hash);
     expect(missing.status).toBe(401);
     expect(await missing.json()).toEqual({ error: "TOKEN_MALFORMED" });
-    const wrong = await images.content(hash, `L402 ${token}:${"ab".repeat(32)}`);
+    const wrong = await images.content(hash, `F402 ${token}:${"ab".repeat(32)}`);
     expect(wrong.status).toBe(401);
     expect(await wrong.json()).toEqual({ error: "PREIMAGE_MISMATCH" });
   });
@@ -965,7 +965,7 @@ describe("image routes", () => {
       (candidate) =>
         createHash("sha256").update(Buffer.from(candidate, "hex")).digest("hex") === hash,
     );
-    const early = await images.content(hash, `L402 ${token}:${String(preimage)}`);
+    const early = await images.content(hash, `F402 ${token}:${String(preimage)}`);
     expect(early.status).toBe(409);
     expect(await early.json()).toEqual({ error: "IMAGE_NOT_DELIVERED" });
   });
@@ -980,7 +980,7 @@ describe("image routes", () => {
       body: { status: "delivered", simulated: true },
     });
     for (let round = 0; round < 2; round += 1) {
-      const served = await images.content(`0x${hash}`, `L402 ${token}:${preimage}`);
+      const served = await images.content(`0x${hash}`, `F402 ${token}:${preimage}`);
       expect(served.status).toBe(200);
       expect(served.headers.get("content-type")).toBe("image/png");
       expect(new Uint8Array(await served.arrayBuffer())).toEqual(SIMULATED_PNG);
@@ -1001,7 +1001,7 @@ describe("image routes", () => {
       code: 200,
       body: { status: "delivered", simulated: true },
     });
-    const served = await images.content(hash, `L402 ${token}:${preimage}`);
+    const served = await images.content(hash, `F402 ${token}:${preimage}`);
     expect(served.headers.get("x-simulated")).toBe("true");
   });
 
@@ -1010,7 +1010,7 @@ describe("image routes", () => {
     const first = await images.create({ "idempotency-key": "first" });
     const second = await images.create({ "idempotency-key": "second" });
     const preimage = await images.deliver(first.hash);
-    const refused = await images.content(second.hash, `L402 ${first.token}:${preimage}`);
+    const refused = await images.content(second.hash, `F402 ${first.token}:${preimage}`);
     expect(refused.status).toBe(401);
     expect(await refused.json()).toEqual({ error: "TOKEN_JOB_MISMATCH" });
   });
@@ -1040,7 +1040,7 @@ describe("image routes", () => {
     const images = await startImages();
     const { hash, token } = await images.create();
     const preimage = await images.deliver(hash);
-    const refused = await images.chat(`L402 ${token}:${preimage}`);
+    const refused = await images.chat(`F402 ${token}:${preimage}`);
     expect(refused.status).toBe(401);
     expect(await refused.json()).toEqual({ error: "TOKEN_MODEL_MISMATCH" });
   });
@@ -1071,8 +1071,8 @@ describe("GET /v1/quotes", () => {
       createServiceServer({
         logger: captureLogger().logger,
         probeNode: () => Promise.resolve("reachable"),
-        gate: createL402Gate({
-          l402RootKey: new Uint8Array(32).fill(0xcd),
+        gate: createF402Gate({
+          f402RootKey: new Uint8Array(32).fill(0xcd),
           node: fake.node,
           usedTokens: createMemoryUsedTokenStore(),
           quotes,
@@ -1240,8 +1240,8 @@ describe("free tries and daily caps", () => {
       createServiceServer({
         logger,
         probeNode: () => Promise.resolve("reachable"),
-        gate: createL402Gate({
-          l402RootKey: new Uint8Array(32).fill(0xcd),
+        gate: createF402Gate({
+          f402RootKey: new Uint8Array(32).fill(0xcd),
           node: fake.node,
           usedTokens: createMemoryUsedTokenStore(),
           quotes: createQuoteBook({
@@ -1311,7 +1311,7 @@ describe("free tries and daily caps", () => {
     const { url } = await start({ freeTriesPerDevicePerDay: 0 });
     const paid = await chat(url, { "free-try-device": DEVICE, "pay-if-not-free": "1" });
     expect(paid.status).toBe(402);
-    expect(paid.headers.get("www-authenticate")).toMatch(/^L402 token="/);
+    expect(paid.headers.get("www-authenticate")).toMatch(/^F402 token="/);
     expect(paid.headers.get("x-free-try-refused")).toBe("FREE_TRIES_EXHAUSTED");
     expect(paid.headers.get("x-free-tries-reset-at")).toBe("2026-12-08T00:00:00.000Z");
     expect(await paid.json()).toMatchObject({ error: "PAYMENT_REQUIRED" });
@@ -1541,7 +1541,7 @@ describe("free tries and daily caps", () => {
     const { url, fake, ledger, clock } = await start({ defaultModelDailyCap: 1 });
     const challenged = await chat(url, {});
     expect(challenged.status).toBe(402);
-    const token = /^L402 token="([0-9a-f]+)"/.exec(
+    const token = /^F402 token="([0-9a-f]+)"/.exec(
       challenged.headers.get("www-authenticate") ?? "",
     )?.[1];
     // The cap is full now: a new request is refused, the paid one is not.
@@ -1550,7 +1550,7 @@ describe("free tries and daily caps", () => {
     fake.statuses.set(hash, "Paid");
     const served = await fetch(`${url}/v1/chat`, {
       method: "POST",
-      headers: { authorization: `L402 ${token ?? ""}:${Buffer.from(preimage).toString("hex")}` },
+      headers: { authorization: `F402 ${token ?? ""}:${Buffer.from(preimage).toString("hex")}` },
       body: JSON.stringify({ model: "test-model", prompt: "hi" }),
     });
     expect(served.status).toBe(200);
@@ -1736,7 +1736,7 @@ describe("response headers and cross-origin rules", () => {
     const service = await startWithQuotes();
     const chat = await startChat();
     const { response: challenged, token, invoice } = await chat.challenge();
-    const answer = await chat.post({ authorization: `L402 ${token}:${chat.pay(invoice)}` });
+    const answer = await chat.post({ authorization: `F402 ${token}:${chat.pay(invoice)}` });
     const failing = await startService(
       () => Promise.reject(new Error("probe broke")),
       captureLogger().logger,
@@ -1750,7 +1750,7 @@ describe("response headers and cross-origin rules", () => {
       challenged,
       answer,
       await fetch(`${failing}/health`),
-      await images.content(image.hash, `L402 ${image.token}:${preimage}`),
+      await images.content(image.hash, `F402 ${image.token}:${preimage}`),
     ];
     expect(responses.map((response) => response.status)).toEqual([200, 404, 402, 200, 500, 200]);
     expect(answer.headers.get("content-type")).toBe("application/x-ndjson; charset=utf-8");
@@ -2133,11 +2133,11 @@ describe("credit routes", () => {
     expect(await credit.balance()).toBe("0");
   });
 
-  it("still takes the L402 path for Authorization: L402", async () => {
+  it("still takes the F402 path for Authorization: F402", async () => {
     const credit = await startCredit();
     const response = await fetch(`${credit.service}/v1/chat`, {
       method: "POST",
-      headers: { authorization: "L402 not-a-token:00" },
+      headers: { authorization: "F402 not-a-token:00" },
       body: CHAT_BODY,
     });
     expect(response.status).toBe(401);
@@ -2213,7 +2213,7 @@ describe("moderation before charging", () => {
     };
     const chat = await startChat(echoUse, counting);
     const { token, invoice } = await chat.challenge();
-    const served = await chat.post({ authorization: `L402 ${token}:${chat.pay(invoice)}` });
+    const served = await chat.post({ authorization: `F402 ${token}:${chat.pay(invoice)}` });
     expect(served.status).toBe(200);
     expect((await readAnswer(served)).text).toBe("echo a private prompt");
     expect(checks).toBe(1);

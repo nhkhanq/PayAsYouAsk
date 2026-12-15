@@ -4,13 +4,13 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { constantTimeEqual } from "#src/constant-time-equal.ts";
 import {
-  checkL402Token,
-  L402InputError,
-  L402_REFUSAL_CODES,
-  mintL402Token,
-  readL402TokenPaymentHash,
-  type L402InputErrorCode,
-} from "#src/l402-token.ts";
+  checkF402Token,
+  F402InputError,
+  F402_REFUSAL_CODES,
+  mintF402Token,
+  readF402TokenPaymentHash,
+  type F402InputErrorCode,
+} from "#src/f402-token.ts";
 
 // Wraps the real comparison: the spy only sees which bytes reach the helper; results stay real.
 vi.mock(import("#src/constant-time-equal.ts"), async (importOriginal) => {
@@ -34,20 +34,20 @@ const FIELDS = {
   expiresAtMs: EXPIRES_AT_MS,
 };
 
-type MintInput = Parameters<typeof mintL402Token>[0];
-type CheckInput = Parameters<typeof checkL402Token>[0];
+type MintInput = Parameters<typeof mintF402Token>[0];
+type CheckInput = Parameters<typeof checkF402Token>[0];
 
 const mint = (overrides: Partial<MintInput> = {}): string =>
-  mintL402Token({ ...FIELDS, tokenId: TOKEN_ID, l402RootKey: ROOT_KEY, ...overrides });
+  mintF402Token({ ...FIELDS, tokenId: TOKEN_ID, f402RootKey: ROOT_KEY, ...overrides });
 
 const check = (
   token: string,
   overrides: Partial<CheckInput> = {},
-): ReturnType<typeof checkL402Token> =>
-  checkL402Token({
+): ReturnType<typeof checkF402Token> =>
+  checkF402Token({
     token,
     preimage: PREIMAGE,
-    l402RootKey: ROOT_KEY,
+    f402RootKey: ROOT_KEY,
     nowMs: EXPIRES_AT_MS - 1,
     isTokenUsed: () => false,
     ...overrides,
@@ -62,19 +62,19 @@ const flipBit = (token: string, offset: number): string =>
     return bytes;
   });
 
-const catchInputError = (run: () => unknown): L402InputError => {
+const catchInputError = (run: () => unknown): F402InputError => {
   try {
     run();
   } catch (error) {
-    if (error instanceof L402InputError) {
+    if (error instanceof F402InputError) {
       return error;
     }
     throw error;
   }
-  throw new Error("expected an L402InputError, nothing was thrown");
+  throw new Error("expected an F402InputError, nothing was thrown");
 };
 
-const expectInputError = (run: () => unknown, code: L402InputErrorCode): void => {
+const expectInputError = (run: () => unknown, code: F402InputErrorCode): void => {
   expect(catchInputError(run).code).toBe(code);
 };
 
@@ -82,7 +82,7 @@ beforeEach(() => {
   vi.mocked(constantTimeEqual).mockClear();
 });
 
-describe("mintL402Token and checkL402Token", () => {
+describe("mintF402Token and checkF402Token", () => {
   it("grants a minted token presented with the right preimage, with every field as minted", () => {
     expect(check(mint())).toEqual({
       ok: { ...FIELDS, tokenId: bytesToHex(TOKEN_ID) },
@@ -127,14 +127,14 @@ describe("mintL402Token and checkL402Token", () => {
   });
 
   it("refuses a token minted with another root key", () => {
-    expect(check(mint({ l402RootKey: OTHER_ROOT_KEY }))).toEqual({
+    expect(check(mint({ f402RootKey: OTHER_ROOT_KEY }))).toEqual({
       refuse: "TOKEN_SIGNATURE_INVALID",
     });
   });
 
   it("refuses a forged token without asking whether its id was used", () => {
     const isTokenUsed = vi.fn(() => true);
-    expect(check(mint({ l402RootKey: OTHER_ROOT_KEY }), { isTokenUsed })).toEqual({
+    expect(check(mint({ f402RootKey: OTHER_ROOT_KEY }), { isTokenUsed })).toEqual({
       refuse: "TOKEN_SIGNATURE_INVALID",
     });
     expect(isTokenUsed).not.toHaveBeenCalled();
@@ -196,14 +196,14 @@ describe("mintL402Token and checkL402Token", () => {
   });
 
   it("stops comparing after a forged mac", () => {
-    check(mint({ l402RootKey: OTHER_ROOT_KEY }));
+    check(mint({ f402RootKey: OTHER_ROOT_KEY }));
     expect(constantTimeEqual).toHaveBeenCalledOnce();
   });
 });
 
-describe("mintL402Token input errors", () => {
+describe("mintF402Token input errors", () => {
   it("throws ROOT_KEY_TOO_SHORT for a root key under 32 bytes", () => {
-    expectInputError(() => mint({ l402RootKey: new Uint8Array(31).fill(1) }), "ROOT_KEY_TOO_SHORT");
+    expectInputError(() => mint({ f402RootKey: new Uint8Array(31).fill(1) }), "ROOT_KEY_TOO_SHORT");
   });
 
   it.each([15, 17])("throws TOKEN_ID_INVALID for a token id of %i bytes", (length) => {
@@ -228,10 +228,10 @@ describe("mintL402Token input errors", () => {
   });
 });
 
-describe("checkL402Token input errors", () => {
+describe("checkF402Token input errors", () => {
   it("throws ROOT_KEY_TOO_SHORT for a root key under 32 bytes", () => {
     expectInputError(
-      () => check(mint(), { l402RootKey: new Uint8Array(31).fill(1) }),
+      () => check(mint(), { f402RootKey: new Uint8Array(31).fill(1) }),
       "ROOT_KEY_TOO_SHORT",
     );
   });
@@ -270,16 +270,16 @@ describe("secrets in errors", () => {
       '{"refuse":"TOKEN_MALFORMED"}',
     ]);
     expect(refusals.map((refusal) => ("refuse" in refusal ? refusal.refuse : "")).sort()).toEqual(
-      [...L402_REFUSAL_CODES].sort(),
+      [...F402_REFUSAL_CODES].sort(),
     );
   });
 
   it.each<[string, () => unknown]>([
-    ["a short root key", () => mint({ l402RootKey: ROOT_KEY.slice(1) })],
+    ["a short root key", () => mint({ f402RootKey: ROOT_KEY.slice(1) })],
     ["a short token id", () => mint({ tokenId: TOKEN_ID.slice(1) })],
     ["a short payment hash", () => mint({ paymentHash: PAYMENT_HASH.slice(1) })],
     ["a bad model", () => mint({ model: `${bytesToHex(PREIMAGE)} ` })],
-    ["a short root key at check", () => check(token, { l402RootKey: ROOT_KEY.slice(1) })],
+    ["a short root key at check", () => check(token, { f402RootKey: ROOT_KEY.slice(1) })],
     ["an invalid now", () => check(token, { nowMs: Number.NaN })],
   ])("throws for %s without any secret in the error", (_, run) => {
     const error = catchInputError(run);
@@ -293,13 +293,13 @@ describe("secrets in errors", () => {
   });
 });
 
-describe("readL402TokenPaymentHash", () => {
+describe("readF402TokenPaymentHash", () => {
   it("reads the payment hash a token names, with Fiber's 0x", () => {
-    const token = mintL402Token({ ...FIELDS, tokenId: TOKEN_ID, l402RootKey: ROOT_KEY });
-    expect(readL402TokenPaymentHash(token)).toBe(`0x${bytesToHex(PAYMENT_HASH)}`);
+    const token = mintF402Token({ ...FIELDS, tokenId: TOKEN_ID, f402RootKey: ROOT_KEY });
+    expect(readF402TokenPaymentHash(token)).toBe(`0x${bytesToHex(PAYMENT_HASH)}`);
   });
 
   it("returns undefined for a token that is not one", () => {
-    expect(readL402TokenPaymentHash("zz")).toBeUndefined();
+    expect(readF402TokenPaymentHash("zz")).toBeUndefined();
   });
 });

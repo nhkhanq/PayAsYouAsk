@@ -5,22 +5,22 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { constantTimeEqual } from "#src/constant-time-equal.ts";
 
-export const L402_TOKEN_ID_BYTES = 16;
+export const F402_TOKEN_ID_BYTES = 16;
 /** The output size of SHA-256. */
-export const L402_ROOT_KEY_MIN_BYTES = 32;
-export const L402_MODEL_MAX_LENGTH = 64;
+export const F402_ROOT_KEY_MIN_BYTES = 32;
+export const F402_MODEL_MAX_LENGTH = 64;
 
-export const L402_REFUSAL_CODES = [
+export const F402_REFUSAL_CODES = [
   "TOKEN_MALFORMED",
   "TOKEN_SIGNATURE_INVALID",
   "TOKEN_EXPIRED",
   "PREIMAGE_MISMATCH",
   "TOKEN_REUSED",
 ] as const;
-export type L402RefusalCode = (typeof L402_REFUSAL_CODES)[number];
+export type F402RefusalCode = (typeof F402_REFUSAL_CODES)[number];
 
 /** What one token grants, all of it covered by the token's MAC. */
-export type L402TokenFields = {
+export type F402TokenFields = {
   /** 32 bytes: the SHA-256 hash of the invoice's preimage. */
   readonly paymentHash: Uint8Array;
   /** 1 to 64 characters of `A-Z a-z 0-9 . _ : / -`. */
@@ -34,11 +34,11 @@ export type L402TokenFields = {
 };
 
 /** A granted request: the token's fields and its identifier as 32 lowercase hex characters. */
-export type L402Grant = L402TokenFields & { readonly tokenId: string };
+export type F402Grant = F402TokenFields & { readonly tokenId: string };
 
-export type L402Check = { readonly ok: L402Grant } | { readonly refuse: L402RefusalCode };
+export type F402Check = { readonly ok: F402Grant } | { readonly refuse: F402RefusalCode };
 
-export type L402InputErrorCode =
+export type F402InputErrorCode =
   | "ROOT_KEY_TOO_SHORT"
   | "TOKEN_ID_INVALID"
   | "TOKEN_FIELD_INVALID"
@@ -50,11 +50,11 @@ export type L402InputErrorCode =
  * Thrown for a caller's wrong argument (configuration or programming error), never for anything a
  * client sent. The message names the argument, never its value.
  */
-export class L402InputError extends Error {
-  override readonly name = "L402InputError";
-  readonly code: L402InputErrorCode;
+export class F402InputError extends Error {
+  override readonly name = "F402InputError";
+  readonly code: F402InputErrorCode;
 
-  constructor(code: L402InputErrorCode, message: string) {
+  constructor(code: F402InputErrorCode, message: string) {
     super(message);
     this.code = code;
   }
@@ -65,7 +65,7 @@ const MAC_BYTES = 32;
 const PAYMENT_HASH_BYTES = 32;
 const VERSION_OFFSET = 0;
 const TOKEN_ID_OFFSET = 1;
-const PAYMENT_HASH_OFFSET = TOKEN_ID_OFFSET + L402_TOKEN_ID_BYTES;
+const PAYMENT_HASH_OFFSET = TOKEN_ID_OFFSET + F402_TOKEN_ID_BYTES;
 const PRICE_OFFSET = PAYMENT_HASH_OFFSET + PAYMENT_HASH_BYTES;
 const OUTPUT_CAP_OFFSET = PRICE_OFFSET + 16;
 const EXPIRY_OFFSET = OUTPUT_CAP_OFFSET + 4;
@@ -78,18 +78,18 @@ const U32_MAX = 0xffff_ffff;
 const MODEL_PATTERN = /^[A-Za-z0-9._:/-]+$/;
 const LOWERCASE_HEX_PATTERN = /^(?:[0-9a-f]{2})+$/;
 
-function assertRootKey(l402RootKey: Uint8Array): void {
-  if (l402RootKey.length < L402_ROOT_KEY_MIN_BYTES) {
-    throw new L402InputError(
+function assertRootKey(f402RootKey: Uint8Array): void {
+  if (f402RootKey.length < F402_ROOT_KEY_MIN_BYTES) {
+    throw new F402InputError(
       "ROOT_KEY_TOO_SHORT",
-      `The L402 root key must be at least ${String(L402_ROOT_KEY_MIN_BYTES)} bytes.`,
+      `The F402 root key must be at least ${String(F402_ROOT_KEY_MIN_BYTES)} bytes.`,
     );
   }
 }
 
 function assertField(isValid: boolean, field: string): void {
   if (!isValid) {
-    throw new L402InputError("TOKEN_FIELD_INVALID", `The token field ${field} is invalid.`);
+    throw new F402InputError("TOKEN_FIELD_INVALID", `The token field ${field} is invalid.`);
   }
 }
 
@@ -97,10 +97,10 @@ function assertField(isValid: boolean, field: string): void {
  * Runs before any client input is read. Throws `ROOT_KEY_TOO_SHORT`, or `NOW_INVALID` when `nowMs`
  * is not a safe integer (a NaN would accept an expired token).
  */
-export function assertL402CheckInputs(l402RootKey: Uint8Array, nowMs: number): void {
-  assertRootKey(l402RootKey);
+export function assertF402CheckInputs(f402RootKey: Uint8Array, nowMs: number): void {
+  assertRootKey(f402RootKey);
   if (!Number.isSafeInteger(nowMs)) {
-    throw new L402InputError(
+    throw new F402InputError(
       "NOW_INVALID",
       "The current time must be a safe integer in milliseconds.",
     );
@@ -110,21 +110,21 @@ export function assertL402CheckInputs(l402RootKey: Uint8Array, nowMs: number): v
 /**
  * `tokenId` must be 16 fresh bytes from a CSPRNG, or a later paid request looks reused. Set
  * `expiresAtMs` past the invoice's expiry plus the payment time: it bounds the retry, not the
- * payment. Throws `L402InputError` for an argument out of range.
+ * payment. Throws `F402InputError` for an argument out of range.
  */
-export function mintL402Token(
-  input: L402TokenFields & {
+export function mintF402Token(
+  input: F402TokenFields & {
     readonly tokenId: Uint8Array;
-    readonly l402RootKey: Uint8Array;
+    readonly f402RootKey: Uint8Array;
   },
 ): string {
-  const { tokenId, l402RootKey, paymentHash, model, outputCapTokens, priceShannons, expiresAtMs } =
+  const { tokenId, f402RootKey, paymentHash, model, outputCapTokens, priceShannons, expiresAtMs } =
     input;
-  assertRootKey(l402RootKey);
-  if (tokenId.length !== L402_TOKEN_ID_BYTES) {
-    throw new L402InputError(
+  assertRootKey(f402RootKey);
+  if (tokenId.length !== F402_TOKEN_ID_BYTES) {
+    throw new F402InputError(
       "TOKEN_ID_INVALID",
-      `The token id must be ${String(L402_TOKEN_ID_BYTES)} bytes.`,
+      `The token id must be ${String(F402_TOKEN_ID_BYTES)} bytes.`,
     );
   }
   assertField(paymentHash.length === PAYMENT_HASH_BYTES, "paymentHash");
@@ -135,7 +135,7 @@ export function mintL402Token(
   );
   assertField(Number.isSafeInteger(expiresAtMs) && expiresAtMs >= 0, "expiresAtMs");
   assertField(
-    model.length >= 1 && model.length <= L402_MODEL_MAX_LENGTH && MODEL_PATTERN.test(model),
+    model.length >= 1 && model.length <= F402_MODEL_MAX_LENGTH && MODEL_PATTERN.test(model),
     "model",
   );
 
@@ -153,13 +153,13 @@ export function mintL402Token(
     bytes[MODEL_OFFSET + i] = model.charCodeAt(i);
   }
   const macOffset = MODEL_OFFSET + model.length;
-  bytes.set(hmac(sha256, l402RootKey, bytes.subarray(0, macOffset)), macOffset);
+  bytes.set(hmac(sha256, f402RootKey, bytes.subarray(0, macOffset)), macOffset);
   return bytesToHex(bytes);
 }
 
 /** Reads only the version and lengths: all that may be trusted before the MAC is checked. */
 function decodeStructure(token: string): { bytes: Uint8Array; macOffset: number } | undefined {
-  const maxHexLength = 2 * (FIXED_BYTES + L402_MODEL_MAX_LENGTH);
+  const maxHexLength = 2 * (FIXED_BYTES + F402_MODEL_MAX_LENGTH);
   if (token.length > maxHexLength || !LOWERCASE_HEX_PATTERN.test(token)) {
     return undefined;
   }
@@ -168,7 +168,7 @@ function decodeStructure(token: string): { bytes: Uint8Array; macOffset: number 
   const isShapeValid =
     bytes[VERSION_OFFSET] === TOKEN_VERSION &&
     modelLength >= 1 &&
-    modelLength <= L402_MODEL_MAX_LENGTH &&
+    modelLength <= F402_MODEL_MAX_LENGTH &&
     bytes.length === FIXED_BYTES + modelLength;
   return isShapeValid ? { bytes, macOffset: MODEL_OFFSET + modelLength } : undefined;
 }
@@ -177,13 +177,13 @@ function decodeStructure(token: string): { bytes: Uint8Array; macOffset: number 
  * The payment hash a token names, as Fiber spells it (`0x` + 64 hex). Not authenticated: a client
  * holds no root key, so use it only to poll a payment, never as proof of one.
  */
-export function readL402TokenPaymentHash(token: string): string | undefined {
+export function readF402TokenPaymentHash(token: string): string | undefined {
   const structure = decodeStructure(token);
   if (structure === undefined) return undefined;
   return `0x${bytesToHex(structure.bytes.subarray(PAYMENT_HASH_OFFSET, PRICE_OFFSET))}`;
 }
 
-function decodeFields(bytes: Uint8Array, macOffset: number): L402Grant {
+function decodeFields(bytes: Uint8Array, macOffset: number): F402Grant {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const priceShannons =
     (view.getBigUint64(PRICE_OFFSET) << 64n) | view.getBigUint64(PRICE_OFFSET + 8);
@@ -198,24 +198,24 @@ function decodeFields(bytes: Uint8Array, macOffset: number): L402Grant {
 }
 
 /**
- * Refuses in the order of `L402_REFUSAL_CODES`, so `isTokenUsed` is asked only about an authentic,
- * unexpired, paid token. Throws `L402InputError` only for a bad `l402RootKey` or `nowMs`.
+ * Refuses in the order of `F402_REFUSAL_CODES`, so `isTokenUsed` is asked only about an authentic,
+ * unexpired, paid token. Throws `F402InputError` only for a bad `f402RootKey` or `nowMs`.
  */
-export function checkL402Token(input: {
+export function checkF402Token(input: {
   readonly token: string;
   readonly preimage: Uint8Array;
-  readonly l402RootKey: Uint8Array;
+  readonly f402RootKey: Uint8Array;
   readonly nowMs: number;
   readonly isTokenUsed: (tokenId: string) => boolean;
-}): L402Check {
-  const { token, preimage, l402RootKey, nowMs, isTokenUsed } = input;
-  assertL402CheckInputs(l402RootKey, nowMs);
+}): F402Check {
+  const { token, preimage, f402RootKey, nowMs, isTokenUsed } = input;
+  assertF402CheckInputs(f402RootKey, nowMs);
   const structure = decodeStructure(token);
   if (structure === undefined) {
     return { refuse: "TOKEN_MALFORMED" };
   }
   const { bytes, macOffset } = structure;
-  const expectedMac = hmac(sha256, l402RootKey, bytes.subarray(0, macOffset));
+  const expectedMac = hmac(sha256, f402RootKey, bytes.subarray(0, macOffset));
   if (!constantTimeEqual(expectedMac, bytes.subarray(macOffset))) {
     return { refuse: "TOKEN_SIGNATURE_INVALID" };
   }

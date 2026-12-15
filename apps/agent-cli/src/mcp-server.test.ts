@@ -1,14 +1,14 @@
 import { PassThrough } from "node:stream";
-import { formatL402Challenge, mintL402Token } from "@payasyouask/core";
+import { formatF402Challenge, mintF402Token } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 import { createMcpHandler, formatCkb, serveStdio } from "#src/mcp-server.ts";
 import type { Payer, PayOutcome } from "#src/pay-per-use.ts";
 import { listTools, payPerTool } from "#src/pay-per-tool.ts";
 
 const HASH_HEX = `0x${"07".repeat(32)}`;
-const TOKEN = mintL402Token({
+const TOKEN = mintF402Token({
   tokenId: new Uint8Array(16).fill(1),
-  l402RootKey: new Uint8Array(32).fill(9),
+  f402RootKey: new Uint8Array(32).fill(9),
   paymentHash: new Uint8Array(32).fill(7),
   model: "fetch-page",
   outputCapTokens: 0,
@@ -57,7 +57,7 @@ function service(
       return Promise.resolve(
         new Response(JSON.stringify({ priceShannons: "10000000", feeShannons: "1000000" }), {
           status: 402,
-          headers: { "www-authenticate": formatL402Challenge({ token: TOKEN, invoice: "fibt1x" }) },
+          headers: { "www-authenticate": formatF402Challenge({ token: TOKEN, invoice: "fibt1x" }) },
         }),
       );
     }

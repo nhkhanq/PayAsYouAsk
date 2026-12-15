@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import process from "node:process";
 import { createChatGateway, type AnswerSink } from "#src/chat-gateway.ts";
 import { CHAT_MODELS, chatQuoteTable, offeredChatModels } from "#src/chat-models.ts";
-import { createL402Gate } from "#src/l402-gate.ts";
+import { createF402Gate } from "#src/f402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { createOpenAiCompatibleChatProvider } from "#src/openai-compatible-chat-provider.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
@@ -75,8 +75,8 @@ async function main(): Promise<void> {
     const server = createServiceServer({
       logger,
       probeNode: () => Promise.resolve("reachable"),
-      gate: createL402Gate({
-        l402RootKey: new Uint8Array(randomBytes(32)),
+      gate: createF402Gate({
+        f402RootKey: new Uint8Array(randomBytes(32)),
         node: {
           createInvoice: () => Promise.reject(new Error("this run issues no invoice")),
           readInvoiceStatus: () => Promise.reject(new Error("this run reads no invoice")),

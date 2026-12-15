@@ -4,9 +4,9 @@
 // the node never reported it.
 import {
   checkSpendingLimits,
-  formatL402Authorization,
+  formatF402Authorization,
   hasSpendingLimit,
-  readL402TokenPaymentHash,
+  readF402TokenPaymentHash,
   spentTodayShannons,
 } from "@payasyouask/core";
 import type { LifecyclePayResult } from "@payasyouask/fiber";
@@ -139,7 +139,7 @@ export function createToolRunner(ports: ToolRunPorts): ToolRunner {
 
   async function runPaid(record: Pending): Promise<void> {
     if (record.preimageHex === undefined) return;
-    const authorization = formatL402Authorization({
+    const authorization = formatF402Authorization({
       token: record.challenge.token,
       preimageHex: record.preimageHex,
     });
@@ -253,7 +253,7 @@ export function createToolRunner(ports: ToolRunPorts): ToolRunner {
       return;
     }
     const { challenge } = reply;
-    const paymentHash = readL402TokenPaymentHash(challenge.token);
+    const paymentHash = readF402TokenPaymentHash(challenge.token);
     if (paymentHash === undefined) {
       update({ status: "refused", refusal: "TOKEN_MALFORMED" });
       return;

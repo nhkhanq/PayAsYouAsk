@@ -1,6 +1,6 @@
 // One image at a time: quote, hold invoice, pay, held while it is made, then delivered and
 // charged, or not charged and released. A paid hold is only ever polled, never sent again.
-import { formatL402Authorization, readL402TokenPaymentHash } from "@payasyouask/core";
+import { formatF402Authorization, readF402TokenPaymentHash } from "@payasyouask/core";
 import type {
   Channel,
   LifecyclePayResult,
@@ -207,7 +207,7 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
   async function fetchContent(record: Pending): Promise<void> {
     const { preimageHex, receipt } = record;
     if (preimageHex === undefined || receipt === undefined) return;
-    const authorization = formatL402Authorization({ token: record.token, preimageHex });
+    const authorization = formatF402Authorization({ token: record.token, preimageHex });
     let content = await ports.fetchImage(record.paymentHash, authorization);
     // Paid, and the service may still be confirming its own settle: asked again shortly, and
     // never shown as lost, since downloads with the preimage can be repeated.
@@ -371,7 +371,7 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
       return;
     }
     const { challenge } = reply;
-    const paymentHash = readL402TokenPaymentHash(challenge.token);
+    const paymentHash = readF402TokenPaymentHash(challenge.token);
     if (paymentHash === undefined) {
       end(id, { status: "refused", refusal: "TOKEN_MALFORMED" });
       return;

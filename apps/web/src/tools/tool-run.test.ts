@@ -1,4 +1,4 @@
-import { mintL402Token, NO_SPENDING_LIMITS, type SpendingLimits } from "@payasyouask/core";
+import { mintF402Token, NO_SPENDING_LIMITS, type SpendingLimits } from "@payasyouask/core";
 import type { LifecyclePayResult, PaymentOutcome, PaymentResult } from "@payasyouask/fiber";
 import { describe, expect, it } from "vitest";
 import type { WaitResult } from "#src/chat/chat-session.ts";
@@ -10,9 +10,9 @@ import { PERSONAL, type Workspace } from "#src/workspace/workspace.ts";
 const NOW_MS = 1_800_000_000_000;
 const HASH = `0x${"12".repeat(32)}`;
 const PREIMAGE = `0x${"34".repeat(32)}`;
-const TOKEN = mintL402Token({
+const TOKEN = mintF402Token({
   tokenId: new Uint8Array(16).fill(7),
-  l402RootKey: new Uint8Array(32).fill(1),
+  f402RootKey: new Uint8Array(32).fill(1),
   paymentHash: new Uint8Array(32).fill(0x12),
   model: "fetch-page",
   outputCapTokens: 0,
@@ -131,7 +131,7 @@ describe("paid tool uses", () => {
     expect(state.receipt?.feeShannons).toBe(50_000n);
     expect(calls.unpaid).toEqual([JSON.stringify(INPUT)]);
     expect(calls.paid).toHaveLength(1);
-    expect(calls.paid[0]?.startsWith(`L402 ${TOKEN}:`)).toBe(true);
+    expect(calls.paid[0]?.startsWith(`F402 ${TOKEN}:`)).toBe(true);
     expect(calls.paid[0]?.endsWith(JSON.stringify(INPUT))).toBe(true);
     expect(spending.spends).toEqual([
       {

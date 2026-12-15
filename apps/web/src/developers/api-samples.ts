@@ -29,7 +29,7 @@ const FNN = "http://127.0.0.1:8227";
 const CHALLENGE = {
   language: "http",
   code: `HTTP/1.1 402 Payment Required
-www-authenticate: L402 token="<token>", invoice="<invoice>"`,
+www-authenticate: F402 token="<token>", invoice="<invoice>"`,
 } as const;
 
 const STREAM = {
@@ -82,7 +82,7 @@ const preimage = String(payment.payment_preimage).replace(/^0x/, "");`,
   read: {
     code: `const answer = await fetch(\`\${SERVICE}/v1/chat\`, {
   method: "POST",
-  headers: { ...headers, authorization: \`L402 \${token}:\${preimage}\` },
+  headers: { ...headers, authorization: \`F402 \${token}:\${preimage}\` },
   body,
 });
 
@@ -121,7 +121,7 @@ const curlSteps = (base: string): Readonly<Record<StepId, StepSample>> => ({
     code: `curl -N -X POST ${base}/v1/chat \\
   -H 'content-type: application/json' \\
   -H 'idempotency-key: my-request-1' \\
-  -H 'authorization: L402 <token>:<preimage>' \\
+  -H 'authorization: F402 <token>:<preimage>' \\
   -d '{"model":"auto","prompt":"${PROMPT}"}'`,
     result: STREAM,
   },
@@ -154,7 +154,7 @@ export async function ask(prompt: string, model = "auto"): Promise<string> {
   const auth = challenge.headers.get("www-authenticate") ?? "";
   const token = /token="([0-9a-f]+)"/.exec(auth)?.[1];
   const invoice = /invoice="([^"]+)"/.exec(auth)?.[1];
-  if (!token || !invoice) throw new Error("No L402 challenge");
+  if (!token || !invoice) throw new Error("No F402 challenge");
 
   const sent = await rpc("send_payment", { invoice, max_fee_rate: "0x96" });
   let payment = sent;
@@ -168,7 +168,7 @@ export async function ask(prompt: string, model = "auto"): Promise<string> {
 
   const answer = await fetch(\`\${SERVICE}/v1/chat\`, {
     method: "POST",
-    headers: { ...headers, authorization: \`L402 \${token}:\${preimage}\` },
+    headers: { ...headers, authorization: \`F402 \${token}:\${preimage}\` },
     body,
   });
   let text = "";
@@ -180,12 +180,12 @@ export async function ask(prompt: string, model = "auto"): Promise<string> {
   return text;
 }
 
-console.log(await ask("Write a three-line summary of the L402 protocol"));`;
+console.log(await ask("Write a three-line summary of HTTP 402 Payment Required"));`;
 
 export const cliExample = (base: string): string => `export PAYASYOUASK_SERVICE_URL=${base}
 export FIBER_RPC_URL=${FNN}
 
-pnpm --filter @payasyouask/agent-cli ask --max-ckb 5 "Summarise L402 in two sentences"
+pnpm --filter @payasyouask/agent-cli ask --max-ckb 5 "Explain HTTP 402 Payment Required in two sentences"
 echo "Write a haiku about channels" | pnpm --filter @payasyouask/agent-cli ask --json`;
 
 export type Endpoint = {

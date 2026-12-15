@@ -8,7 +8,7 @@ const TEST_PROVIDER_API_KEY = "test-provider-api-key";
 const fullEnv = {
   FIBER_RPC_URL: "http://127.0.0.1:8227",
   FIBER_CURRENCY: "Fibd",
-  L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+  F402_ROOT_KEY: TEST_ROOT_KEY_HEX,
   FIBER_RPC_TOKEN: TEST_RPC_TOKEN,
   PROVIDER_EXAMPLE_API_KEY: TEST_PROVIDER_API_KEY,
 };
@@ -44,20 +44,36 @@ describe("loadServiceConfig", () => {
     }
   });
 
-  it("refuses a missing or empty L402_ROOT_KEY", () => {
+  it("refuses a missing or empty F402_ROOT_KEY", () => {
     for (const value of [undefined, ""]) {
-      const error = configErrorOf({ ...fullEnv, L402_ROOT_KEY: value });
+      const error = configErrorOf({ ...fullEnv, F402_ROOT_KEY: value });
       expect(error.code).toBe("CONFIG_MISSING");
-      expect(error.variable).toBe("L402_ROOT_KEY");
-      expect(error.message).toContain("L402_ROOT_KEY");
+      expect(error.variable).toBe("F402_ROOT_KEY");
+      expect(error.message).toContain("F402_ROOT_KEY");
     }
   });
 
-  it("refuses a short or non-hex L402_ROOT_KEY without echoing it", () => {
+  it("reads the root key from the former name L402_ROOT_KEY when F402_ROOT_KEY is not set", () => {
+    const config = loadServiceConfig({
+      ...fullEnv,
+      F402_ROOT_KEY: undefined,
+      L402_ROOT_KEY: "cd".repeat(32),
+    });
+    expect(config.f402RootKey).toEqual(new Uint8Array(32).fill(0xcd));
+    const error = configErrorOf({ ...fullEnv, F402_ROOT_KEY: undefined, L402_ROOT_KEY: "abc" });
+    expect(error).toMatchObject({ code: "CONFIG_INVALID", variable: "L402_ROOT_KEY" });
+  });
+
+  it("prefers F402_ROOT_KEY when both names are set", () => {
+    const config = loadServiceConfig({ ...fullEnv, L402_ROOT_KEY: "cd".repeat(32) });
+    expect(config.f402RootKey).toEqual(new Uint8Array(32).fill(0xab));
+  });
+
+  it("refuses a short or non-hex F402_ROOT_KEY without echoing it", () => {
     for (const value of ["ab".repeat(31), "zz".repeat(32), "AB".repeat(32), "abc"]) {
-      const error = configErrorOf({ ...fullEnv, L402_ROOT_KEY: value });
+      const error = configErrorOf({ ...fullEnv, F402_ROOT_KEY: value });
       expect(error.code).toBe("CONFIG_INVALID");
-      expect(error.variable).toBe("L402_ROOT_KEY");
+      expect(error.variable).toBe("F402_ROOT_KEY");
       expect(error.message).not.toContain(value);
     }
   });
@@ -125,7 +141,7 @@ describe("loadServiceConfig", () => {
     expect(config.fiberRpcUrl).toBe("http://127.0.0.1:8227");
     expect(config.fiberRpcToken).toBe(TEST_RPC_TOKEN);
     expect(config.fiberCurrency).toBe("Fibd");
-    expect(config.l402RootKey).toEqual(new Uint8Array(32).fill(0xab));
+    expect(config.f402RootKey).toEqual(new Uint8Array(32).fill(0xab));
     expect(config.providerApiKeys).toEqual({ example: TEST_PROVIDER_API_KEY });
   });
 

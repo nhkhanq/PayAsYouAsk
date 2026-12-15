@@ -1,25 +1,25 @@
 export { constantTimeEqual } from "#src/constant-time-equal.ts";
 export { formatCkb, parseCkb } from "#src/format-ckb.ts";
 export {
-  formatL402Authorization,
-  formatL402Challenge,
-  parseL402Challenge,
-  verifyL402Authorization,
-} from "#src/l402-header.ts";
+  formatF402Authorization,
+  formatF402Challenge,
+  parseF402Challenge,
+  verifyF402Authorization,
+} from "#src/f402-header.ts";
 export {
-  L402_MODEL_MAX_LENGTH,
-  L402_REFUSAL_CODES,
-  L402_ROOT_KEY_MIN_BYTES,
-  L402_TOKEN_ID_BYTES,
-  L402InputError,
-  mintL402Token,
-  readL402TokenPaymentHash,
-  type L402Check,
-  type L402Grant,
-  type L402InputErrorCode,
-  type L402RefusalCode,
-  type L402TokenFields,
-} from "#src/l402-token.ts";
+  F402_MODEL_MAX_LENGTH,
+  F402_REFUSAL_CODES,
+  F402_ROOT_KEY_MIN_BYTES,
+  F402_TOKEN_ID_BYTES,
+  F402InputError,
+  mintF402Token,
+  readF402TokenPaymentHash,
+  type F402Check,
+  type F402Grant,
+  type F402InputErrorCode,
+  type F402RefusalCode,
+  type F402TokenFields,
+} from "#src/f402-token.ts";
 export {
   checkInvoice,
   INVOICE_REFUSAL_CODES,
