@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "#src/app.tsx";
 import { formatGiftLink } from "#src/gift-link.ts";
+import { createGiftLinkStore } from "#src/gift-link-store.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { pendingVoucher } from "#src/pending-voucher.ts";
 import type { FetchFn } from "#src/reseller-client.ts";
@@ -128,6 +129,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   pendingVoucher.take();
   window.location.hash = "";
+  window.localStorage.clear();
 });
 
 describe("opening a gift link", () => {
@@ -324,6 +326,64 @@ describe("making a gift link", () => {
     await renderGiver(fetchFn);
     await submitCode(CODE);
     expect(stateOf()).toBe("unavailable");
+  });
+
+  it("keeps the link made on this device and lists it as waiting", async () => {
+    const expiresAtMs = Date.UTC(2026, 11, 22);
+    await renderGiver(answering(201, { giftCode: GIFT_CODE, expiresAtMs }));
+    await submitCode(CODE);
+    const saved = createGiftLinkStore(() => window.localStorage).load();
+    expect(saved).toMatchObject([
+      { giftCode: GIFT_CODE, voucherEnding: CODE.slice(-4), expiresAtMs },
+    ]);
+    const item = container.querySelector("[data-gift-state]");
+    expect(item?.getAttribute("data-gift-state")).toBe("waiting");
+    expect(item?.querySelector("input")?.value).toBe(formatGiftLink(APP_ORIGIN, GIFT_CODE));
+    expect(window.localStorage.getItem("payasyouask-gift-links") ?? "").not.toContain(CODE);
+  });
+
+  it("checks the saved links' states once on opening, in the body only", async () => {
+    createGiftLinkStore(() => window.localStorage).add({
+      giftCode: GIFT_CODE,
+      voucherEnding: "F112",
+      madeAtMs: 1,
+      expiresAtMs: 2,
+    });
+    await renderGiver(answering(200, { gifts: [{ state: "used", expiresAtMs: 2 }] }));
+    await settle(() => undefined);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toBe(`${RESELLER_URL}/v1/gifts/status`);
+    expect(JSON.parse(sent[0]?.body ?? "")).toEqual({ codes: [GIFT_CODE] });
+    expectNoRequestHolds(GIFT_CODE);
+    expect(container.querySelector("[data-gift-state]")?.getAttribute("data-gift-state")).toBe(
+      "used",
+    );
+  });
+
+  it("forgets a saved link from this device", async () => {
+    createGiftLinkStore(() => window.localStorage).add({
+      giftCode: GIFT_CODE,
+      voucherEnding: "F112",
+      madeAtMs: 1,
+      expiresAtMs: 2,
+    });
+    await renderGiver(answering(200, { gifts: [{ state: "expired", expiresAtMs: 2 }] }));
+    const forget = container.querySelector<HTMLButtonElement>("[data-forget-gift]");
+    await settle(() => {
+      forget?.click();
+    });
+    expect(container.querySelector("[data-gift-state]")).toBeNull();
+    expect(createGiftLinkStore(() => window.localStorage).load()).toEqual([]);
+  });
+
+  it("says until when the voucher's live link lasts when it already has one", async () => {
+    await renderGiver(
+      answering(409, { error: "GIFT_ALREADY_MADE", expiresAtMs: Date.UTC(2026, 11, 22) }),
+    );
+    await submitCode(CODE);
+    const refusal = container.querySelector("[data-code]");
+    expect(refusal?.getAttribute("data-code")).toBe("GIFT_ALREADY_MADE");
+    expect(refusal?.textContent).toContain("2026");
   });
 
   it("says the app has no reseller, sending nothing, when none is configured", async () => {

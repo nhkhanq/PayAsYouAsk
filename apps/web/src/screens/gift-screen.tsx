@@ -1,6 +1,6 @@
 import { Button, Input } from "antd";
 import { formatVoucherCode, parseVoucherCode } from "@payasyouask/core";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { JSX, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
 import { Icon } from "#src/components/icon.tsx";
@@ -10,8 +10,10 @@ import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import { pendingVoucher as defaultPendingVoucher } from "#src/pending-voucher.ts";
 import type { PendingVoucher } from "#src/pending-voucher.ts";
-import { createGift } from "#src/reseller-client.ts";
-import type { FetchFn, GiftReplyRefusalCode } from "#src/reseller-client.ts";
+import { getPageGiftLinkStore } from "#src/gift-link-store.ts";
+import type { GiftLinkStore, SavedGiftLink } from "#src/gift-link-store.ts";
+import { checkGifts, createGift } from "#src/reseller-client.ts";
+import type { FetchFn, GiftReplyRefusalCode, GiftStatus } from "#src/reseller-client.ts";
 import { routeHref } from "#src/routes.ts";
 import styles from "#src/screens/gift-screen.module.css";
 import { PageHeader } from "#src/components/page-header.tsx";
@@ -21,13 +23,14 @@ type GiftScreenProps = {
   readonly resellerUrl?: string | undefined;
   readonly appOrigin?: string;
   readonly pending?: PendingVoucher;
+  readonly giftLinks?: GiftLinkStore;
 };
 
 type GiveState =
   | { readonly kind: "idle" }
   | { readonly kind: "sending" }
   | { readonly kind: "made"; readonly link: string; readonly expiresAtMs: number }
-  | { readonly kind: "refused"; readonly code: GiftReplyRefusalCode }
+  | { readonly kind: "refused"; readonly code: GiftReplyRefusalCode; readonly expiresAtMs?: number }
   | { readonly kind: "unavailable" }
   | { readonly kind: "notConfigured" };
 
@@ -50,6 +53,7 @@ export function GiftScreen({
   resellerUrl = configuredResellerUrl(),
   appOrigin = window.location.origin,
   pending = defaultPendingVoucher,
+  giftLinks = getPageGiftLinkStore(),
 }: GiftScreenProps = {}): JSX.Element {
   const { t } = useI18n();
   // Kept in state, not derived from the hash: the hash goes back to #/gift once the code is read.
@@ -91,7 +95,12 @@ export function GiftScreen({
       {received !== undefined ? (
         <ReceiveGift fragment={received} />
       ) : (
-        <GiveGift fetchFn={fetchFn} resellerUrl={resellerUrl} appOrigin={appOrigin} />
+        <GiveGift
+          fetchFn={fetchFn}
+          resellerUrl={resellerUrl}
+          appOrigin={appOrigin}
+          giftLinks={giftLinks}
+        />
       )}
     </section>
   );
@@ -128,12 +137,57 @@ type GiveGiftProps = {
   readonly fetchFn: FetchFn;
   readonly resellerUrl: string | undefined;
   readonly appOrigin: string;
+  readonly giftLinks: GiftLinkStore;
 };
 
-function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Element {
+/** Each saved link's state by its code; "unavailable" when the reseller did not answer. */
+type LinkStates = ReadonlyMap<string, GiftStatus> | "unavailable" | undefined;
+
+function GiveGift({ fetchFn, resellerUrl, appOrigin, giftLinks }: GiveGiftProps): JSX.Element {
   const { t, locale } = useI18n();
   const [state, setState] = useState<GiveState>({ kind: "idle" });
-  const [isCopied, setIsCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState<string | undefined>(undefined);
+  const [links, setLinks] = useState(() => giftLinks.load());
+  const [linkStates, setLinkStates] = useState<LinkStates>(undefined);
+  const formatTime = (atMs: number): string =>
+    new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(atMs);
+
+  const hasReseller = resellerUrl !== undefined && resellerUrl !== "";
+  const [isChecking, setIsChecking] = useState(() => hasReseller && links.length > 0);
+
+  const applyCheck = useCallback(
+    (codes: readonly string[], result: Awaited<ReturnType<typeof checkGifts>>): void => {
+      setIsChecking(false);
+      if ("unavailable" in result) {
+        setLinkStates("unavailable");
+        return;
+      }
+      setLinkStates(
+        new Map(codes.map((code, index) => [code, result.ok[index] ?? { state: "unknown" }])),
+      );
+    },
+    [],
+  );
+
+  // Once on opening; afterwards only on request, so the screen never polls.
+  useEffect(() => {
+    const codes = giftLinks.load().map((link) => link.giftCode);
+    if (codes.length === 0 || resellerUrl === undefined || resellerUrl === "") return undefined;
+    let isActive = true;
+    void checkGifts(fetchFn, resellerUrl, codes).then((result) => {
+      if (isActive) applyCheck(codes, result);
+    });
+    return () => {
+      isActive = false;
+    };
+  }, [applyCheck, fetchFn, giftLinks, resellerUrl]);
+
+  async function checkAgain(): Promise<void> {
+    const codes = links.map((link) => link.giftCode);
+    if (codes.length === 0 || resellerUrl === undefined || resellerUrl === "") return;
+    setIsChecking(true);
+    applyCheck(codes, await checkGifts(fetchFn, resellerUrl, codes));
+  }
 
   async function submit(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -148,14 +202,33 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
       setState({ kind: "notConfigured" });
       return;
     }
-    setIsCopied(false);
+    setCopiedLink(undefined);
     setState({ kind: "sending" });
-    const result = await createGift(fetchFn, resellerUrl, formatVoucherCode(parsed.ok));
+    const voucherCode = formatVoucherCode(parsed.ok);
+    const result = await createGift(fetchFn, resellerUrl, voucherCode);
     if ("ok" in result) {
-      const link = formatGiftLink(appOrigin, result.ok.giftCode);
-      setState({ kind: "made", link, expiresAtMs: result.ok.expiresAtMs });
+      const { giftCode, expiresAtMs } = result.ok;
+      const link = formatGiftLink(appOrigin, giftCode);
+      giftLinks.add({
+        giftCode,
+        voucherEnding: voucherCode.slice(-4),
+        madeAtMs: Date.now(),
+        expiresAtMs,
+      });
+      setLinks(giftLinks.load());
+      setLinkStates((previous) =>
+        new Map(typeof previous === "object" ? previous : []).set(giftCode, {
+          state: "waiting",
+          expiresAtMs,
+        }),
+      );
+      setState({ kind: "made", link, expiresAtMs });
     } else if ("refuse" in result) {
-      setState({ kind: "refused", code: result.refuse });
+      setState({
+        kind: "refused",
+        code: result.refuse,
+        ...(result.expiresAtMs === undefined ? {} : { expiresAtMs: result.expiresAtMs }),
+      });
     } else {
       setState({ kind: "unavailable" });
     }
@@ -164,11 +237,16 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
   async function copy(link: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(link);
-      setIsCopied(true);
+      setCopiedLink(link);
     } catch {
       // Recovered: the link stays selectable in the field to copy by hand.
-      setIsCopied(false);
+      setCopiedLink(undefined);
     }
+  }
+
+  function forget(giftCode: string): void {
+    giftLinks.forget(giftCode);
+    setLinks(giftLinks.load());
   }
 
   return (
@@ -221,31 +299,22 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
                 event.currentTarget.select();
               }}
             />
-            <button
-              className={classNames(styles.copy, isCopied && styles.copied)}
-              type="button"
-              onClick={() => {
+            <CopyButton
+              isCopied={copiedLink === state.link}
+              onCopy={() => {
                 void copy(state.link);
               }}
-            >
-              <Icon name={isCopied ? "check" : "copy"} size={18} />
-              {t(isCopied ? "gift.give.copied" : "gift.give.copy")}
-            </button>
+            />
           </div>
           <p className={styles.expires}>
-            {t("gift.give.expires", {
-              date: new Intl.DateTimeFormat(locale, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              }).format(state.expiresAtMs),
-            })}
+            {t("gift.give.expires", { date: formatTime(state.expiresAtMs) })}
           </p>
           <p className={styles.note}>{t("gift.give.bearer")}</p>
         </div>
       )}
       {/* Its own region, so the change from Copy to Copied is announced. */}
       <p className={styles.visuallyHidden} aria-live="polite" data-copy-announcement>
-        {isCopied ? t("gift.give.copiedNotice") : null}
+        {copiedLink === undefined ? null : t("gift.give.copiedNotice")}
       </p>
       {state.kind === "refused" && (
         <div
@@ -254,7 +323,13 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
           data-code={state.code}
           role="alert"
         >
-          <p className={styles.resultText}>{t(`gift.give.${state.code}`)}</p>
+          <p className={styles.resultText}>
+            {state.code === "GIFT_ALREADY_MADE"
+              ? state.expiresAtMs === undefined
+                ? t("gift.give.GIFT_ALREADY_MADE.noDate")
+                : t("gift.give.GIFT_ALREADY_MADE", { date: formatTime(state.expiresAtMs) })
+              : t(`gift.give.${state.code}`)}
+          </p>
         </div>
       )}
       {state.kind === "unavailable" && (
@@ -275,6 +350,148 @@ function GiveGift({ fetchFn, resellerUrl, appOrigin }: GiveGiftProps): JSX.Eleme
           <p className={styles.resultText}>{t("gift.give.notConfigured")}</p>
         </div>
       )}
+      <MadeGiftLinks
+        links={links}
+        appOrigin={appOrigin}
+        states={linkStates}
+        isChecking={isChecking}
+        copiedLink={copiedLink}
+        formatTime={formatTime}
+        onCopy={(link) => {
+          void copy(link);
+        }}
+        onForget={forget}
+        onCheck={() => {
+          void checkAgain();
+        }}
+      />
     </>
+  );
+}
+
+function CopyButton({
+  isCopied,
+  onCopy,
+}: {
+  readonly isCopied: boolean;
+  readonly onCopy: () => void;
+}): JSX.Element {
+  const { t } = useI18n();
+  return (
+    <button
+      className={classNames(styles.copy, isCopied && styles.copied)}
+      type="button"
+      onClick={onCopy}
+    >
+      <Icon name={isCopied ? "check" : "copy"} size={18} />
+      {t(isCopied ? "gift.give.copied" : "gift.give.copy")}
+    </button>
+  );
+}
+
+type MadeGiftLinksProps = {
+  readonly links: readonly SavedGiftLink[];
+  readonly appOrigin: string;
+  readonly states: LinkStates;
+  readonly isChecking: boolean;
+  readonly copiedLink: string | undefined;
+  readonly formatTime: (atMs: number) => string;
+  readonly onCopy: (link: string) => void;
+  readonly onForget: (giftCode: string) => void;
+  readonly onCheck: () => void;
+};
+
+/** The links made on this device, each with where it stands at the reseller. */
+function MadeGiftLinks({
+  links,
+  appOrigin,
+  states,
+  isChecking,
+  copiedLink,
+  formatTime,
+  onCopy,
+  onForget,
+  onCheck,
+}: MadeGiftLinksProps): JSX.Element | null {
+  const { t } = useI18n();
+  if (links.length === 0) return null;
+  return (
+    <section className={styles.madeLinks} aria-labelledby="made-gift-links">
+      <div className={styles.madeLinksHead}>
+        <h2 className={styles.madeLinksTitle} id="made-gift-links">
+          {t("gift.links.title")}
+        </h2>
+        <button
+          className={styles.quietButton}
+          type="button"
+          onClick={onCheck}
+          disabled={isChecking}
+        >
+          <Icon name="refresh" size={16} />
+          {t(isChecking ? "gift.links.checking" : "gift.links.check")}
+        </button>
+      </div>
+      <p className={styles.note}>{t("gift.links.lead")}</p>
+      {states === "unavailable" && (
+        <p className={styles.note} role="status">
+          {t("gift.links.unavailable")}
+        </p>
+      )}
+      <ul className={styles.linkList}>
+        {links.map((saved) => {
+          const link = formatGiftLink(appOrigin, saved.giftCode);
+          const status = typeof states === "object" ? states.get(saved.giftCode) : undefined;
+          const shown = status?.state ?? "unchecked";
+          return (
+            <li key={saved.giftCode} className={styles.linkItem} data-gift-state={shown}>
+              <div className={styles.linkItemHead}>
+                <span className={classNames(styles.linkState, styles[`state_${shown}`])}>
+                  {t(`gift.links.state.${shown}`)}
+                </span>
+                <span className={styles.linkFrom} translate="no">
+                  {t("gift.links.from", { ending: saved.voucherEnding })}
+                </span>
+              </div>
+              <div className={styles.linkRow}>
+                <Input
+                  aria-label={t("gift.give.linkLabel")}
+                  readOnly
+                  translate="no"
+                  value={link}
+                  onFocus={(event) => {
+                    event.currentTarget.select();
+                  }}
+                />
+                <CopyButton
+                  isCopied={copiedLink === link}
+                  onCopy={() => {
+                    onCopy(link);
+                  }}
+                />
+              </div>
+              <div className={styles.linkItemFoot}>
+                <span className={styles.note}>
+                  {t("gift.links.dates", {
+                    made: formatTime(saved.madeAtMs),
+                    expires: formatTime(saved.expiresAtMs),
+                  })}
+                </span>
+                <button
+                  className={styles.forget}
+                  type="button"
+                  data-forget-gift=""
+                  onClick={() => {
+                    onForget(saved.giftCode);
+                  }}
+                >
+                  <Icon name="trash" size={16} />
+                  {t("gift.links.forget")}
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

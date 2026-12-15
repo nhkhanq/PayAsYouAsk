@@ -560,6 +560,26 @@ export const en = {
   "gift.give.VOUCHER_UNKNOWN": "This reseller didn't issue this code.",
   "gift.give.VOUCHER_USED": "This voucher is already redeemed (or being redeemed).",
   "gift.give.GIFT_NOT_REGIFTABLE": "This is a gift code. Redeem it; it can't be gifted again.",
+  "gift.give.GIFT_ALREADY_MADE":
+    "This voucher already has a gift link, valid until {date}. If you made it here, it's under Gift links you made. You can make a new one after it expires.",
+  "gift.give.GIFT_ALREADY_MADE.noDate":
+    "This voucher already has a gift link that hasn't expired. If you made it here, it's under Gift links you made.",
+  "gift.links.title": "Gift links you made",
+  "gift.links.lead":
+    "Kept on this device only. The reseller keeps no copy of a link, so a removed link can't be shown again.",
+  "gift.links.check": "Check again",
+  "gift.links.checking": "Checking…",
+  "gift.links.unavailable":
+    "The reseller didn't answer, so these states aren't checked. Try again soon.",
+  "gift.links.from": "From voucher …{ending}",
+  "gift.links.dates": "Made {made} · Expires {expires}",
+  "gift.links.forget": "Remove from this device",
+  "gift.links.state.waiting": "Waiting to be received",
+  "gift.links.state.redeeming": "Being redeemed",
+  "gift.links.state.used": "Used, by this link or your own code",
+  "gift.links.state.expired": "Expired; your voucher still works",
+  "gift.links.state.unknown": "Not found at this reseller",
+  "gift.links.state.unchecked": "Not checked yet",
   "gift.give.notConfigured": "No reseller is connected yet, so no gift links. Nothing was sent.",
   "gift.give.unavailable": "The reseller didn't answer. Your voucher still works; retry soon.",
   "redeem.title": "Redeem a voucher",
