@@ -136,6 +136,7 @@ p { margin: 0; }
   overflow-wrap: anywhere;
 }
 .note { color: var(--text-subtle); font-size: var(--text-xs); }
+.wallet { margin-top: var(--space-3); overflow-wrap: anywhere; }
 .mint { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: end; }
 .field { display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-muted); font-weight: var(--weight-medium); }
 .field input {
@@ -195,6 +196,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 // The page background, --surface; a meta tag cannot read a custom property.
 const THEME_COLOR = "#111110";
+
+const FAVICON = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="b" x1="8" y1="10" x2="56" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#55f1cd"/><stop offset=".5" stop-color="#42c9fa"/><stop offset="1" stop-color="#668aff"/></linearGradient><radialGradient id="g" cx=".5" cy=".42" r=".6"><stop offset="0" stop-color="#1b3550"/><stop offset="1" stop-color="#080a0f"/></radialGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><g transform="translate(6.3 8.6) scale(.78)"><path fill="url(#b)" d="M30 10C16.2 10 5 19.6 5 32c0 6.3 2.9 12 7.6 16.1L10.4 58l10.5-4.7c2.8.9 5.9 1.4 9.1 1.4 13.8 0 25-9.6 25-22S43.8 10 30 10Z"/><rect x="19" y="24" width="6.6" height="13" rx="3.3" fill="#080a0f"/><rect x="33" y="24" width="6.6" height="13" rx="3.3" fill="#080a0f"/><circle cx="23.6" cy="27.4" r="1.6" fill="#fff"/><circle cx="37.6" cy="27.4" r="1.6" fill="#fff"/><path fill="#c5f750" stroke="#080a0f" stroke-width="3" stroke-linejoin="round" d="M51 2c1.2 6 4 8.8 10 10-6 1.2-8.8 4-10 10-1.2-6-4-8.8-10-10 6-1.2 8.8-4 10-10Z"/></g></svg>`,
+)}`;
 
 // Lucide icons (ISC licence), the same paths the app draws, as one path each.
 const ICON_PATHS = {
@@ -272,6 +277,7 @@ export function renderPage(
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     '<meta name="robots" content="noindex">',
     `<meta name="theme-color" content="${THEME_COLOR}">`,
+    `<link rel="icon" type="image/svg+xml" href="${FAVICON}">`,
     `<title>${escapeHtml(title)}</title>`,
     `<style>${STYLE}${extraStyle}</style></head><body>`,
     parts.beforeMain ?? "",
@@ -490,6 +496,9 @@ export function renderDashboardPage(
       status.notice,
       floatNotice(view),
       section("vouchers", "Vouchers", `<div class="cards">${voucherCards(view)}</div>`),
+      view.walletAddress === undefined
+        ? ""
+        : `<p class="note wallet">Redemptions are sent from the voucher wallet <code>${escapeHtml(view.walletAddress)}</code></p>`,
       view.gifts === undefined
         ? ""
         : section("gifts", "Gift links", `<div class="cards">${giftCards(view.gifts)}</div>`),
@@ -514,11 +523,9 @@ export function renderLoginPage(error?: string): string {
       '<div class="login"><form class="panel" method="post" action="dashboard/login">',
       brand(true),
       "<h1>Sign in</h1>",
-      '<p class="status">Use the operator token from this kit\'s settings (OPERATOR_TOKEN).</p>',
       error === undefined ? "" : notice("fail", error, "alert"),
       `<label class="field">Operator token<input name="token" type="password" autocomplete="current-password" required autofocus></label>`,
       `<button type="submit">${icon("login", true)}Sign in</button>`,
-      '<p class="note">You stay signed in on this browser for 12 hours, or until you sign out.</p>',
       "</form></div>",
     ].join("\n"),
     "",

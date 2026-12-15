@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { DashboardView } from "#src/dashboard/dashboard.ts";
-import { escapeHtml, formatUsdCents, renderDashboardPage } from "#src/dashboard/dashboard-page.ts";
+import {
+  escapeHtml,
+  formatUsdCents,
+  renderDashboardPage,
+  renderLoginPage,
+} from "#src/dashboard/dashboard-page.ts";
 
 const READ_AT_MS = Date.parse("2026-12-09T11:59:00Z");
 
@@ -114,7 +119,17 @@ describe("renderDashboardPage", () => {
 
   it("carries no script and loads nothing from elsewhere", () => {
     const html = renderDashboardPage(VIEW);
-    expect(html).not.toMatch(/<script|<link|src=|https?:\/\//);
+    const icon = /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,[^"]+">/;
+    expect(html).toMatch(icon);
+    expect(html.replace(icon, "")).not.toMatch(/<script|<link|src=|https?:\/\//);
+  });
+
+  it("names the wallet that pays redemptions, when known", () => {
+    const address = "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq";
+    expect(renderDashboardPage({ ...VIEW, walletAddress: address })).toContain(
+      `voucher wallet <code>${address}</code>`,
+    );
+    expect(renderDashboardPage(VIEW)).not.toContain("voucher wallet");
   });
 
   it("declares every colour once as a custom property and uses only those", () => {
@@ -122,6 +137,16 @@ describe("renderDashboardPage", () => {
     const style = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
     const rules = style.slice(style.indexOf("}") + 1);
     expect(rules).not.toMatch(/hsl\(|#[0-9a-f]{3,6}\b|\d+px/i);
+  });
+});
+
+describe("renderLoginPage", () => {
+  it("asks only for the token, with the logo as its icon", () => {
+    const html = renderLoginPage();
+    expect(html).toContain('name="token"');
+    expect(html).toContain('rel="icon"');
+    expect(html).not.toContain("OPERATOR_TOKEN");
+    expect(html).not.toContain("12 hours");
   });
 });
 

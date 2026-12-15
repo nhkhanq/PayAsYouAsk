@@ -114,6 +114,7 @@ async function main(): Promise<void> {
   const client = clientOwner.value;
   const store = createVoucherStore({ path: config.voucherStoreFile, records, gifts });
   const wallet = createCccVoucherWallet({ client, voucherWalletKey });
+  const walletAddress = await voucherWalletAddress(client, voucherWalletKey);
   const reservedTransfers = await reserveSendingInputs(records.values(), wallet);
   const redeem = createRedeemVoucher({
     store,
@@ -203,6 +204,7 @@ async function main(): Promise<void> {
         servicePubkey: config.serviceNodePubkey,
         lowFloatThresholdShannons: config.lowFloatThresholdShannons,
         isRateSimulated: config.isRateSimulated,
+        walletAddress,
         nowMs,
       });
     },
@@ -216,7 +218,6 @@ async function main(): Promise<void> {
       return state === "redeemed" || state === "credited" ? "used" : "busy";
     },
   });
-  const walletAddress = await voucherWalletAddress(client, voucherWalletKey);
   server.once("error", (error: NodeJS.ErrnoException) => {
     const where = `${config.host}:${String(config.port)}`;
     fail(`Cannot listen on RESELLER_HOST:RESELLER_PORT ${where}: ${error.code ?? error.message}`);
