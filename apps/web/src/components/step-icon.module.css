@@ -1,0 +1,46 @@
+.icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: var(--border-width-strong) solid var(--border-strong);
+  border-radius: var(--radius-round);
+  background: var(--surface);
+  color: var(--text);
+  line-height: 0;
+}
+
+.icon[data-status="finish"] {
+  border-color: transparent;
+  background: var(--gradient-brand);
+  color: var(--mark-ink);
+}
+
+.icon[data-status="error"] {
+  border-color: var(--fail-300);
+  color: var(--fail-300);
+}
+
+.icon[data-status="process"] {
+  border-color: var(--aqua-400);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--aqua-400);
+  animation: step-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes step-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+  }
+}
