@@ -60,7 +60,7 @@ const STYLE = `
   --paper: #ffffff; --paper-ink: #111110; --paper-muted: #5c5a54; --paper-rule: #b9b6ad;
   --paper-brand: #0b7c75;
   --radius-control: 14px; --radius-card: 24px; --radius-pill: 999px; --border-width: 1px;
-  --icon-sm: 16px; --icon: 20px; --logo: 34px; --logo-lg: 48px; --tile: 40px;
+  --icon-sm: 16px; --icon: 20px; --logo: 34px; --logo-lg: 48px;
   --control-height: 44px; --page-max: 1120px; --card-min: 240px; --field-width: 11em;
   --login-width: 420px; --bar-height: 64px; --sheet-card-min: 210px; --qr: 132px;
 }
@@ -116,8 +116,7 @@ h1 {
 }
 h2 { font-size: var(--text-lg); font-weight: var(--weight-bold); letter-spacing: -0.01em; }
 section { margin-top: var(--space-7); }
-.section-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
-.section-head .icon { color: var(--brand-tint-text); }
+.section-head { margin-bottom: var(--space-4); }
 p { margin: 0; }
 .status { margin-top: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); }
 .notice {
@@ -131,14 +130,9 @@ p { margin: 0; }
   padding: var(--space-5); background: var(--surface-raised); border: var(--border-width) solid var(--border);
   border-radius: var(--radius-card); box-shadow: var(--shadow-card);
 }
-.card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.tile {
-  display: inline-grid; place-items: center; width: var(--tile); height: var(--tile); flex: none;
-  border-radius: var(--radius-control); background: var(--brand-tint); color: var(--brand-tint-text);
-}
 .label { color: var(--text-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .value {
-  margin: var(--space-3) 0 var(--space-1); font-size: var(--text-3xl); font-weight: var(--weight-display);
+  margin: var(--space-2) 0 var(--space-1); font-size: var(--text-3xl); font-weight: var(--weight-display);
   letter-spacing: -0.02em; line-height: var(--leading-snug); font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -184,9 +178,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .chip-unused { background: var(--brand-tint); color: var(--brand-tint-text); }
 .chip-used { background: var(--state-paid-bg); color: var(--state-paid); }
 .chip-busy { background: var(--state-unknown-bg); color: var(--state-unknown); }
-.empty {
-  display: flex; align-items: center; gap: var(--space-3); color: var(--text-muted); font-size: var(--text-sm);
-}
+.empty { color: var(--text-muted); font-size: var(--text-sm); }
 .login { display: grid; place-items: center; min-height: 100vh; padding: var(--space-5); }
 .login .panel { width: 100%; max-width: var(--login-width); display: grid; gap: var(--space-5); padding: var(--space-6); }
 .login h1 { font-size: var(--text-3xl); }
@@ -209,20 +201,8 @@ const THEME_COLOR = "#111110";
 const ICON_PATHS = {
   ticket:
     "M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM13 5v2M13 17v2M13 11v2",
-  wallet:
-    "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4",
-  bolt: "M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z",
-  receipt:
-    "M12 17V7M16 8h-6a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H8M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z",
-  plus: "M5 12h14M12 5v14",
   file: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M10 9H8M16 13H8M16 17H8",
-  folder:
-    "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
-  check: "M20 6 9 17l-5-5",
-  restore: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2",
   back: "M19 12H5M12 19l-7-7 7-7",
-  key: "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4zM16 7.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0",
-  lock: "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2ZM7 11V7a5 5 0 0 1 10 0v4",
   info: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M12 16v-4M12 8h.01",
   alert:
     "M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01",
@@ -308,25 +288,19 @@ export function renderPage(
   ].join("\n");
 }
 
-type Card = {
-  readonly label: string;
-  readonly value: string;
-  readonly note: string;
-  readonly icon: IconName;
-};
+type Card = { readonly label: string; readonly value: string; readonly note: string };
 
-const card = ({ label, value, note, icon: iconName }: Card): string =>
-  `<div class="card"><div class="card-head"><p class="label">${escapeHtml(label)}</p>` +
-  `<span class="tile">${icon(iconName)}</span></div>` +
+const card = ({ label, value, note }: Card): string =>
+  `<div class="card"><p class="label">${escapeHtml(label)}</p>` +
   `<p class="value">${escapeHtml(value)}</p><p class="note">${escapeHtml(note)}</p></div>`;
 
 const notice = (tone: "wait" | "fail", text: string, role = "status"): string =>
   `<div class="notice notice-${tone}" role="${role}">${icon(tone === "fail" ? "alert" : "info")}` +
   `<p>${escapeHtml(text)}</p></div>`;
 
-/** A section with its heading and the icon the app uses for the same thing. */
-const section = (id: string, iconName: IconName, title: string, body: string): string =>
-  `<section aria-labelledby="${id}"><div class="section-head">${icon(iconName)}` +
+/** A section with its heading. */
+const section = (id: string, title: string, body: string): string =>
+  `<section aria-labelledby="${id}"><div class="section-head">` +
   `<h2 id="${id}">${escapeHtml(title)}</h2></div>${body}</section>`;
 
 function nodeStatus(view: DashboardView): { readonly line: string; readonly notice: string } {
@@ -365,19 +339,16 @@ function channelCards(view: DashboardView): string {
   return [
     card({
       label: "Float",
-      icon: "bolt",
       value: formatCkb(channels.floatShannons),
       note: `On ${String(channels.serviceChannelsReadyCount)} ready channels to the service, as the node reports it`,
     }),
     card({
       label: "Takings locked in user channels",
-      icon: "lock",
       value: formatCkb(channels.takingsLockedShannons),
       note: "Yours once each channel closes",
     }),
     card({
       label: "Open user channels",
-      icon: "wallet",
       value: String(channels.userChannelsOpenCount),
       note:
         `${String(channels.userChannelsPendingCount)} opening, ` +
@@ -393,14 +364,13 @@ function feeCards(view: DashboardView): string {
       ? "Estimated; counting starts at the first read of the node"
       : `Estimated, since ${formatDate(fees.sinceMs)}`;
   return [
-    card({ label: "Today", value: formatCkb(fees.todayShannons), note: since, icon: "receipt" }),
+    card({ label: "Today", value: formatCkb(fees.todayShannons), note: since }),
     card({
       label: "This week",
-      icon: "receipt",
       value: formatCkb(fees.weekShannons),
       note: "Since Monday 00:00 UTC",
     }),
-    card({ label: "Total", value: formatCkb(fees.totalShannons), note: since, icon: "receipt" }),
+    card({ label: "Total", value: formatCkb(fees.totalShannons), note: since }),
   ].join("");
 }
 
@@ -409,13 +379,11 @@ function voucherCards(view: DashboardView): string {
   return [
     card({
       label: "Vouchers issued",
-      icon: "ticket",
       value: String(vouchers.issuedCount),
       note: `${formatUsdCents(vouchers.issuedValueUsdCents)} in all`,
     }),
     card({
       label: "Vouchers redeemed",
-      icon: "check",
       value: String(vouchers.redeemedCount),
       note:
         `${formatUsdCents(vouchers.redeemedValueUsdCents)}, ${formatCkb(vouchers.redeemedAmountShannons)} sent` +
@@ -423,7 +391,6 @@ function voucherCards(view: DashboardView): string {
     }),
     card({
       label: "Not yet redeemed",
-      icon: "restore",
       value: String(vouchers.unredeemedCount),
       note:
         `${formatUsdCents(vouchers.unredeemedValueUsdCents)}; ` +
@@ -435,12 +402,9 @@ function voucherCards(view: DashboardView): string {
 export const MINT_COUNT_DEFAULT = 10;
 export const MINT_VALUE_USD_DEFAULT = "2.00";
 
-// Relative, so the form also works where a proxy serves the kit under a prefix (/reseller).
-// The batch id makes a resubmitted form (a reload, a double click) answer "already made"
-// instead of making a second batch.
 function mintForm(batchId: string): string {
   return [
-    `<section aria-labelledby="mint"><div class="section-head">${icon("plus")}<h2 id="mint">Make vouchers</h2></div>`,
+    `<section aria-labelledby="mint"><div class="section-head"><h2 id="mint">Make vouchers</h2></div>`,
     '<div class="panel"><form class="mint" method="post" action="dashboard/vouchers">',
     `<input type="hidden" name="batch" value="${escapeHtml(batchId)}">`,
     '<label class="field">How many<input name="count" type="number" inputmode="numeric" ' +
@@ -449,7 +413,6 @@ function mintForm(batchId: string): string {
       `pattern="\\d{1,3}(\\.\\d{1,2})?" value="${MINT_VALUE_USD_DEFAULT}" required></label>`,
     `<button type="submit">${icon("ticket")}Make vouchers</button>`,
     "</form>",
-    '<p class="note mint-note">The next page shows each code with a QR code to scan. Print it or ' +
       "save it as a PDF; the batch stays below, sealed with your operator token, to open again.</p>",
     "</div></section>",
   ].join("");
@@ -468,7 +431,7 @@ export type BatchRow = {
 
 function batchTable(batches: readonly BatchRow[]): string {
   if (batches.length === 0) {
-    return `<div class="panel"><p class="empty">${icon("folder")}Batches you make here are listed with their sheets, to open, print or save as a PDF again.</p></div>`;
+    return `<div class="panel"><p class="empty">Batches you make here are listed with their sheets, to open, print or save as a PDF again.</p></div>`;
   }
   const rows = batches.map((batch) =>
     [
@@ -507,15 +470,12 @@ export function renderDashboardPage(
       `<p class="status">${escapeHtml(status.line)} Testnet.</p>`,
       status.notice,
       floatNotice(view),
-      section("vouchers", "ticket", "Vouchers", `<div class="cards">${voucherCards(view)}</div>`),
+      section("vouchers", "Vouchers", `<div class="cards">${voucherCards(view)}</div>`),
       mint === undefined ? "" : mintForm(mint.batchId),
-      batches === undefined
-        ? ""
-        : section("batches", "folder", "Voucher batches", batchTable(batches)),
-      section("channels", "bolt", "Channels", `<div class="cards">${channelCards(view)}</div>`),
+      batches === undefined ? "" : section("batches", "Voucher batches", batchTable(batches)),
+      section("channels", "Channels", `<div class="cards">${channelCards(view)}</div>`),
       section(
         "fees",
-        "receipt",
         "Routing fees earned (estimated)",
         `<div class="cards">${feeCards(view)}</div>`,
       ),
@@ -525,7 +485,6 @@ export function renderDashboardPage(
   );
 }
 
-/** The sign-in page: one field for the operator token, posted to the kit itself. */
 export function renderLoginPage(error?: string): string {
   return renderPage(
     "Sign in · Reseller dashboard",
@@ -533,7 +492,6 @@ export function renderLoginPage(error?: string): string {
       '<div class="login"><form class="panel" method="post" action="dashboard/login">',
       brand(true),
       "<h1>Sign in</h1>",
-      '<p class="status">Use the operator token from this kit\'s settings (OPERATOR_TOKEN).</p>',
       error === undefined ? "" : notice("fail", error, "alert"),
       `<label class="field">Operator token<input name="token" type="password" autocomplete="current-password" required autofocus></label>`,
       `<button type="submit">${icon("login", true)}Sign in</button>`,
