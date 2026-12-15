@@ -29,6 +29,14 @@ const TRANSFER: SetupRecord = {
 };
 
 const CHANNEL: SetupRecord = { ...TRANSFER, step: "channel", priorChannelIds: [PRIOR_ID] };
+const TO_LOCK = { code_hash: `0x${"1c".repeat(32)}`, hash_type: "type", args: "0x11" } as const;
+const WITHDRAWAL = { amountShannons: 30_000_000_000n, to: TO_LOCK, address: "ckt1qexample" };
+const SENT = {
+  ...WITHDRAWAL,
+  keyBeforeShannons: 116_200_000_000n,
+  sendTxHash: `0x${"5e".repeat(32)}`,
+  signedTx: "0x5e5e",
+};
 const READY: SetupRecord = { ...CHANNEL, step: "ready", channelId: CHANNEL_ID };
 
 describe("setup record", () => {
@@ -41,6 +49,8 @@ describe("setup record", () => {
       "a setup that closed an earlier channel into this one",
       { ...CHANNEL, mergedChannelIds: [PRIOR_ID] },
     ],
+    ["a withdrawal of part of the channel", { ...CHANNEL, withdrawal: WITHDRAWAL }],
+    ["a withdrawal whose send was signed", { ...CHANNEL, withdrawal: SENT }],
     [
       "a stopped setup whose open was asked",
       { ...CHANNEL, channelId: CHANNEL_ID, openAskedAtMs: 7000, isDiscarded: true },
@@ -76,6 +86,27 @@ describe("setup record", () => {
     ["a fractional start time", { ...stored, startedAtMs: 1.5 }],
     ["a fractional open time", { ...stored, openAskedAtMs: 1.5 }],
     ["a stopped flag that is not true", { ...stored, isDiscarded: "yes" }],
+    [
+      "a withdrawal with a send hash but no signed transaction",
+      {
+        ...stored,
+        withdrawal: {
+          ...toSetupRecord({ ...CHANNEL, withdrawal: SENT }).withdrawal,
+          signedTx: undefined,
+        },
+      },
+    ],
+    [
+      "a withdrawal of nothing",
+      { ...stored, withdrawal: { amountShannons: "0", to: TO_LOCK, address: "ckt1qexample" } },
+    ],
+    [
+      "a withdrawal to a lock with an unknown hash type",
+      {
+        ...stored,
+        withdrawal: { amountShannons: "1", to: { ...TO_LOCK, hash_type: "x" }, address: "ckt1q" },
+      },
+    ],
     ["null", null],
     ["a string", "transfer"],
   ])("reads %s as no record", (_case, value) => {

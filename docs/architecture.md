@@ -106,6 +106,10 @@ backup. They are sealed on the device before they leave it:
 ## Withdrawing and recovering
 
 - **Withdraw:** a cooperative close of the channel pays the unspent balance to an address the user names.
+- **Withdraw part:** Fiber 0.10.1 cannot take funds out of an open channel. The channel closes cooperatively to the
+  node's own key, the amount is sent from there to the user's address, and a channel opens again with the rest. Each
+  step is saved; the send is signed and saved before it goes out, and is only ever sent again as the same
+  transaction. No channel can pay until the new one is ready.
 - **Recover:** the in-page node's keys can be exported as an encrypted backup. Keys alone are not enough today: after
   a force close, the user's share is locked to a per-channel key that only the node's own data holds, and a node
   restored from keys alone does not claim it. So the app withdraws by cooperative close, and never reconnects a

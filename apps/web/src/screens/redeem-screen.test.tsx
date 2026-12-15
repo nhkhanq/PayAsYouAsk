@@ -52,6 +52,10 @@ function fixedSetup(state: SetupState) {
       calls.push("discard");
       return Promise.resolve();
     },
+    withdrawPart: () => {
+      calls.push("withdrawPart");
+      return Promise.resolve();
+    },
     stop: () => undefined,
   };
   return { setup, calls };
@@ -477,6 +481,38 @@ describe("redeem screen: each failure has its own message", () => {
   });
 });
 
+describe("redeem screen: a withdrawal of part of the channel", () => {
+  const withdrawal = { amountShannons: 1n, address: "ckt1q", phase: "closing" } as const;
+
+  it("says a withdrawal is under way instead of showing its steps or the form", async () => {
+    const { setup } = fixedSetup({
+      kind: "working",
+      step: "channel",
+      isWaitingForNode: false,
+      transfer: TRANSFER,
+      withdrawal,
+    });
+    await show(servicesFor(setup));
+    expect(container.querySelector("[data-state=withdrawing]")?.textContent).toBe(
+      en["redeem.withdrawing"],
+    );
+    expect(container.querySelector("[data-step]")).toBeNull();
+    expect(container.querySelector("#redeem-voucher-code")).toBeNull();
+  });
+
+  it("shows the form once the withdrawal is done, never calling it a redemption", async () => {
+    const { setup } = fixedSetup({
+      kind: "ready",
+      channelId: CHANNEL_ID,
+      transfer: TRANSFER,
+      withdrawal,
+    });
+    await show(servicesFor(setup));
+    expect(container.querySelector("#redeem-voucher-code")).not.toBeNull();
+    expect(container.textContent).not.toContain("Redeemed");
+  });
+});
+
 describe("redeem screen: reopened during setup", () => {
   it("shows the saved step on mount, without the form", async () => {
     const record: SetupRecord = {
@@ -508,6 +544,8 @@ describe("redeem screen: reopened during setup", () => {
         address: unused,
         onChainShannons: unused,
         lockScript: unused,
+        signSend: unused,
+        broadcast: unused,
         // Never answers, so the screen stays at the transfer step.
         readTxStatus: () => new Promise(() => undefined),
       },

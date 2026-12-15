@@ -5,6 +5,7 @@ import {
   CHANGE_CELL_ALLOWANCE_SHANNONS,
   ONE_WAY_CHANNEL_RESERVE_SHANNONS,
   parseVoucherCode,
+  SHANNONS_PER_CKB,
   type VoucherRedeemRefusalCode,
 } from "@payasyouask/core";
 import {
@@ -25,6 +26,7 @@ import {
   isSetupInProgress,
   isStoppedUnresolved,
   type SetupRecord,
+  type SetupWithdrawal,
 } from "#src/redeem/setup-record.ts";
 import type { RedeemUnavailableCode, RedeemVoucherResult } from "#src/reseller-client.ts";
 import { onChainTxState } from "#src/wallet/sweep.ts";
@@ -36,6 +38,12 @@ import { onChainTxState } from "#src/wallet/sweep.ts";
 export const FUNDING_FEE_HEADROOM_SHANNONS = CHANGE_CELL_ALLOWANCE_SHANNONS;
 // The reserve stays on the user's side and cannot be spent, so a channel needs more than it.
 export const MIN_FUNDING_SHANNONS = ONE_WAY_CHANNEL_RESERVE_SHANNONS + 1n;
+/** Less than this left in the channel, and withdrawing everything is the better choice. */
+export const MIN_LEFT_IN_CHANNEL_SHANNONS = 10n * SHANNONS_PER_CKB;
+// Kept for the closing and sending fees when checking that the rest can open a channel again.
+const WITHDRAWAL_FEE_ALLOWANCE_SHANNONS = SHANNONS_PER_CKB;
+const OUT_POINT_TX_HASH_LENGTH = 66;
+const TX_HASH_PATTERN = /^0x[0-9a-f]{64}$/;
 
 export type SetupStepId = "code" | "transfer" | "channel" | "ready";
 
@@ -55,7 +63,38 @@ export type SetupRefusalCode =
   | "RESELLER_NODE_UNREACHABLE"
   | "CHANNEL_OPEN_FAILED"
   | "CHANNEL_OPEN_UNCONFIRMED"
+  | WithdrawPartRefusalCode
   | OpenRefusalCode;
+
+export type WithdrawPartRefusalCode =
+  /** A redemption is under way, or a channel is still opening with the key's money. */
+  | "WITHDRAW_BUSY"
+  | "WITHDRAW_NO_CHANNEL"
+  | "WITHDRAW_PAYMENT_IN_FLIGHT"
+  /** Less than a cell at the address can hold. */
+  | "WITHDRAW_PART_TOO_SMALL"
+  /** Too little would be left to open the channel again: withdraw everything instead. */
+  | "WITHDRAW_PART_TOO_LARGE"
+  /** The chain rejected the send: nothing went out, and trying again signs it again. */
+  | "WITHDRAW_SEND_REJECTED";
+
+/**
+ * A withdrawal of part of the channel, shown in place of a redemption. `closing`: the channel is
+ * closing to the node's key; `sending`: the amount is on its way; `opening`: the rest goes back
+ * into a channel.
+ */
+export type WithdrawalView = {
+  readonly amountShannons: bigint;
+  readonly address: string;
+  readonly phase: "closing" | "sending" | "opening";
+  readonly sendTxHash?: string;
+};
+
+export type WithdrawPartInput = {
+  readonly amountShannons: bigint;
+  readonly to: Script;
+  readonly address: string;
+};
 
 /** What the user can do after a refusal: enter a code, or try the saved step again. */
 export type SetupNextAction = "form" | "retry" | "none";
@@ -75,12 +114,14 @@ export type SetupState =
       readonly isMerging?: boolean;
       readonly carriedShannons?: bigint;
       readonly transfer?: SetupTransfer;
+      readonly withdrawal?: WithdrawalView;
     }
   /** "We can't confirm yet": the same transaction or channel is polled again, never redone. */
   | {
       readonly kind: "unknown";
       readonly step: "transfer" | "channel";
       readonly transfer: SetupTransfer;
+      readonly withdrawal?: WithdrawalView;
     }
   | {
       readonly kind: "refused";
@@ -90,6 +131,7 @@ export type SetupState =
       /** Whether the user may stop the saved setup and start again with a code. */
       readonly canDiscard: boolean;
       readonly transfer?: SetupTransfer;
+      readonly withdrawal?: WithdrawalView;
     }
   /** The only state in which the amount is available: it is in the user's channel. */
   | {
@@ -97,6 +139,7 @@ export type SetupState =
       readonly channelId: string;
       readonly balanceShannons?: bigint;
       readonly transfer: SetupTransfer;
+      readonly withdrawal?: WithdrawalView;
     };
 
 export type ResellerPort = {
@@ -113,6 +156,13 @@ export type SetupChainPort = {
   readonly readTxStatus: (txHash: string) => Promise<string | undefined>;
   /** The lock of the node's own key: where an earlier channel closes to before a merge. */
   readonly lockScript: (ckbKey: Uint8Array) => Promise<Script>;
+  /** Signs a send of the amount from the key to `to`, the change back to the key; sends nothing. */
+  readonly signSend: (
+    ckbKey: Uint8Array,
+    to: Script,
+    amountShannons: bigint,
+  ) => Promise<{ readonly txHash: string; readonly signedTx: string }>;
+  readonly broadcast: (signedTx: string) => Promise<unknown>;
 };
 
 export type SetupIntervals = {
@@ -166,6 +216,12 @@ export type RedeemSetup = {
    */
   readonly discard: () => Promise<void>;
   /**
+   * Sends part of the user's channel to an address: the channel closes to the node's key, the
+   * amount goes out from there, and a channel opens again with the rest. Saved like a redemption,
+   * so a reopened app goes on with it; chat cannot pay until the new channel is ready.
+   */
+  readonly withdrawPart: (input: WithdrawPartInput) => Promise<void>;
+  /**
    * Ends polling and the background check until the next resume, start, retry or discard; the
    * saved progress is left as it is.
    */
@@ -190,6 +246,11 @@ export function shownBalance(
   const carried = mergeView(state)?.carriedShannons;
   if (carried === undefined) return channelsShannons;
   return channelsShannons !== undefined && channelsShannons > carried ? channelsShannons : carried;
+}
+
+/** The withdrawal of part of the channel a state shows, if any. */
+export function withdrawalOf(state: SetupState): WithdrawalView | undefined {
+  return "withdrawal" in state ? state.withdrawal : undefined;
 }
 
 export function mergeView(state: SetupState): { readonly carriedShannons?: bigint } | undefined {
@@ -238,6 +299,43 @@ function nextActionFor(step: SetupStepId, code: SetupRefusalCode): SetupNextActi
 function canDiscardAfter(step: SetupStepId, code: SetupRefusalCode): boolean {
   if (code === "SETUP_IN_PROGRESS") return true;
   return step !== "code" && code !== "SETUP_NODE_STOPPED" && code !== "SETUP_NODE_UNSUPPORTED";
+}
+
+/** What a cell at this lock needs: capacity, code hash, hash type and args, in shannons. */
+export function minimumCellShannons(lock: Script): bigint {
+  const argsBytes = BigInt((lock.args.length - 2) / 2);
+  return (8n + 32n + 1n + argsBytes) * SHANNONS_PER_CKB;
+}
+
+function withdrawalViewOf(record: SetupRecord): WithdrawalView | undefined {
+  const { withdrawal } = record;
+  if (withdrawal === undefined) return undefined;
+  const isOpening =
+    record.step === "ready" || record.openAskedAtMs !== undefined || record.channelId !== undefined;
+  const phase = isOpening ? "opening" : withdrawal.sendTxHash === undefined ? "closing" : "sending";
+  return {
+    amountShannons: withdrawal.amountShannons,
+    address: withdrawal.address,
+    phase,
+    ...(withdrawal.sendTxHash === undefined ? {} : { sendTxHash: withdrawal.sendTxHash }),
+  };
+}
+
+function withWithdrawal(next: SetupState, view: WithdrawalView | undefined): SetupState {
+  if (view === undefined) return next;
+  switch (next.kind) {
+    case "idle":
+    case "loading":
+      return next;
+    default:
+      return { ...next, withdrawal: view };
+  }
+}
+
+// A rejected send never went out: without it, trying again signs a new one.
+function withoutSend(withdrawal: SetupWithdrawal): SetupWithdrawal {
+  const { amountShannons, to, address } = withdrawal;
+  return { amountShannons, to, address };
 }
 
 function transferOf(record: SetupRecord): SetupTransfer {
@@ -334,11 +432,22 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
   let isHalted = false;
   // A merge under way in this run: kept on every working state until the setup ends.
   let merge: { readonly carriedShannons?: bigint } | undefined;
+  // The withdrawal this run goes on with, shown on every state until the next run or idle.
+  let withdrawalView: WithdrawalView | undefined;
 
   function setState(next: SetupState): void {
     if (next.kind !== "working" && next.kind !== "unknown") merge = undefined;
-    state = next;
+    state = withWithdrawal(next, withdrawalView);
     for (const listener of listeners) listener();
+  }
+
+  function showPhase(phase: WithdrawalView["phase"], sendTxHash?: string): void {
+    if (withdrawalView === undefined) return;
+    withdrawalView = {
+      ...withdrawalView,
+      phase,
+      ...(sendTxHash === undefined ? {} : { sendTxHash }),
+    };
   }
 
   function currentStep(): SetupStepId {
@@ -421,6 +530,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
   }
 
   async function redeemCode(code: string, signal: AbortSignal): Promise<void> {
+    withdrawalView = undefined;
     const reseller = ports.reseller();
     if ("refuse" in reseller) {
       refuse("code", reseller.refuse);
@@ -509,6 +619,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
   }
 
   async function continueFrom(record: SetupRecord, signal: AbortSignal): Promise<void> {
+    withdrawalView = withdrawalViewOf(record);
     if (record.step === "transfer") {
       const arrived = await transferStep(record, signal);
       if (arrived !== undefined) await channelStep(arrived, signal);
@@ -551,8 +662,14 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
 
   async function channelStep(record: SetupRecord, signal: AbortSignal): Promise<void> {
     const transfer = transferOf(record);
-    // Going on after a reload: earlier channels were closed, and what they held is not known.
-    merge = record.mergedChannelIds === undefined ? undefined : {};
+    // Going on after a reload: earlier channels were closed, and what they held is not known,
+    // except for a withdrawal, which reopens with what it saved as left.
+    merge =
+      record.mergedChannelIds === undefined
+        ? undefined
+        : record.withdrawal === undefined
+          ? {}
+          : { carriedShannons: record.amountShannons };
     working("channel", false, transfer);
     if (!(await waitForNode("channel", signal, transfer))) return;
     working("channel", false, transfer);
@@ -579,7 +696,8 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
       return;
     }
     const fundingShannons = record.amountShannons - FUNDING_FEE_HEADROOM_SHANNONS;
-    if (fundingShannons < MIN_FUNDING_SHANNONS) {
+    // A withdrawal's rest is checked once the send has left it on the key.
+    if (record.withdrawal === undefined && fundingShannons < MIN_FUNDING_SHANNONS) {
       refuse("channel", "OPEN_BELOW_MINIMUM", transfer);
       return;
     }
@@ -588,27 +706,45 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
       refuse("channel", "SETUP_NODE_STOPPED", transfer);
       return;
     }
-    const merging = await mergeEarlier(ops, listed, record, stored.keys.ckbKey, signal);
-    const funds = await pollUntil({
-      read: () => ports.chain.onChainShannons(stored.keys.ckbKey),
-      observe: (shannons) => (shannons >= fundingShannons ? "reached" : "pending"),
-      intervalMs: intervals.pollIntervalMs,
-      timeoutMs: intervals.fundsTimeoutMs,
-      signal,
-      // The indexer may lag the committed transfer: a read error is "not seen yet".
-      isTransientError: () => true,
-    });
-    if (funds.outcome !== "reached") {
-      refuse("channel", "SETUP_FUNDS_NOT_ARRIVED", transfer);
-      return;
+    const merged = await mergeEarlier(ops, listed, record, stored.keys.ckbKey, signal);
+    let merging = merged;
+    let onKeyShannons: bigint;
+    if (merged.withdrawal === undefined) {
+      const funds = await pollUntil({
+        read: () => ports.chain.onChainShannons(stored.keys.ckbKey),
+        observe: (shannons) => (shannons >= fundingShannons ? "reached" : "pending"),
+        intervalMs: intervals.pollIntervalMs,
+        timeoutMs: intervals.fundsTimeoutMs,
+        signal,
+        // The indexer may lag the committed transfer: a read error is "not seen yet".
+        isTransientError: () => true,
+      });
+      if (funds.outcome !== "reached") {
+        refuse("channel", "SETUP_FUNDS_NOT_ARRIVED", transfer);
+        return;
+      }
+      onKeyShannons = funds.lastObserved;
+    } else {
+      const sent = await sendWithdrawal(merged, merged.withdrawal, stored.keys.ckbKey, signal);
+      if (sent === undefined) return;
+      merging = sent.record;
+      onKeyShannons = sent.onKeyShannons;
+      showPhase("opening");
+      working("channel", false, transfer);
     }
     // A change cell left by an earlier channel is the user's and is used, so only one is ever
     // kept: a later voucher then funds its channel in full. Never more than the transfer, so
     // other funds on the key stay there, unless earlier channels were closed into this one.
-    const usable = funds.lastObserved - FUNDING_FEE_HEADROOM_SHANNONS;
+    const usable = onKeyShannons - FUNDING_FEE_HEADROOM_SHANNONS;
     const cap = merging.mergedChannelIds === undefined ? record.amountShannons : usable;
     const opened = usable > cap ? cap : usable;
-    const funding = opened > fundingShannons ? opened : fundingShannons;
+    // A withdrawal opens with what the send left, which may be a little less than it planned.
+    const funding =
+      merging.withdrawal !== undefined || opened > fundingShannons ? opened : fundingShannons;
+    if (funding < MIN_FUNDING_SHANNONS) {
+      refuse("channel", "OPEN_BELOW_MINIMUM", transfer);
+      return;
+    }
     // Saved before the open and never skipped: after a reload the new channel is found by it.
     const opening = withoutChannelId({
       ...merging,
@@ -689,10 +825,14 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     };
     await saveRecoverable(merging);
     const transfer = transferOf(record);
-    const carriedShannons = earlier.reduce(
-      (total, channel) => total + channel.local_balance + channel.offered_tlc_balance,
-      0n,
-    );
+    // A withdrawal carries only what it leaves in the channel; the rest goes to the address.
+    const carriedShannons =
+      record.withdrawal === undefined
+        ? earlier.reduce(
+            (total, channel) => total + channel.local_balance + channel.offered_tlc_balance,
+            0n,
+          )
+        : record.amountShannons;
     merge = carriedShannons === 0n && merge !== undefined ? merge : { carriedShannons };
     working("channel", false, transfer);
     const before = await ports.chain.onChainShannons(ckbKey);
@@ -738,6 +878,177 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     }
     working("channel", false, transfer);
     return merging;
+  }
+
+  // Sends the withdrawal's amount from the key once the closed channel's money is there. The
+  // signed transaction is saved before it goes out and only ever sent again as itself, so the
+  // amount leaves at most once; a rejected send never left, and trying again signs it anew.
+  async function sendWithdrawal(
+    record: SetupRecord,
+    asked: SetupWithdrawal,
+    ckbKey: Uint8Array,
+    signal: AbortSignal,
+  ): Promise<{ readonly record: SetupRecord; readonly onKeyShannons: bigint } | undefined> {
+    const transfer = transferOf(record);
+    let current = record;
+    let withdrawal = asked;
+    showPhase("sending", withdrawal.sendTxHash);
+    working("channel", false, transfer);
+    if (withdrawal.sendTxHash === undefined || withdrawal.signedTx === undefined) {
+      // The closed channel's money must be on the key, enough to send and to open again.
+      const needed =
+        withdrawal.amountShannons + MIN_FUNDING_SHANNONS + FUNDING_FEE_HEADROOM_SHANNONS;
+      const funds = await pollUntil({
+        read: () => ports.chain.onChainShannons(ckbKey),
+        observe: (shannons) => (shannons >= needed ? "reached" : "pending"),
+        intervalMs: intervals.pollIntervalMs,
+        timeoutMs: intervals.channelTimeoutMs,
+        signal,
+        isTransientError: () => true,
+      });
+      if (funds.outcome !== "reached") {
+        refuse("channel", "SETUP_FUNDS_NOT_ARRIVED", transfer);
+        return undefined;
+      }
+      const signed = await ports.chain.signSend(ckbKey, withdrawal.to, withdrawal.amountShannons);
+      withdrawal = {
+        ...withdrawal,
+        keyBeforeShannons: funds.lastObserved,
+        sendTxHash: signed.txHash,
+        signedTx: signed.signedTx,
+      };
+      current = { ...record, withdrawal };
+      // Not recoverable: a send that was not saved could go out twice after a reload.
+      await ports.store.saveSetup(current);
+      signal.throwIfAborted();
+      showPhase("sending", signed.txHash);
+      working("channel", false, transfer);
+    }
+    const { sendTxHash, signedTx } = withdrawal;
+    if (sendTxHash === undefined || signedTx === undefined) {
+      throw new RangeError("the withdrawal's send was not saved");
+    }
+    for (;;) {
+      try {
+        await ports.chain.broadcast(signedTx);
+      } catch (error) {
+        // Caught: the transaction may be out, or already committed, whatever the error.
+        logger?.(`withdrawal send ${errorName(error)}, polling`);
+      }
+      const outcome = await pollUntil({
+        read: () => ports.chain.readTxStatus(sendTxHash),
+        observe: onChainTxState,
+        intervalMs: intervals.pollIntervalMs,
+        timeoutMs: intervals.transferTimeoutMs,
+        signal,
+        isTransientError: () => true,
+      });
+      if (outcome.outcome === "reached") break;
+      if (outcome.outcome === "failed") {
+        await saveRecoverable({ ...current, withdrawal: withoutSend(withdrawal) });
+        refuse("channel", "WITHDRAW_SEND_REJECTED", transfer);
+        return undefined;
+      }
+      setState({ kind: "unknown", step: "channel", transfer });
+      await sleep(intervals.resumeDelayMs, signal);
+    }
+    // The indexer may lag the committed send: wait until the key no longer counts the amount.
+    const { keyBeforeShannons } = withdrawal;
+    const after = await pollUntil({
+      read: () => ports.chain.onChainShannons(ckbKey),
+      observe: (shannons) =>
+        keyBeforeShannons === undefined || shannons <= keyBeforeShannons - withdrawal.amountShannons
+          ? "reached"
+          : "pending",
+      intervalMs: intervals.pollIntervalMs,
+      timeoutMs: intervals.fundsTimeoutMs,
+      signal,
+      isTransientError: () => true,
+    });
+    if (after.lastObserved === undefined) {
+      refuse("channel", "SETUP_FUNDS_NOT_ARRIVED", transfer);
+      return undefined;
+    }
+    return { record: current, onKeyShannons: after.lastObserved };
+  }
+
+  async function withdrawPartOf(input: WithdrawPartInput, signal: AbortSignal): Promise<void> {
+    const { amountShannons, to, address } = input;
+    withdrawalView = { amountShannons, address, phase: "closing" };
+    const reseller = ports.reseller();
+    if ("refuse" in reseller) {
+      refuse("code", reseller.refuse);
+      return;
+    }
+    const saved = await ports.store.loadSetup();
+    if (isSetupInProgress(saved) || isSetupInFlight(saved)) {
+      refuse("code", "WITHDRAW_BUSY");
+      return;
+    }
+    working("code", false);
+    if (!(await waitForNode("code", signal))) return;
+    const ops = ports.channelOps();
+    const stored = await ports.store.load();
+    if (ops === undefined || stored === undefined) {
+      refuse("code", "SETUP_NODE_STOPPED");
+      return;
+    }
+    const { pubkey, address: resellerAddress } = reseller.ok.node;
+    const listed = await ops.listChannels({ pubkey, include_closed: true });
+    const ready = listed.filter(
+      (channel) => !channel.is_acceptor && channel.state.state_name === "ChannelReady",
+    );
+    const newest = ready.reduce<Channel | undefined>(
+      (found, channel) =>
+        found === undefined || channel.created_at > found.created_at ? channel : found,
+      undefined,
+    );
+    const fundingTxHash = newest?.channel_outpoint?.slice(0, OUT_POINT_TX_HASH_LENGTH);
+    if (fundingTxHash === undefined || !TX_HASH_PATTERN.test(fundingTxHash)) {
+      refuse("code", "WITHDRAW_NO_CHANNEL");
+      return;
+    }
+    if (
+      ready.some((channel) => channel.pending_tlcs.length > 0 || channel.offered_tlc_balance > 0n)
+    ) {
+      refuse("code", "WITHDRAW_PAYMENT_IN_FLIGHT");
+      return;
+    }
+    if (amountShannons < minimumCellShannons(to)) {
+      refuse("code", "WITHDRAW_PART_TOO_SMALL");
+      return;
+    }
+    const balance = ready.reduce((total, channel) => total + channel.local_balance, 0n);
+    const left = balance - amountShannons;
+    // After the close the key holds the balance, each channel's reserve and its change cells.
+    const onKey =
+      (await ports.chain.onChainShannons(stored.keys.ckbKey)) +
+      balance +
+      ONE_WAY_CHANNEL_RESERVE_SHANNONS * BigInt(ready.length);
+    const reopened =
+      onKey - amountShannons - FUNDING_FEE_HEADROOM_SHANNONS - WITHDRAWAL_FEE_ALLOWANCE_SHANNONS;
+    if (left < MIN_LEFT_IN_CHANNEL_SHANNONS || reopened < MIN_FUNDING_SHANNONS) {
+      refuse("code", "WITHDRAW_PART_TOO_LARGE");
+      return;
+    }
+    signal.throwIfAborted();
+    const record: SetupRecord = {
+      step: "channel",
+      txHash: fundingTxHash,
+      amountShannons: left,
+      reserveShannons: 0n,
+      valueUsdCents: 0n,
+      isRateSimulated: false,
+      resellerPubkey: pubkey,
+      resellerAddress,
+      priorChannelIds: listed.map((channel) => channel.channel_id),
+      mergedChannelIds: ready.map((channel) => channel.channel_id),
+      withdrawal: { amountShannons, to, address },
+      startedAtMs: ports.nowMs(),
+    };
+    // Not recoverable: without the record, a reload could not find what the close was for.
+    await ports.store.saveSetup(record);
+    await channelStep(record, signal);
   }
 
   async function pollChannel(
@@ -1084,9 +1395,14 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
         launch(async () => {
           const record = await ports.store.loadSetup();
           if (record !== undefined) await ports.store.saveSetup({ ...record, isDiscarded: true });
+          withdrawalView = undefined;
           setState({ kind: "idle" });
         }),
       );
+    },
+    withdrawPart(input) {
+      if (running !== undefined) return running;
+      return launch((signal) => withdrawPartOf(input, signal));
     },
     stop() {
       isHalted = true;

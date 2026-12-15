@@ -232,6 +232,12 @@ closes the channel.
 
 Closing a channel cannot be undone. To use the app again afterwards, redeem a voucher or top up.
 
+To take out **only part** of your balance, enter an amount. Fiber cannot take money out of an open channel, so the app
+closes the channel to your wallet's own keys, sends the amount to the address, and opens a channel again with the
+rest. It takes a few minutes, and chat waits until the new channel is ready. You pay small network fees for the
+close, the send and the new channel. At least about 61 CKB can be sent (the smallest amount an address can hold), and at
+least 10 CKB must stay; otherwise withdraw everything.
+
 ### Restore from a backup
 
 On a new browser, go to **Wallet → Restore from a backup**, pick the backup file and enter its password. Your keys,

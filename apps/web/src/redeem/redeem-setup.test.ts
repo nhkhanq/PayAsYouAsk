@@ -12,6 +12,7 @@ import {
   FUNDING_FEE_HEADROOM_SHANNONS,
   mergeView,
   shownBalance,
+  withdrawalOf,
   type RedeemSetup,
   type RedeemSetupPorts,
   type SetupState,
@@ -31,6 +32,14 @@ const TX_HASH = `0x${"ab".repeat(32)}`;
 const CHANNEL_ID = `0x${"cd".repeat(32)}`;
 const OLD_CHANNEL_ID = `0x${"ef".repeat(32)}`;
 const CLOSE_TX_HASH = `0x${"c1".repeat(32)}`;
+const SEND_TX_HASH = `0x${"5e".repeat(32)}`;
+const SIGNED_TX = "0x5e5e";
+const FUNDING_TX_HASH = `0x${"f0".repeat(32)}`;
+const TO_LOCK = {
+  code_hash: `0x${"1c".repeat(32)}`,
+  hash_type: "type",
+  args: `0x${"11".repeat(20)}`,
+} as const;
 const NODE_LOCK = { code_hash: `0x${"9b".repeat(32)}`, hash_type: "type", args: "0x01" } as const;
 // 50 CKB of value, the 100 CKB reserve and the 62 CKB change cell.
 const AMOUNT_SHANNONS = 212n * SHANNONS_PER_CKB;
@@ -114,6 +123,7 @@ type Fakes = {
   readonly transferSettleMs?: number;
   /** The first save of this step waits until `releaseSave` is called. */
   readonly holdSaveOf?: SetupRecord["step"];
+  readonly broadcastError?: Error;
 };
 
 // Each sequence answers its items in turn, then keeps answering the last one.
@@ -130,6 +140,8 @@ function fakePorts(fakes: Fakes = {}) {
   const calls: string[] = [];
   const saved: SetupRecord[] = [];
   const opens: { fundingShannons: bigint }[] = [];
+  const sends: { to: unknown; amountShannons: bigint }[] = [];
+  const broadcasts: string[] = [];
   const closes: { channelId: string; closeScript: unknown }[] = [];
   const nextOnChain = sequence(
     fakes.onChainSequence ?? [],
@@ -233,6 +245,18 @@ function fakePorts(fakes: Fakes = {}) {
         return Promise.resolve(nextOnChain());
       },
       lockScript: () => Promise.resolve(NODE_LOCK),
+      signSend: (_ckbKey, to, amountShannons) => {
+        calls.push("signSend");
+        sends.push({ to, amountShannons });
+        return Promise.resolve({ txHash: SEND_TX_HASH, signedTx: SIGNED_TX });
+      },
+      broadcast: (signedTx) => {
+        calls.push("broadcast");
+        broadcasts.push(signedTx);
+        return fakes.broadcastError === undefined
+          ? Promise.resolve()
+          : Promise.reject(fakes.broadcastError);
+      },
       readTxStatus: (txHash) => {
         calls.push("readTxStatus");
         txReads.push(txHash);
@@ -256,6 +280,8 @@ function fakePorts(fakes: Fakes = {}) {
     calls,
     saved,
     opens,
+    sends,
+    broadcasts,
     closes,
     remembered,
     txReads,
@@ -1483,5 +1509,162 @@ describe("an open already asked is polled for, never asked again inside its wind
     await setup.retry();
     expect(opensOf(fake.calls)).toBe(2);
     setup.stop();
+  });
+});
+
+describe("withdrawing part of the channel", () => {
+  const ckb = (amount: bigint): bigint => amount * SHANNONS_PER_CKB;
+  const PART = ckb(300n);
+  // The channel holds 1000 CKB; the key keeps a 62 CKB change cell, and the close returns the
+  // balance and the 100 CKB reserve to it.
+  const ready = channel(OLD_CHANNEL_ID, "ChannelReady", {
+    local_balance: ckb(1000n),
+    channel_outpoint: `${FUNDING_TX_HASH}00000000`,
+  });
+  const closedOld = channel(OLD_CHANNEL_ID, "Closed");
+  const ON_CHAIN = [ckb(62n), ckb(62n), ckb(1162n), ckb(1162n), ckb(862n)];
+  const ASK = { amountShannons: PART, to: TO_LOCK, address: USER_ADDRESS };
+
+  it("closes the channel to the key, sends the amount, then opens again with the rest", async () => {
+    const fake = fakePorts({ listings: [[ready]], onChainSequence: ON_CHAIN });
+    const setup = createRedeemSetup(fake.ports);
+    await setup.withdrawPart(ASK);
+    expect(fake.closes).toEqual([{ channelId: OLD_CHANNEL_ID, closeScript: NODE_LOCK }]);
+    expect(fake.sends).toEqual([{ to: TO_LOCK, amountShannons: PART }]);
+    expect(fake.broadcasts).toEqual([SIGNED_TX]);
+    expect(fake.txReads).toEqual([CLOSE_TX_HASH, SEND_TX_HASH]);
+    expect(fake.opens).toEqual([{ fundingShannons: ckb(800n) }]);
+    const order = ["closeChannel", "signSend", "broadcast", "openOneWayChannel"];
+    expect(order.map((call) => fake.calls.indexOf(call))).toEqual(
+      [...order.map((call) => fake.calls.indexOf(call))].sort((a, b) => a - b),
+    );
+    expect(fake.saved[0]).toMatchObject({
+      step: "channel",
+      txHash: FUNDING_TX_HASH,
+      amountShannons: ckb(700n),
+      mergedChannelIds: [OLD_CHANNEL_ID],
+      withdrawal: { amountShannons: PART, to: TO_LOCK, address: USER_ADDRESS },
+    });
+    expect(setup.getState()).toMatchObject({
+      kind: "ready",
+      channelId: CHANNEL_ID,
+      withdrawal: { amountShannons: PART, address: USER_ADDRESS, sendTxHash: SEND_TX_HASH },
+    });
+  });
+
+  it("saves the signed send before it goes out, so a reload never signs a second one", async () => {
+    const fake = fakePorts({ listings: [[ready]], onChainSequence: ON_CHAIN });
+    await createRedeemSetup(fake.ports).withdrawPart(ASK);
+    const signedAt = fake.calls.indexOf("signSend");
+    expect(fake.calls[signedAt + 1]).toBe("saveSetup:channel");
+    expect(fake.calls.indexOf("broadcast")).toBeGreaterThan(signedAt + 1);
+    expect(fake.saved.find((saved) => saved.withdrawal?.sendTxHash !== undefined)).toMatchObject({
+      withdrawal: { sendTxHash: SEND_TX_HASH, signedTx: SIGNED_TX, keyBeforeShannons: ckb(1162n) },
+    });
+  });
+
+  it("goes on after a reload by sending the same transaction again, then opens once", async () => {
+    const fake = fakePorts({
+      record: {
+        ...RECORD,
+        step: "channel",
+        txHash: FUNDING_TX_HASH,
+        amountShannons: ckb(700n),
+        priorChannelIds: [OLD_CHANNEL_ID],
+        mergedChannelIds: [OLD_CHANNEL_ID],
+        withdrawal: {
+          ...ASK,
+          keyBeforeShannons: ckb(1162n),
+          sendTxHash: SEND_TX_HASH,
+          signedTx: SIGNED_TX,
+        },
+      },
+      listings: [[closedOld]],
+      onChainShannons: ckb(862n),
+    });
+    const setup = createRedeemSetup(fake.ports);
+    await setup.resume();
+    expect(fake.calls).not.toContain("signSend");
+    expect(fake.calls).not.toContain("closeChannel");
+    expect(fake.broadcasts).toEqual([SIGNED_TX]);
+    expect(fake.opens).toEqual([{ fundingShannons: ckb(800n) }]);
+    expect(setup.getState()).toMatchObject({ kind: "ready" });
+  });
+
+  it("polls a send whose broadcast failed, since it may be out anyway", async () => {
+    const fake = fakePorts({
+      listings: [[ready]],
+      onChainSequence: ON_CHAIN,
+      broadcastError: new Error("connection reset"),
+    });
+    await createRedeemSetup(fake.ports).withdrawPart(ASK);
+    expect(fake.txReads).toContain(SEND_TX_HASH);
+    expect(fake.opens).toHaveLength(1);
+  });
+
+  it("shows a rejected send as nothing sent, and trying again signs it again", async () => {
+    const fake = fakePorts({
+      listings: [[ready], [ready], [closedOld]],
+      onChainSequence: [...ON_CHAIN.slice(0, 4), ckb(1162n), ckb(862n)],
+      txStatuses: ["committed", "rejected", "committed"],
+    });
+    const setup = createRedeemSetup(fake.ports);
+    await setup.withdrawPart(ASK);
+    expect(setup.getState()).toMatchObject({
+      kind: "refused",
+      code: "WITHDRAW_SEND_REJECTED",
+      next: "retry",
+    });
+    expect(fake.savedRecord()?.withdrawal?.sendTxHash).toBeUndefined();
+    expect(fake.opens).toEqual([]);
+    await setup.retry();
+    expect(fake.sends).toHaveLength(2);
+    expect(fake.closes).toHaveLength(1);
+    expect(fake.opens).toEqual([{ fundingShannons: ckb(800n) }]);
+  });
+
+  it("shows what stays in the channel while it moves, never the amount sent away", async () => {
+    const fake = fakePorts({ listings: [[ready]], onChainSequence: ON_CHAIN });
+    const setup = createRedeemSetup(fake.ports);
+    const seen: SetupState[] = [];
+    setup.subscribe(() => seen.push(setup.getState()));
+    await setup.withdrawPart(ASK);
+    const moving = seen.filter((state) => mergeView(state) !== undefined);
+    expect(moving.length).toBeGreaterThan(0);
+    expect(moving.map(mergeView)).toEqual(moving.map(() => ({ carriedShannons: ckb(700n) })));
+    const phases = seen.map((state) => withdrawalOf(state)?.phase);
+    expect(phases).toContain("closing");
+    expect(phases).toContain("sending");
+    expect(phases).toContain("opening");
+  });
+
+  it.each([
+    ["less than a cell at the address holds", ckb(60n), "WITHDRAW_PART_TOO_SMALL"],
+    ["so much that under 10 CKB would be left", ckb(995n), "WITHDRAW_PART_TOO_LARGE"],
+  ] as const)("refuses to send %s, closing nothing", async (_case, amountShannons, code) => {
+    const fake = fakePorts({ listings: [[ready]], onChainSequence: ON_CHAIN });
+    const setup = createRedeemSetup(fake.ports);
+    await setup.withdrawPart({ ...ASK, amountShannons });
+    expect(setup.getState()).toMatchObject({ kind: "refused", code, next: "form" });
+    expect(fake.calls).not.toContain("closeChannel");
+    expect(fake.saved).toEqual([]);
+  });
+
+  it("refuses while a payment is in flight, with no channel, or while a voucher is redeemed", async () => {
+    const paying = channel(OLD_CHANNEL_ID, "ChannelReady", {
+      channel_outpoint: `${FUNDING_TX_HASH}00000000`,
+      offered_tlc_balance: 1n,
+    });
+    const cases = [
+      [fakePorts({ listings: [[paying]] }), "WITHDRAW_PAYMENT_IN_FLIGHT"],
+      [fakePorts({ listings: [[closedOld]] }), "WITHDRAW_NO_CHANNEL"],
+      [fakePorts({ listings: [[ready]], record: RECORD }), "WITHDRAW_BUSY"],
+    ] as const;
+    for (const [fake, code] of cases) {
+      const setup = createRedeemSetup(fake.ports);
+      await setup.withdrawPart(ASK);
+      expect(setup.getState()).toMatchObject({ kind: "refused", code });
+      expect(fake.calls).not.toContain("closeChannel");
+    }
   });
 });

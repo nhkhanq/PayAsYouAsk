@@ -56,6 +56,8 @@ import styles from "#src/screens/chat-screen.module.css";
 import { MentionList, mentionOptions, withMention } from "#src/components/mention-list.tsx";
 import { ToolDialog, TOOL_KEYS } from "#src/components/tool-dialog.tsx";
 import { getPageToolRunner, useToolQuotes } from "#src/tools/page-tools.ts";
+import { withdrawalOf } from "#src/redeem/redeem-setup.ts";
+import { getPageRedeemSetup, useRedeemSetupState } from "#src/redeem/use-redeem-setup.ts";
 import { research, type ResearchSkill, type ResearchStep } from "#src/tools/auto-research.ts";
 import type { ToolName, ToolQuote } from "#src/tools/tool-client.ts";
 import { isToolBusy, type ToolRunner, type ToolRunState } from "#src/tools/tool-run.ts";
@@ -793,10 +795,16 @@ export function ChatScreen({
       : prompt.replace(new RegExp(`@${escapeRegExp(mention.name)}`, "i"), "");
   const toolState = useToolState(services.tools);
   const isToolPaying = isToolBusy(toolState) || researching !== undefined;
+  // While part of the channel is withdrawn, no channel can pay: the send waits for the new one.
+  const setupState = useRedeemSetupState(getPageRedeemSetup());
+  const isWithdrawing =
+    withdrawalOf(setupState) !== undefined &&
+    (setupState.kind === "working" || setupState.kind === "unknown");
   const canSend =
     quote.kind === "ready" &&
     !state.hasPending &&
     !isToolPaying &&
+    !isWithdrawing &&
     outgoing.trim() !== "" &&
     !isTooLong;
   const canHandOff = isHandedOff && !state.hasPending && !isToolPaying && prompt.trim() !== "";
@@ -1154,6 +1162,11 @@ export function ChatScreen({
             {t("composer.tooLong", {
               over: String(promptByteLength(counted) - PROMPT_MAX_BYTES),
             })}
+          </p>
+        ) : null}
+        {isWithdrawing ? (
+          <p className={styles.hint} role="status" data-withdrawing="">
+            {t("chat.withdrawing")}
           </p>
         ) : null}
         {state.balanceShannons === undefined ? null : (

@@ -315,6 +315,8 @@ export const en = {
   "chat.state.alreadyAnswered": "Paid. This answer was already delivered once.",
   "chat.state.answerRefused": "Paid, but the service refused to answer ({code}).",
   "chat.balance": "{amount} in your channel",
+  "chat.withdrawing":
+    "A withdrawal is under way: chat resumes once your channel reopens, in a few minutes.",
   "chat.simulatedAnswer": "Simulated answer",
   "chat.limit.DAILY_LIMIT_REACHED": "Not sent: over your daily limit. Nothing was paid.",
   "chat.limit.MODEL_LIMIT_REACHED":
@@ -438,12 +440,31 @@ export const en = {
   "restore.done": "Keys restored. Reloading to start your wallet…",
   "restore.channelNote": "Money left in a channel can't be recovered from keys alone.",
   "withdraw.title": "Withdraw",
-  "withdraw.lead": "Close your channel and send what's left to an address you choose.",
+  "withdraw.lead": "Send money from your channel to an address you choose.",
   "withdraw.address": "Send to address",
   "withdraw.addressPlaceholder": "ckt1…",
   "withdraw.submit": "Withdraw",
-  "withdraw.amount":
-    "You receive everything in your channel, {amount}, deposit included, minus a small closing fee. A channel is closed whole: Fiber cannot take out only part of it. To keep using AI afterwards, add funds again.",
+  "withdraw.amount": "In your channel: {amount}.",
+  "withdraw.amountLabel": "Amount",
+  "withdraw.amountPlaceholder": "Everything",
+  "withdraw.amountUnit": "CKB",
+  "withdraw.amountHint":
+    "Leave empty to withdraw everything, deposit included. For part of it, your channel closes " +
+    "and reopens with the rest: chat pauses for a few minutes.",
+  "withdraw.AMOUNT_INVALID": "Enter an amount in CKB, like 500 or 12.5.",
+  "withdraw.partConfirmTitle": "Withdraw {amount}?",
+  "withdraw.partConfirmBody":
+    "{amount} goes to this address. Your channel closes and reopens with the rest, about " +
+    "{left}, minus small network fees. Chat pauses until it's ready. This cannot be undone.",
+  "withdraw.partConfirmYes": "Withdraw {amount}",
+  "withdraw.part.closing": "Closing your channel…",
+  "withdraw.part.sending": "Sending {amount} to the address…",
+  "withdraw.part.opening": "Reopening your channel with the rest…",
+  "withdraw.part.unknown":
+    "We can't confirm this step yet. Keep this page open: it's checked again, never done twice.",
+  "withdraw.part.done":
+    "Sent {amount} to {address} in transaction {txHash}. Your channel is open again.",
+  "withdraw.part.retry": "Try again",
   "withdraw.confirmTitle": "Close your channel and withdraw?",
   "withdraw.confirmBody":
     "{amount} in your channel goes to this address, minus a small closing fee. This cannot be undone.",
@@ -681,6 +702,16 @@ export const en = {
   "redeem.OPEN_NOT_ONE_WAY":
     "The channel that opened isn't the right kind, so it isn't used. The money stays with your " +
     "keys; contact your reseller.",
+  "redeem.WITHDRAW_BUSY":
+    "A voucher is still being added to your channel. Withdraw once it's done.",
+  "redeem.WITHDRAW_NO_CHANNEL": "You have no open channel to withdraw from.",
+  "redeem.WITHDRAW_PAYMENT_IN_FLIGHT": "A payment is still being confirmed. Try once it's done.",
+  "redeem.WITHDRAW_PART_TOO_SMALL":
+    "That's less than an address can receive (about 61 CKB). Send more, or withdraw everything.",
+  "redeem.WITHDRAW_PART_TOO_LARGE":
+    "That leaves too little to reopen your channel. Leave at least 10 CKB, or withdraw everything.",
+  "redeem.WITHDRAW_SEND_REJECTED": "The network refused the send, so nothing left. Try again.",
+  "redeem.withdrawing": "A withdrawal is under way. Redeem once your channel has reopened.",
   "redeem.OPEN_BELOW_MINIMUM":
     "This voucher is too small to open a channel. The money stays with your keys; contact your " +
     "reseller.",
