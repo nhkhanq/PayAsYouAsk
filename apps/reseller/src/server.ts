@@ -72,12 +72,12 @@ const COUNT_PATTERN = /^\d{1,3}$/;
 const VALUE_USD_PATTERN = /^(\d{1,3})(?:\.(\d{1,2}))?$/;
 const MINT_BATCHES_KEPT = 1000;
 const PUBLIC_PATHS = new Set(["/health", "/v1/redeem", "/v1/redeem-credit", "/v1/gifts"]);
-// The page has no script and loads nothing; its one style element is inline. Its one form posts
-// to the kit itself.
+// The page has no script and loads only the app's fonts from its own origin; its one style element
+// is inline. Its one form posts to the kit itself.
 const PAGE_HEADERS: Readonly<Record<string, string>> = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; " +
+    "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'self'; " +
     "frame-ancestors 'none'",
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
@@ -224,7 +224,7 @@ const sessionCookie = (id: string, maxAgeSec: number): string =>
 const sheetHeaders = (nonce: string): Readonly<Record<string, string>> => ({
   ...PAGE_HEADERS,
   "content-security-policy":
-    `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:; ` +
+    `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:; font-src 'self'; ` +
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 });
 

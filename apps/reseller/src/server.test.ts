@@ -529,7 +529,7 @@ describe("POST /dashboard/vouchers", () => {
     const html = await response.text();
     const codes = html.match(/PAYA(?:-[0-9A-Z]+)+/g) ?? [];
     expect(new Set(codes).size).toBe(3);
-    expect(html.match(/<svg/g)).toHaveLength(3);
+    expect(html.match(/<div class="qr"[^>]*><svg/g)).toHaveLength(3);
     expect(html).toContain("$2.50");
     expect(store.list().map((record) => record.valueUsdCents)).toEqual([250n, 250n, 250n]);
     for (const code of codes) expect(lines.join("\n")).not.toContain(code);
