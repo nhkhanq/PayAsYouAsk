@@ -16,6 +16,11 @@ export type SetupRecord = {
   /** The channels with the reseller before the open was asked; a new one is this setup's. */
   readonly priorChannelIds?: readonly string[];
   readonly channelId?: string;
+  /**
+   * Earlier channels to the reseller this setup closed to the node's own key, so the new channel
+   * opens with their funds too: one channel and one deposit. Set before the first close is asked.
+   */
+  readonly mergedChannelIds?: readonly string[];
   /** Set just before open_channel is asked: from then on a channel may lock the money. */
   readonly openAskedAtMs?: number;
   /** The user stopped this setup; kept so the same transfer resumes it instead of opening again. */
@@ -36,6 +41,7 @@ export type StoredSetupRecord = {
   readonly resellerAddress: string;
   readonly priorChannelIds?: readonly string[];
   readonly channelId?: string;
+  readonly mergedChannelIds?: readonly string[];
   readonly openAskedAtMs?: number;
   readonly isDiscarded?: boolean;
   readonly startedAtMs: number;
@@ -61,6 +67,9 @@ export function toSetupRecord(record: SetupRecord): StoredSetupRecord {
       ? {}
       : { priorChannelIds: [...record.priorChannelIds] }),
     ...(record.channelId === undefined ? {} : { channelId: record.channelId }),
+    ...(record.mergedChannelIds === undefined
+      ? {}
+      : { mergedChannelIds: [...record.mergedChannelIds] }),
     ...(record.openAskedAtMs === undefined ? {} : { openAskedAtMs: record.openAskedAtMs }),
     ...(record.isDiscarded === true ? { isDiscarded: true } : {}),
     startedAtMs: record.startedAtMs,
@@ -146,6 +155,8 @@ export function readSetupRecord(value: unknown): SetupRecord | undefined {
   if (step === "ready" && channelId === undefined) return undefined;
   const priorChannelIds = readPriorChannelIds(fields.priorChannelIds);
   if (priorChannelIds === false) return undefined;
+  const mergedChannelIds = readPriorChannelIds(fields.mergedChannelIds);
+  if (mergedChannelIds === false) return undefined;
   return {
     step,
     txHash,
@@ -157,6 +168,7 @@ export function readSetupRecord(value: unknown): SetupRecord | undefined {
     resellerAddress,
     ...(priorChannelIds === undefined ? {} : { priorChannelIds }),
     ...(channelId === undefined ? {} : { channelId }),
+    ...(mergedChannelIds === undefined ? {} : { mergedChannelIds }),
     ...(openAskedAtMs === undefined ? {} : { openAskedAtMs }),
     ...(isDiscarded === true ? { isDiscarded } : {}),
     startedAtMs,

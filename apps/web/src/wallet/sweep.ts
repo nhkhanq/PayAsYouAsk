@@ -9,7 +9,7 @@ import {
   type Script,
 } from "@payasyouask/fiber";
 import { isOpenUnlisted, type SetupRecord } from "#src/redeem/setup-record.ts";
-import { toCccScript } from "#src/wallet/withdraw-address.ts";
+import { toCccScript, toFiberScript } from "#src/wallet/withdraw-address.ts";
 
 export type SweepRefusalCode =
   "SWEEP_NOTHING_TO_SEND" | "SWEEP_TOO_SMALL" | "SWEEP_CHANNEL_OPENING" | "SWEEP_SETUP_OPENING";
@@ -115,6 +115,15 @@ function signerOf(client: ccc.Client, ckbKey: Uint8Array): ccc.SignerCkbPrivateK
 export async function readOnChainShannons(client: ccc.Client, ckbKey: Uint8Array): Promise<bigint> {
   const { script } = await signerOf(client, ckbKey).getRecommendedAddressObj();
   return client.getCellsCapacity({ script, scriptType: "lock", scriptSearchMode: "exact" });
+}
+
+/** The key's default lock, as Fiber takes a close script. */
+export async function onChainLockScript(client: ccc.Client, ckbKey: Uint8Array): Promise<Script> {
+  const { script } = await signerOf(client, ckbKey).getRecommendedAddressObj();
+  const lock = toFiberScript(script);
+  if (lock === undefined)
+    throw new RangeError("the key's lock has a hash type Fiber does not take");
+  return lock;
 }
 
 export function onChainAddress(client: ccc.Client, ckbKey: Uint8Array): Promise<string> {

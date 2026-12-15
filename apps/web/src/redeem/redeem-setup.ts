@@ -14,6 +14,7 @@ import {
   type KnownChannel,
   type OpenRefusalCode,
   type OpenResult,
+  type Script,
   type UserChannelOps,
 } from "@payasyouask/fiber";
 import type { PageNodeStore } from "#src/node/indexed-db-node-store.ts";
@@ -67,6 +68,8 @@ export type SetupState =
       readonly kind: "working";
       readonly step: SetupStepId;
       readonly isWaitingForNode: boolean;
+      /** An earlier channel is being closed so this voucher joins it in one new channel. */
+      readonly isMerging?: boolean;
       readonly transfer?: SetupTransfer;
     }
   /** "We can't confirm yet": the same transaction or channel is polled again, never redone. */
@@ -104,6 +107,8 @@ export type SetupChainPort = {
   readonly address: (ckbKey: Uint8Array) => Promise<string>;
   readonly onChainShannons: (ckbKey: Uint8Array) => Promise<bigint>;
   readonly readTxStatus: (txHash: string) => Promise<string | undefined>;
+  /** The lock of the node's own key: where an earlier channel closes to before a merge. */
+  readonly lockScript: (ckbKey: Uint8Array) => Promise<Script>;
 };
 
 export type SetupIntervals = {
@@ -132,7 +137,7 @@ export type RedeemSetupPorts = {
     readonly getStatus: () => NodeStatus;
     readonly subscribe: (listener: () => void) => () => void;
   };
-  readonly channelOps: () => Pick<UserChannelOps, "openOneWayChannel" | "listChannels"> | undefined;
+  readonly channelOps: () => ChannelOps | undefined;
   readonly rememberChannel: (channel: KnownChannel) => Promise<void>;
   readonly store: Pick<PageNodeStore, "load" | "loadSetup" | "saveSetup" | "clearSetup">;
   readonly chain: SetupChainPort;
@@ -164,7 +169,10 @@ export type RedeemSetup = {
 };
 
 type ReadyState = Extract<SetupState, { readonly kind: "ready" }>;
-type ChannelOps = Pick<UserChannelOps, "openOneWayChannel" | "listChannels">;
+type ChannelOps = Pick<
+  UserChannelOps,
+  "openOneWayChannel" | "listChannels" | "closeChannel" | "waitForClose"
+>;
 type NodeCheck = "ready" | "wait" | "SETUP_NODE_UNSUPPORTED" | "SETUP_NODE_STOPPED";
 
 const FUNDING_STATES = new Set([
@@ -547,6 +555,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
       refuse("channel", "SETUP_NODE_STOPPED", transfer);
       return;
     }
+    const merging = await mergeEarlier(ops, listed, record, stored.keys.ckbKey, signal);
     const funds = await pollUntil({
       read: () => ports.chain.onChainShannons(stored.keys.ckbKey),
       observe: (shannons) => (shannons >= fundingShannons ? "reached" : "pending"),
@@ -562,14 +571,14 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     }
     // A change cell left by an earlier channel is the user's and is used, so only one is ever
     // kept: a later voucher then funds its channel in full. Never more than the transfer, so
-    // other funds on the key stay there.
+    // other funds on the key stay there, unless earlier channels were closed into this one.
     const usable = funds.lastObserved - FUNDING_FEE_HEADROOM_SHANNONS;
-    const cap = record.amountShannons;
+    const cap = merging.mergedChannelIds === undefined ? record.amountShannons : usable;
     const opened = usable > cap ? cap : usable;
     const funding = opened > fundingShannons ? opened : fundingShannons;
     // Saved before the open and never skipped: after a reload the new channel is found by it.
     const opening = withoutChannelId({
-      ...record,
+      ...merging,
       priorChannelIds: listed.map((channel) => channel.channel_id),
       openAskedAtMs: ports.nowMs(),
     });
@@ -618,6 +627,85 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     setState({ kind: "unknown", step: "channel", transfer });
     await sleep(intervals.resumeDelayMs, signal);
     await pollChannel(ops, tracked, signal);
+  }
+
+  // A voucher added while the user has a channel to this reseller: that channel is closed
+  // cooperatively to the node's own key, and the new one opens with what it held and the
+  // transfer, so the user keeps one channel and one deposit (Fiber 0.10.1 cannot add funds to an
+  // open channel). The funds stay the user's throughout: on the key they are opened again, or
+  // withdrawn by a sweep. A close not confirmed in time is left to finish, never asked again: the
+  // new channel opens with what is on the key, and a later voucher takes the rest.
+  async function mergeEarlier(
+    ops: ChannelOps,
+    listed: readonly Channel[],
+    record: SetupRecord,
+    ckbKey: Uint8Array,
+    signal: AbortSignal,
+  ): Promise<SetupRecord> {
+    const asked = new Set(record.mergedChannelIds);
+    const earlier = listed.filter(
+      (channel) =>
+        !channel.is_acceptor &&
+        (channel.state.state_name === "ChannelReady" ||
+          (asked.has(channel.channel_id) && channel.state.state_name === "ShuttingDown")),
+    );
+    if (earlier.length === 0) return record;
+    const merging: SetupRecord = {
+      ...record,
+      mergedChannelIds: [...new Set([...asked, ...earlier.map((channel) => channel.channel_id)])],
+    };
+    await saveRecoverable(merging);
+    const transfer = transferOf(record);
+    setState({
+      kind: "working",
+      step: "channel",
+      isWaitingForNode: false,
+      isMerging: true,
+      transfer,
+    });
+    const before = await ports.chain.onChainShannons(ckbKey);
+    const closeScript = await ports.chain.lockScript(ckbKey);
+    let isCommitted = false;
+    for (const channel of earlier) {
+      const channelId = channel.channel_id;
+      let outcome: Awaited<ReturnType<ChannelOps["closeChannel"]>>;
+      try {
+        outcome =
+          channel.state.state_name === "ChannelReady"
+            ? await untilAborted(ops.closeChannel({ channelId, closeScript }), signal)
+            : await ops.waitForClose(channelId, { signal });
+      } catch (error) {
+        // Recovered: the channel stays as it is, the user's, and the new one opens beside it.
+        signal.throwIfAborted();
+        logger?.(`merge close ${errorName(error)}`);
+        continue;
+      }
+      const closingTxHash =
+        outcome.outcome === "reached" ? outcome.lastObserved?.shutdown_transaction_hash : undefined;
+      if (closingTxHash === undefined) continue;
+      const commit = await pollUntil({
+        read: () => ports.chain.readTxStatus(closingTxHash),
+        observe: (status) => (status === "committed" ? "reached" : "pending"),
+        intervalMs: intervals.pollIntervalMs,
+        timeoutMs: intervals.channelTimeoutMs,
+        signal,
+        isTransientError: () => true,
+      });
+      if (commit.outcome === "reached") isCommitted = true;
+    }
+    if (isCommitted) {
+      // The indexer may lag the closing transaction: wait for the key to show more than before.
+      await pollUntil({
+        read: () => ports.chain.onChainShannons(ckbKey),
+        observe: (shannons) => (shannons > before ? "reached" : "pending"),
+        intervalMs: intervals.pollIntervalMs,
+        timeoutMs: intervals.fundsTimeoutMs,
+        signal,
+        isTransientError: () => true,
+      });
+    }
+    working("channel", false, transfer);
+    return merging;
   }
 
   async function pollChannel(

@@ -60,8 +60,10 @@ On Android you can install the app from the browser menu (**Add to Home screen**
 You can leave the screen during setup. Progress is saved, and it continues when you come back.
 
 Up to 162 CKB of a voucher is a deposit, not a fee: 100 CKB that your channel keeps and 62 CKB that your wallet keeps
-for transaction fees. Both are yours and come back when you withdraw. A later voucher reuses the 62 CKB, so it keeps back
-only the channel's 100 CKB. A voucher must be worth at least five such deposits to open a channel.
+for transaction fees. Both are yours and come back when you withdraw. The first voucher pays it once. A later voucher
+joins your channel: the app closes the channel you have and opens one holding both, so you keep a single deposit and
+the new voucher adds its full value. Joining takes a few minutes, during which chat waits. A voucher must be worth at
+least five deposits to open a channel.
 
 ### Receive a gift link
 

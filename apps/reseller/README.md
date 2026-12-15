@@ -116,8 +116,7 @@ the voucher's value converted to CKB (rounded up), and nothing more. Out of it t
 100 CKB reserve a one-way channel keeps on the opener's side, and 62 CKB left as the change cell of its funding
 transaction (a cell holds at least 61 CKB; with less left over, the node cannot build that transaction). Both are the
 user's and come back with the withdrawal, so the reseller adds neither: added, every voucher would hand out 162 CKB more
-than was paid for, which buying and withdrawing small vouchers would turn into a profit. A later voucher reuses the change
-cell, so only the first keeps back all 162 CKB. A voucher worth less than five deposits (810 CKB at the rate) answers
+than was paid for, which buying and withdrawing small vouchers would turn into a profit. A later voucher joins the user's channel (the app closes it to the node's own key and opens one with both), so only the first keeps back the deposit. A voucher worth less than five deposits (810 CKB at the rate) answers
 `422 VOUCHER_VALUE_TOO_SMALL` and sends nothing; the dashboard does not make vouchers below that value at the current
 rate, and `POST /v1/vouchers` refuses them with `400 VOUCHER_VALUE_TOO_SMALL` and `minValueUsdCents`. Amounts in answers
 are strings of shannons.

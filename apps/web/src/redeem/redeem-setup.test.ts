@@ -1,4 +1,9 @@
-import { formatVoucherCode, SHANNONS_PER_CKB, VOUCHER_BYTES } from "@payasyouask/core";
+import {
+  formatVoucherCode,
+  SHANNONS_PER_CKB,
+  VOUCHER_BYTES,
+  type PollOutcome,
+} from "@payasyouask/core";
 import type { Channel, ChannelStateName, OpenResult, StoredNode } from "@payasyouask/fiber";
 import { describe, expect, it } from "vitest";
 import type { NodeStatus } from "#src/node/node-runtime.ts";
@@ -23,6 +28,8 @@ const USER_ADDRESS = "ckt1qyqexample";
 const TX_HASH = `0x${"ab".repeat(32)}`;
 const CHANNEL_ID = `0x${"cd".repeat(32)}`;
 const OLD_CHANNEL_ID = `0x${"ef".repeat(32)}`;
+const CLOSE_TX_HASH = `0x${"c1".repeat(32)}`;
+const NODE_LOCK = { code_hash: `0x${"9b".repeat(32)}`, hash_type: "type", args: "0x01" } as const;
 // 50 CKB of value, the 100 CKB reserve and the 62 CKB change cell.
 const AMOUNT_SHANNONS = 212n * SHANNONS_PER_CKB;
 const BALANCE_SHANNONS = 149n * SHANNONS_PER_CKB;
@@ -81,6 +88,13 @@ function channel(
 const opened = (outcome: "reached" | "failed", seen = channel(CHANNEL_ID, "ChannelReady")) =>
   ({ outcome, lastObserved: seen, temporaryChannelId: "0xtemp" }) satisfies OpenResult;
 
+const closed = (outcome: "reached" | "timeout"): PollOutcome<Channel | undefined> => ({
+  outcome,
+  lastObserved: channel(OLD_CHANNEL_ID, outcome === "reached" ? "Closed" : "ShuttingDown", {
+    ...(outcome === "reached" ? { shutdown_transaction_hash: CLOSE_TX_HASH } : {}),
+  }),
+});
+
 type Fakes = {
   readonly status?: NodeStatus;
   readonly record?: SetupRecord;
@@ -88,6 +102,9 @@ type Fakes = {
   readonly resellerRefuse?: ResellerNodeRefusalCode;
   readonly txStatuses?: readonly (string | undefined)[];
   readonly onChainShannons?: bigint;
+  /** Answered in turn instead of `onChainShannons`, then the last one again. */
+  readonly onChainSequence?: readonly bigint[];
+  readonly close?: PollOutcome<Channel | undefined> | Error;
   readonly listings?: readonly (readonly Channel[] | Error)[];
   readonly open?: OpenResult | Error;
   readonly hasNoKeys?: boolean;
@@ -111,6 +128,11 @@ function fakePorts(fakes: Fakes = {}) {
   const calls: string[] = [];
   const saved: SetupRecord[] = [];
   const opens: { fundingShannons: bigint }[] = [];
+  const closes: { channelId: string; closeScript: unknown }[] = [];
+  const nextOnChain = sequence(
+    fakes.onChainSequence ?? [],
+    fakes.onChainShannons ?? AMOUNT_SHANNONS,
+  );
   const remembered: unknown[] = [];
   let status = fakes.status ?? READY;
   let now = 5000;
@@ -163,6 +185,17 @@ function fakePorts(fakes: Fakes = {}) {
         const open = fakes.open ?? opened("reached");
         return open instanceof Error ? Promise.reject(open) : Promise.resolve(open);
       },
+      closeChannel: (input) => {
+        calls.push("closeChannel");
+        closes.push({ channelId: input.channelId, closeScript: input.closeScript });
+        const close = fakes.close ?? closed("reached");
+        return close instanceof Error ? Promise.reject(close) : Promise.resolve(close);
+      },
+      waitForClose: (channelId) => {
+        calls.push(`waitForClose:${channelId}`);
+        const close = fakes.close ?? closed("reached");
+        return close instanceof Error ? Promise.reject(close) : Promise.resolve(close);
+      },
     }),
     rememberChannel: (known) => {
       calls.push("rememberChannel");
@@ -195,8 +228,9 @@ function fakePorts(fakes: Fakes = {}) {
       },
       onChainShannons: () => {
         calls.push("onChainShannons");
-        return Promise.resolve(fakes.onChainShannons ?? AMOUNT_SHANNONS);
+        return Promise.resolve(nextOnChain());
       },
+      lockScript: () => Promise.resolve(NODE_LOCK),
       readTxStatus: (txHash) => {
         calls.push("readTxStatus");
         txReads.push(txHash);
@@ -220,6 +254,7 @@ function fakePorts(fakes: Fakes = {}) {
     calls,
     saved,
     opens,
+    closes,
     remembered,
     txReads,
     releaseSave: () => {
@@ -552,7 +587,7 @@ describe("the channel step", () => {
   it("saves the channels that existed before it opens, then remembers the new one and is ready", async () => {
     const fake = fakePorts({
       record: CHANNEL_RECORD,
-      listings: [[channel(OLD_CHANNEL_ID, "ChannelReady")]],
+      listings: [[channel(OLD_CHANNEL_ID, "Closed")]],
     });
     const setup = createRedeemSetup(fake.ports);
     await setup.resume();
@@ -722,13 +757,71 @@ describe("resuming after the app was reopened", () => {
     expect(setup.getState()).toMatchObject({ kind: "ready", channelId: CHANNEL_ID });
   });
 
-  it("opens a new channel for a second voucher beside an older ready one", async () => {
+  it("closes an older ready channel to the node's own key, then opens one channel with both", async () => {
+    const carried = 300n * SHANNONS_PER_CKB;
+    const fake = fakePorts({
+      record: { ...RECORD, step: "channel" },
+      listings: [[channel(OLD_CHANNEL_ID, "ChannelReady")]],
+      onChainSequence: [AMOUNT_SHANNONS, AMOUNT_SHANNONS + carried],
+    });
+    const setup = createRedeemSetup(fake.ports);
+    await setup.resume();
+    expect(fake.closes).toEqual([{ channelId: OLD_CHANNEL_ID, closeScript: NODE_LOCK }]);
+    expect(fake.txReads).toContain(CLOSE_TX_HASH);
+    expect(fake.calls.indexOf("closeChannel")).toBeLessThan(
+      fake.calls.indexOf("openOneWayChannel"),
+    );
+    expect(fake.saved[0]?.mergedChannelIds).toEqual([OLD_CHANNEL_ID]);
+    expect(fake.opens).toEqual([
+      { fundingShannons: AMOUNT_SHANNONS + carried - FUNDING_FEE_HEADROOM_SHANNONS },
+    ]);
+    expect(setup.getState()).toMatchObject({ kind: "ready", channelId: CHANNEL_ID });
+  });
+
+  it("shows the merge while the older channel closes", async () => {
     const fake = fakePorts({
       record: { ...RECORD, step: "channel" },
       listings: [[channel(OLD_CHANNEL_ID, "ChannelReady")]],
     });
+    const setup = createRedeemSetup(fake.ports);
+    const seen: unknown[] = [];
+    setup.subscribe(() => seen.push(setup.getState()));
+    await setup.resume();
+    expect(seen).toContainEqual(expect.objectContaining({ kind: "working", isMerging: true }));
+  });
+
+  it("opens with what is on the key when the older channel's close is not confirmed in time", async () => {
+    const fake = fakePorts({
+      record: { ...RECORD, step: "channel" },
+      listings: [[channel(OLD_CHANNEL_ID, "ChannelReady")]],
+      close: closed("timeout"),
+    });
     await createRedeemSetup(fake.ports).resume();
-    expect(fake.calls.filter((call) => call === "openOneWayChannel")).toHaveLength(1);
+    expect(fake.closes).toHaveLength(1);
+    expect(fake.opens).toEqual([
+      { fundingShannons: AMOUNT_SHANNONS - FUNDING_FEE_HEADROOM_SHANNONS },
+    ]);
+  });
+
+  it("goes on with a close already asked by waiting for it, never asking again", async () => {
+    const fake = fakePorts({
+      record: { ...RECORD, step: "channel", mergedChannelIds: [OLD_CHANNEL_ID] },
+      listings: [[channel(OLD_CHANNEL_ID, "ShuttingDown")]],
+    });
+    await createRedeemSetup(fake.ports).resume();
+    expect(fake.calls).not.toContain("closeChannel");
+    expect(fake.calls).toContain(`waitForClose:${OLD_CHANNEL_ID}`);
+    expect(fake.calls).toContain("openOneWayChannel");
+  });
+
+  it("opens with no close for an older channel that is not ready", async () => {
+    const fake = fakePorts({
+      record: { ...RECORD, step: "channel" },
+      listings: [[channel(OLD_CHANNEL_ID, "Closed")]],
+    });
+    await createRedeemSetup(fake.ports).resume();
+    expect(fake.calls).not.toContain("closeChannel");
+    expect(fake.opens).toHaveLength(1);
   });
 
   it("shows a ready setup with the channel's balance, changing nothing", async () => {

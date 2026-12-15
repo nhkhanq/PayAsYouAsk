@@ -38,6 +38,10 @@ describe("setup record", () => {
     ["channel with a known channel id", { ...CHANNEL, channelId: CHANNEL_ID }],
     ["ready", READY],
     [
+      "a setup that closed an earlier channel into this one",
+      { ...CHANNEL, mergedChannelIds: [PRIOR_ID] },
+    ],
+    [
       "a stopped setup whose open was asked",
       { ...CHANNEL, channelId: CHANNEL_ID, openAskedAtMs: 7000, isDiscarded: true },
     ],
@@ -67,6 +71,7 @@ describe("setup record", () => {
     ["a ready step without a channel", { ...stored, step: "ready" }],
     ["a malformed channel id", { ...stored, channelId: "0x12" }],
     ["a malformed prior channel id", { ...stored, priorChannelIds: ["0x12"] }],
+    ["a malformed merged channel id", { ...stored, mergedChannelIds: ["0x12"] }],
     ["a malformed reseller key", { ...stored, resellerPubkey: "02ab" }],
     ["a fractional start time", { ...stored, startedAtMs: 1.5 }],
     ["a fractional open time", { ...stored, openAskedAtMs: 1.5 }],

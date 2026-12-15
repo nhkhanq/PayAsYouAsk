@@ -506,6 +506,7 @@ describe("redeem screen: reopened during setup", () => {
       chain: {
         address: unused,
         onChainShannons: unused,
+        lockScript: unused,
         // Never answers, so the screen stays at the transfer step.
         readTxStatus: () => new Promise(() => undefined),
       },

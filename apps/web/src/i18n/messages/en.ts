@@ -610,6 +610,8 @@ export const en = {
   "redeem.working.code": "Checking your code…",
   "redeem.working.transfer": "Waiting for the money to arrive…",
   "redeem.working.channel": "Opening your channel…",
+  "redeem.working.merging":
+    "Adding this voucher to your channel: closing the current one and opening one with both, so you keep a single deposit. This takes a few minutes; your money stays yours throughout.",
   "redeem.waitingForNode": "Waiting for your wallet to be ready…",
   "redeem.onItsWay": "{amount} on its way, not in your channel yet.",
   "redeem.transfer-unknown":

@@ -12,7 +12,7 @@ import {
 import { configuredResellerNode, configuredResellerUrl } from "#src/redeem/reseller-node.ts";
 import { redeemVoucher, type FetchFn } from "#src/reseller-client.ts";
 import { openPageCkbClient } from "#src/wallet/ckb-client.ts";
-import { onChainAddress, readOnChainShannons } from "#src/wallet/sweep.ts";
+import { onChainAddress, onChainLockScript, readOnChainShannons } from "#src/wallet/sweep.ts";
 
 // Transfer: one CKB confirmation, about a minute. Channel: measured 87 s to ChannelReady.
 const PAGE_INTERVALS: SetupIntervals = {
@@ -65,6 +65,7 @@ function createPagePorts(): RedeemSetupPorts {
       address: (ckbKey) => onChainAddress(ckbClient(), ckbKey),
       onChainShannons: (ckbKey) => readOnChainShannons(ckbClient(), ckbKey),
       readTxStatus: async (txHash) => (await ckbClient().getTransaction(txHash))?.status,
+      lockScript: (ckbKey) => onChainLockScript(ckbClient(), ckbKey),
     },
     intervals: PAGE_INTERVALS,
     nowMs: Date.now,
