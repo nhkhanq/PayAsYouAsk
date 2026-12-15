@@ -437,3 +437,12 @@
     grid-template-columns: repeat(4, 1fr);
   }
 }
+
+.amountRow {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.amountRow > :first-child {
+  flex: 1;
+}

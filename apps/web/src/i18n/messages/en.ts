@@ -448,6 +448,7 @@ export const en = {
   "withdraw.amountLabel": "Amount",
   "withdraw.amountPlaceholder": "Everything",
   "withdraw.amountUnit": "CKB",
+  "withdraw.max": "Max",
   "withdraw.amountHint":
     "Leave empty to withdraw everything, deposit included. For part of it, your channel closes " +
     "and reopens with the rest: chat pauses for a few minutes.",

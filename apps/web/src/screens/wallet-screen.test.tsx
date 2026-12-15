@@ -365,6 +365,20 @@ describe("wallet screen: withdraw part of the channel", () => {
     expect(calls).toContain("closeChannel");
   });
 
+  it("fills the whole balance with Max, which withdraws everything", async () => {
+    const fixed = fixedSetup({ kind: "idle" });
+    const { services, calls } = fakeServices({ status: ready });
+    await show({ ...services, setup: fixed.setup });
+    await settle(() => {
+      container.querySelector<HTMLButtonElement>("button[data-action=withdraw-max]")?.click();
+    });
+    const field = container.querySelector<HTMLInputElement>("#withdraw-amount");
+    expect(field?.value).toBe("396.7");
+    await withdrawTo(ADDRESS);
+    expect(fixed.asked).toEqual([]);
+    expect(calls).toContain("closeChannel");
+  });
+
   it("refuses an amount that is not one, sending nothing", async () => {
     const fixed = fixedSetup({ kind: "idle" });
     const { services, calls } = fakeServices({ status: ready });

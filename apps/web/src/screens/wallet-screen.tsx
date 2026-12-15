@@ -286,6 +286,13 @@ function Result(props: {
   );
 }
 
+// The amount as typed into the field: no grouping, no unit, no trailing zeros.
+function plainCkb(shannons: bigint): string {
+  const whole = (shannons / SHANNONS_PER_CKB).toString();
+  const fraction = (shannons % SHANNONS_PER_CKB).toString().padStart(8, "0").replace(/0+$/, "");
+  return fraction === "" ? whole : `${whole}.${fraction}`;
+}
+
 const ADDRESS_HEAD_CHARS = 8;
 const ADDRESS_TAIL_CHARS = 6;
 
@@ -1054,6 +1061,8 @@ function WithdrawSection(props: {
   const setup = services.setup ?? getPageRedeemSetup();
   const setupState = useRedeemSetupState(setup);
   const formRef = useRef<HTMLFormElement>(null);
+  // The amount field stays uncontrolled; Max fills it by mounting it again with the balance.
+  const [amountFill, setAmountFill] = useState({ key: 0, value: "" });
   const [withdraw, setWithdraw] = useState<WithdrawState>({ kind: "idle" });
   const [sweep, setSweep] = useState<SweepState>({ kind: "idle" });
   // Asked before a channel is closed: a close cannot be undone. Without an amount it takes the
@@ -1258,14 +1267,28 @@ function WithdrawSection(props: {
         <label className={styles.label} htmlFor="withdraw-amount">
           {t("withdraw.amountLabel")}
         </label>
-        <Input
-          id="withdraw-amount"
-          name="amount"
-          inputMode="decimal"
-          placeholder={t("withdraw.amountPlaceholder")}
-          autoComplete="off"
-          suffix={t("withdraw.amountUnit")}
-        />
+        <div className={styles.amountRow}>
+          <Input
+            key={amountFill.key}
+            id="withdraw-amount"
+            name="amount"
+            inputMode="decimal"
+            defaultValue={amountFill.value}
+            placeholder={t("withdraw.amountPlaceholder")}
+            autoComplete="off"
+            suffix={t("withdraw.amountUnit")}
+          />
+          <Button
+            data-action="withdraw-max"
+            disabled={inChannelShannons === undefined || isBusy}
+            onClick={() => {
+              if (inChannelShannons === undefined) return;
+              setAmountFill({ key: amountFill.key + 1, value: plainCkb(inChannelShannons) });
+            }}
+          >
+            {t("withdraw.max")}
+          </Button>
+        </div>
         <p className={styles.note}>{t("withdraw.amountHint")}</p>
         <Button type="primary" htmlType="submit" disabled={isBusy}>
           {t("withdraw.submit")}
