@@ -210,7 +210,6 @@
     flex: 1;
     padding-right: var(--space-1);
     overflow-y: auto;
-    scrollbar-width: thin;
   }
 
   .runDock {

@@ -162,6 +162,17 @@ const STORAGE_SHIM = `(function () {
   });
 })();`;
 
+// The preview's scroll bars match the app's frame: slim, round and without arrow buttons. Before
+// the app's own styles, so an app that styles its scroll bars still wins.
+const PREVIEW_SCROLLBARS =
+  "::-webkit-scrollbar{width:10px;height:10px}" +
+  "::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}" +
+  "::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:999px;" +
+  "background:hsl(0 0% 50% / 0.45) padding-box}" +
+  "::-webkit-scrollbar-thumb:hover{background-color:hsl(0 0% 50% / 0.7)}" +
+  "::-webkit-scrollbar-button{display:none;width:0;height:0}" +
+  "@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin}}";
+
 // Errors go to the builder, which shows them and can pay a step to fix them.
 const ERROR_BRIDGE = `(function () {
   function post(kind, message) {
@@ -368,7 +379,9 @@ export function bundleProject(
   };
   const head = [
     `<script>${STORAGE_SHIM}</script>`,
-    ...(options.isPreview ? [`<script>${ERROR_BRIDGE}</script>`] : []),
+    ...(options.isPreview
+      ? [`<script>${ERROR_BRIDGE}</script>`, `<style>${PREVIEW_SCROLLBARS}</style>`]
+      : []),
     `<script type="importmap">${escapeEndTag(JSON.stringify({ imports }), "script")}</script>`,
   ].join("\n");
   return { html: withHead(html, head), problems };
