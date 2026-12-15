@@ -1,7 +1,7 @@
-// Checks on the funding transaction fnn built, before JoyID signs it and before it is submitted.
+// Run before JoyID signs the transaction fnn built, and again before it is submitted.
 import type { CkbJsonRpcTransaction, Script } from "@payasyouask/fiber";
 
-/** `isPlain: false` marks a cell with a type script or data, such as a token or an NFT. */
+/** `isPlain: false`: the cell has a type script or data, such as a token. */
 export type FundingCell = {
   readonly lock: Script;
   readonly capacityShannons: bigint;
@@ -33,8 +33,7 @@ const walletTotal = (cells: readonly FundingCell[], walletLock: Script): bigint 
     .filter((cell) => sameScript(cell.lock, walletLock))
     .reduce((sum, cell) => sum + cell.capacityShannons, 0n);
 
-// What the wallet loses is its inputs minus the change paid back to it; it may not exceed the
-// amount asked plus the fee cap, whatever else the transaction does.
+// Inputs minus the change paid back may not exceed the amount asked plus the fee cap.
 export function checkFundingSpend(input: {
   readonly inputs: readonly FundingCell[];
   readonly outputs: readonly FundingCell[];

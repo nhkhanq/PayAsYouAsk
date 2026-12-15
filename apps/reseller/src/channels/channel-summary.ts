@@ -10,9 +10,7 @@ export type ChannelSummary = {
   /** The kit's side of open and closing user channels; it reaches layer 1 only once a channel is closed. */
   readonly takingsLockedShannons: bigint;
   readonly serviceChannelsReadyCount: number;
-  /** Opening, closing or stale; closed ones are not counted. */
   readonly serviceChannelsNotReadyCount: number;
-  /** Payments in flight on ready channels to the service. */
   readonly serviceInFlightCount: number;
   /** `local_balance` as fnn reports it; whether it includes the channel reserve is not verified. */
   readonly floatShannons: bigint;
@@ -29,9 +27,7 @@ export const OPENING_STATES: ReadonlySet<ChannelStateName> = new Set([
 
 export const normalizePubkey = (pubkey: string): string => pubkey.replace(/^0x/i, "").toLowerCase();
 
-// A user channel is a private one the user's node opened, one-way or (if users must fall back to
-// it) two-way, so it is told by who opened it and that it is private, not by `is_one_way`. A
-// public channel another node opened is not a user's: one-way channels are always private.
+// Told by who opened it and by being private, since a user's channel may also be two-way.
 export function classifyChannel(channel: Channel, servicePubkey: string): ChannelKind {
   if (channel.funding_udt_type_script !== undefined) return "other";
   if (channel.pubkey === normalizePubkey(servicePubkey)) return "service";

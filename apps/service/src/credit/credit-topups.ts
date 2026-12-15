@@ -44,7 +44,6 @@ export type CreditTopUps = {
     readonly accountId: string;
     readonly valueUsdCents: bigint;
     readonly redemptionId: string;
-    /** The caller's address, to limit the unpaid top-ups one caller holds. */
     readonly client?: string;
   }) => Promise<IssueResult>;
   readonly confirm: (paymentHashHex: string) => Promise<ConfirmResult>;
@@ -79,7 +78,6 @@ export function createCreditTopUps(options: {
   readonly capUsdCents: bigint;
   readonly now: () => number;
   readonly randomBytes: (size: number) => Uint8Array;
-  /** Writes the credit file and waits for it; false when the write failed. */
   readonly save: () => Promise<boolean>;
 }): CreditTopUps {
   const { ledger, node, quotes, capUsdCents, now, randomBytes, save } = options;

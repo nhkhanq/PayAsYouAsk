@@ -2,7 +2,7 @@ import { priceFromCost } from "@payasyouask/core";
 import { OPENROUTER_BASE_URL } from "#src/chat/chat-models.ts";
 import type { QuoteEntry, QuoteTable } from "#src/pricing/quote.ts";
 
-/** One fixed clip: its length, size and sound are set here, so every clip of it costs the same. */
+/** One fixed clip, so every clip of it costs the same. */
 export type VideoModel = {
   readonly name: string;
   /** Lowercase, as in `PROVIDER_<NAME>_API_KEY`. */
@@ -12,9 +12,8 @@ export type VideoModel = {
   readonly durationSec: number;
   readonly resolution: string;
   readonly aspectRatio: string;
-  /** Sent only where the model takes it; `undefined` leaves the field out. */
   readonly generateAudio: boolean | undefined;
-  /** The provider's price for one clip: its per-second price times `durationSec`. */
+  /** The per-second price times `durationSec`. */
   readonly costUsdMicros: bigint;
 };
 
@@ -24,10 +23,7 @@ export type OfferedVideoModel = QuoteEntry & {
   readonly connection: { readonly model: VideoModel; readonly providerApiKey: string };
 };
 
-// Per-second prices as OpenRouter's video list (GET /api/v1/videos/models) gave them on
-// 2026-12-14 for the size and sound asked: Grok Imagine Video 1.5 Lite 2 cents a second at 480p;
-// Veo 3.1 Lite $0.05 and Veo 3.1 Fast $0.10 a second at 720p with audio. Not yet confirmed by a
-// paid generation: `smoke:video` compares the billed cost with these.
+// Per-second prices OpenRouter listed on 2026-12-14, not yet confirmed by a paid generation.
 export function openRouterVideo(
   name: string,
   providerModelId: string,
@@ -65,7 +61,7 @@ export const VIDEO_MODELS: readonly VideoModel[] = [
   }),
 ];
 
-/** Every model whose provider has a key. There is no simulated video: without a key, none. */
+/** There is no simulated video: without a provider key, none is offered. */
 export function offeredVideoModels(
   table: readonly VideoModel[],
   providerApiKeys: Readonly<Record<string, string>>,

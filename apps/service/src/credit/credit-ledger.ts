@@ -53,7 +53,6 @@ export type ReserveTopUp =
   | { readonly refuse: "TOO_MANY_UNPAID"; readonly resumesAtMs: number }
   | { readonly wait: "SERVICE_BUSY" };
 
-/** Top-ups issued and not yet paid, held against the cap: per caller and over all callers. */
 export type TopUpLimits = { readonly unpaidPerClient: number; readonly unpaidMax: number };
 
 export type ReserveUse =
@@ -94,7 +93,6 @@ type Use = { readonly accountId: string; readonly priceUsdMicros: bigint };
 
 export function createCreditLedger(options: {
   readonly state?: CreditState;
-  /** Saves after each change; without it the credit lives in memory only. */
   readonly persistence?: { readonly request: () => void };
   readonly limits?: TopUpLimits;
 }): CreditLedger {

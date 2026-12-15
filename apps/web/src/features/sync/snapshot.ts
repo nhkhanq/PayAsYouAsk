@@ -1,6 +1,4 @@
-// What a device syncs: each item with its id and the time it last changed, and the items deleted.
-// Merging keeps the newer copy of each item; a deletion newer than an item removes it everywhere.
-
+// The newer copy of each item wins; a deletion newer than an item removes it everywhere.
 export const SYNC_KINDS = ["chats", "workspaces", "documents", "projects"] as const;
 export type SyncKind = (typeof SYNC_KINDS)[number];
 
@@ -44,7 +42,6 @@ function readItem(value: unknown): SyncItem | undefined {
   return { id, at, data };
 }
 
-/** A snapshot read back from its JSON; anything damaged is dropped rather than trusted. */
 export function readSnapshot(value: unknown): Snapshot | undefined {
   if (!isRecord(value) || value.v !== 1 || !isRecord(value.items)) return undefined;
   const rawItems = value.items;
@@ -71,10 +68,7 @@ export function readSnapshot(value: unknown): Snapshot | undefined {
 const byId = (items: readonly SyncItem[]): Map<string, SyncItem> =>
   new Map(items.map((item) => [item.id, item]));
 
-/**
- * The snapshot both sides agree on, and what this device must change to match it. An item this
- * device synced before and no longer has was deleted here, now.
- */
+/** An item this device synced before and no longer has was deleted here. */
 export function mergeSnapshots(input: {
   readonly local: SyncItems;
   readonly remote: Snapshot;
@@ -129,10 +123,7 @@ export const syncedIdsOf = (snapshot: Snapshot): SyncedIds => {
   };
 };
 
-/**
- * The snapshot cut to fit: the oldest apps go first, then documents, then chats, since an app can
- * be thousands of times larger than a chat. Workspaces are always kept.
- */
+/** Oldest apps go first, then documents, then chats; workspaces are always kept. */
 export function fitSnapshot(
   snapshot: Snapshot,
   sizeOf: (snapshot: Snapshot) => number,

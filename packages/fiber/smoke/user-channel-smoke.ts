@@ -1,5 +1,4 @@
-// Devnet stand-in for the in-page node: the same wrapper over HTTP to an fnn. Prints hashes and
-// statuses only, never an invoice or a preimage. CKB_RPC_URL, if set, mines a block a second.
+// Never prints an invoice or a preimage. CKB_RPC_URL, if set, mines a block a second.
 import process from "node:process";
 import { createFiberRpcClient } from "#src/fiber-rpc-client.ts";
 import { FiberRpcError } from "#src/rpc-error.ts";

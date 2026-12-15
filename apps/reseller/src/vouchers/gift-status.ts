@@ -1,10 +1,7 @@
 import { parseVoucherCode, voucherRecordId } from "@payasyouask/core";
 import type { GiftRecord, VoucherRecord, VoucherStore } from "#src/vouchers/voucher-store.ts";
 
-/**
- * Where a gift link stands. `used` means its voucher was redeemed, by the link or by the giver's
- * own code: the kit does not record which.
- */
+/** `used`: redeemed by the link or by the giver's own code; the kit does not record which. */
 export type GiftState = "waiting" | "redeeming" | "used" | "expired";
 
 export type GiftStatus =
@@ -19,8 +16,7 @@ export type GiftSummary = {
   readonly expiredCount: number;
 };
 
-// As redeeming decides it: only a voucher still issued expires, so a redemption begun in time
-// still finishes after the expiry.
+// Only an issued voucher expires, so a redemption begun in time still finishes.
 function stateOf(gift: GiftRecord, voucher: VoucherRecord | undefined, nowMs: number): GiftState {
   if (voucher === undefined || voucher.state === "issued") {
     return nowMs >= gift.expiresAtMs ? "expired" : "waiting";

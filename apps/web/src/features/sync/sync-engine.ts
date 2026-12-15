@@ -1,5 +1,4 @@
-// One sync: read the sealed snapshot, merge it with this device's items, write the result here, and
-// send it back if it changed. A write that crossed another device's is read again and merged again.
+// A write that crossed another device's is read again and merged again.
 import { openSnapshot, sealSnapshot, SYNC_NONCE_BYTES, type SyncKeys } from "@payasyouask/core";
 import type { FetchFn } from "#src/shared/api/reseller-client.ts";
 import {
@@ -48,7 +47,7 @@ export type SyncEngine = {
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-/** The snapshot as text with its deletions in a fixed order, so two equal snapshots compare equal. */
+/** In a fixed order, so two equal snapshots compare equal. */
 export function snapshotText(snapshot: Snapshot): string {
   const deleted = Object.fromEntries(
     Object.entries(snapshot.deleted).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),

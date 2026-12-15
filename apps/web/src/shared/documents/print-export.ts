@@ -1,5 +1,4 @@
-// A PDF through the browser's own print dialog ("Save as PDF"): it lays out any script, Vietnamese
-// included, with the fonts already on the device, and needs no library.
+// The browser's print dialog lays out any script, Vietnamese included.
 import type { DocumentInput } from "#src/shared/documents/docx-export.ts";
 import type { Block, Inline } from "#src/shared/documents/markdown-blocks.ts";
 

@@ -43,8 +43,7 @@ const PROVIDER_CREDIT_CHECK_MS = 5 * 60_000;
 const CHAT_TIMEOUTS = {
   firstDeltaTimeoutMs: 30_000,
   idleTimeoutMs: 30_000,
-  // A document answer of 4096 tokens from a slow model can take over two minutes, and an app's file
-  // of 12,288 tokens three times that.
+  // An app's file of 12,288 tokens from a slow model can take several minutes.
   answerTimeoutMs: 600_000,
 };
 
@@ -81,12 +80,10 @@ export type ModelSupply = {
   readonly offeredChat: readonly OfferedChatModel[];
   readonly offeredImages: ReturnType<typeof offeredImageModels>;
   readonly isPriceSimulated: boolean;
-  /** Set while the provider credit is too low to take new uses. */
   readonly pausedUntil: (nowMs: number) => number | undefined;
   readonly providerCredit: () => ReturnType<ProviderCreditGuard["state"]> | undefined;
 };
 
-/** What the service sells and who answers it; with OpenRouter, the tables then update themselves. */
 export function createModelSupply(
   config: ServiceConfig,
   logger: Logger,
@@ -98,7 +95,6 @@ export function createModelSupply(
     config.providerApiKeys,
     config.priceMarkupPercent,
   );
-  // What the fixed tables sell: each model, its document and app variants. The catalog adds its own.
   const offeredChatWithDocuments = offeredChatModels(
     withUseVariants(CHAT_MODELS),
     config.providerApiKeys,
@@ -124,8 +120,7 @@ export function createModelSupply(
     },
   });
   const geminiPauses = createPauseBook({ now: nowMs, pauseMs: GEMINI_PAUSE_MS });
-  // A Gemini model is answered by Google with the operator's keys in order, then by OpenRouter.
-  // Its cost is priced from Google's token counts and never counted against the OpenRouter credit.
+  // Google's keys in order, then OpenRouter. Google's cost never counts against OpenRouter credit.
   const withGemini = (
     model: ChatModel,
     route: ChatRoute,
@@ -163,8 +158,7 @@ export function createModelSupply(
       keys: config.geminiApiKeys.length,
     });
   }
-  // Videos are sold on the image path: paid by a hold, settled only once the clip is downloaded.
-  // There is no simulated video, so none is offered while prices are simulated.
+  // Sold on the image path; there is no simulated video, so none while prices are simulated.
   const offeredVideos = isPriceSimulated
     ? []
     : offeredVideoModels(VIDEO_MODELS, config.providerApiKeys, config.priceMarkupPercent);

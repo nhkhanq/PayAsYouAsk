@@ -1,4 +1,3 @@
-// Withdraw: a cooperative close of the user's channel to the address the user names.
 import type { PollOutcome } from "@payasyouask/core";
 import type { Channel, NodeSnapshot, Script, UserChannelOps } from "@payasyouask/fiber";
 
@@ -70,8 +69,7 @@ function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
   });
 }
 
-// Polled again after a pause, never closed a second time; a Closed listing without its
-// transaction hash returns at once, so without the pause the page would poll in a tight loop.
+// Never closed twice. The pause avoids a tight loop on a Closed listing without its hash.
 export async function resumeWithdrawal(input: {
   readonly ops: Pick<UserChannelOps, "waitForClose">;
   readonly channelId: string;

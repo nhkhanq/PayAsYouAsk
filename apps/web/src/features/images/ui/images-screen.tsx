@@ -43,7 +43,6 @@ import { takeHandoff } from "#src/features/workspaces/handoff.ts";
 
 export type ImageServices = {
   readonly session: ImageSession;
-  /** Pictures kept on this device from earlier visits; none when left out. */
   readonly gallery?: ImageGallery;
 };
 
@@ -58,7 +57,6 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
 
 const VIDEO_TYPE = "video/mp4";
 
-/** The name a saved picture gets: its description, made safe, and the type it came in. */
 const imageFileName = (prompt: string, type: string | undefined): string =>
   fileNameOf(prompt, EXTENSIONS[type ?? ""] ?? "png");
 
@@ -102,13 +100,11 @@ function pageServices(): ImageServices {
   return pageImageServices;
 }
 
-/** The element a picture's card is, so the sidebar can bring it into view. */
 export const imageAnchor = (id: string): string => `image-${id}`;
 
 const NO_SAVED: readonly SavedImage[] = [];
 const noSubscribe = (): (() => void) => () => undefined;
 
-/** Kept pictures not on screen from this visit, as items, each with a URL of its styles. */
 function useKeptImages(
   gallery: ImageGallery | undefined,
   shown: readonly ImageItem[],

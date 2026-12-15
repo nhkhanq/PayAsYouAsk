@@ -14,16 +14,11 @@ export type ResellerServerOptions = {
   readonly logger: Logger;
   readonly redeem: RedeemVoucher;
   readonly issue: (input: { count: number; valueUsdCents: bigint }) => Promise<IssueResult>;
-  /** Swaps the giver's own voucher code for a gift code; public, like redeeming. */
   readonly gift: (input: { code: string }) => Promise<MakeGiftResult>;
   /** Where each gift link stands; public, since only a holder of the link knows its code. */
   readonly giftStatus: (codes: readonly string[]) => readonly GiftStatus[];
-  /**
-   * The smallest value a voucher may be made with, in US cents, at the current rate: below it a
-   * voucher cannot pay its own channel deposit. Without it, or with no rate, any value is made.
-   */
+  /** Below this a voucher cannot pay its own channel deposit; without it, any value is made. */
   readonly minVoucherUsdCents?: () => bigint | undefined;
-  /** Without it, `/v1/redeem-credit` does not exist. */
   readonly redeemCredit?: RedeemCredit;
   readonly operatorToken: string;
   /** Without it, no CORS headers are sent and only same-origin pages can call the kit. */
@@ -33,11 +28,8 @@ export type ResellerServerOptions = {
   readonly dashboard: () => DashboardView;
   /** Closes spent or idle user channels and refills float; a pass may take minutes. */
   readonly recycler: Pick<ChannelRecycler, "run" | "state">;
-  /** Signed-in dashboard sessions; a fresh set when left out. */
   readonly sessions?: OperatorSessions;
   readonly loginThrottle?: LoginThrottle;
-  /** Batches made from the dashboard, kept sealed to open again; none kept when left out. */
   readonly batches?: BatchStore;
-  /** Where a voucher stands, for the batch list and sheets. */
   readonly voucherStateOf?: (voucherId: string) => SheetState | undefined;
 };

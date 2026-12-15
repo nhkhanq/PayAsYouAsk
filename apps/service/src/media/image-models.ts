@@ -12,15 +12,10 @@ export type ImageModel = {
   readonly providerName: string;
   readonly providerModelId: string;
   readonly baseUrl: string;
-  /**
-   * The fields below are sent only where the model lists them, so each image is billed at one fixed
-   * variant: `resolution` and `quality` pick it, `outputFormat` the encoding. A model that lists none
-   * picks its own size and format at a single price.
-   */
+  /** Sent only where the model lists them, so each image is billed at one fixed variant. */
   readonly resolution: string | undefined;
   readonly quality: string | undefined;
   readonly outputFormat: "jpeg" | "png" | "webp" | undefined;
-  /** The provider's price for one image of that variant. */
   readonly costUsdMicros: bigint;
 };
 
@@ -30,10 +25,8 @@ export type OfferedImageModel = QuoteEntry & {
   readonly connection: { readonly model: ImageModel; readonly providerApiKey: string } | undefined;
 };
 
-// Per-image prices and accepted fields as OpenRouter's image endpoints list
-// (GET /api/v1/images/models/<id>/endpoints) gave them on 2026-12-13. Only models billed a fixed
-// price per image are offered: a model billed per output token has no cost known before it runs.
-// Each request is confirmed by `smoke:image`, which also compares the billed cost with this one.
+// Prices OpenRouter listed on 2026-12-13. Only a fixed price per image is offered: one per token is
+// not known before it runs.
 export function openRouterImage(
   name: string,
   providerModelId: string,
@@ -89,7 +82,6 @@ export const IMAGE_MODELS: readonly ImageModel[] = [
   openRouterImage("flux-3", "black-forest-labs/flux-3-image", 48_000n, { resolution: "1K" }),
 ];
 
-/** Every model whose provider has a key; the simulated test-image-model only when there is none. */
 export function offeredImageModels(
   table: readonly ImageModel[],
   providerApiKeys: Readonly<Record<string, string>>,

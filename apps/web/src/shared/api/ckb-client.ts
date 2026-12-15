@@ -1,4 +1,3 @@
-// The page's CKB client: testnet, through the same-origin /ckb proxy. Wiring only, so no test.
 import { ccc } from "@ckb-ccc/core";
 
 const CKB_RPC_PATH = "/ckb";

@@ -13,14 +13,12 @@ export type NodeReadStatus = "fresh" | "failed" | "unknown";
 
 export type ChannelMonitorState = {
   readonly status: NodeReadStatus;
-  /** The last channels read successfully, kept through later failures. */
   readonly channels: readonly Channel[] | undefined;
   readonly readAtMs: number | undefined;
   readonly errorCode: string | undefined;
 };
 
 export type ChannelMonitor = {
-  /** One read; what the node answered, refusals and timeouts included, ends up in `state`. */
   readonly poll: () => Promise<void>;
   readonly start: () => void;
   readonly stop: () => void;
@@ -32,7 +30,6 @@ export type Schedule = (tick: () => void, intervalMs: number) => () => void;
 export const isFloatLow = (floatShannons: bigint, thresholdShannons: bigint): boolean =>
   floatShannons <= thresholdShannons;
 
-/** True when the ready channels to the service carry their limit of payments in flight, or none is ready. */
 export const needsParallelChannel = (
   inFlightCount: number,
   readyCount: number,

@@ -1,8 +1,5 @@
-// Signing in to the dashboard: the operator token, typed once into a form, opens a session kept in
-// memory and named by a random cookie. Restarting the kit signs everyone out.
-
+// Sessions live in memory only: restarting the kit signs everyone out.
 export type OperatorSessions = {
-  /** A new session's id, to set as the cookie. */
   readonly create: () => string;
   readonly isValid: (id: string | undefined) => boolean;
   readonly end: (id: string | undefined) => void;
@@ -76,7 +73,6 @@ export function createLoginThrottle(options: {
   };
 }
 
-/** The value of one cookie in a Cookie header, or undefined. */
 export function cookieValue(header: string | undefined, name: string): string | undefined {
   for (const part of (header ?? "").split(";")) {
     const at = part.indexOf("=");

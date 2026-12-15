@@ -16,8 +16,6 @@ export const UNAVAILABLE_RETRY_AFTER_SEC = 5;
 export const UNCONFIRMED_RETRY_AFTER_SEC = 10;
 export const CODE_MAX_LENGTH = 100;
 
-// The page has no script and loads only the app's fonts from its own origin; its one style element
-// is inline. Its one form posts to the kit itself.
 export const PAGE_HEADERS: Readonly<Record<string, string>> = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":

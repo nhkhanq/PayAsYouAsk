@@ -406,7 +406,6 @@ describe("changeApp", () => {
     expect(state.files).toEqual({ "index.html": "<p>red</p>\n" });
     expect(state.steps.map((step) => step.kind)).toEqual(["plan", "edit"]);
     expect(state.steps.at(-1)?.changed).toEqual(["index.html", "old.js"]);
-    // Each run has its own budget: only the change counts against this one.
     expect(state.spentShannons).toBe(CODE_COST);
     expect(asked[0]?.prompt).toContain("Make this change: Make it red");
     expect(asked[0]?.prompt).toContain("<p>old</p>");

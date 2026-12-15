@@ -20,7 +20,6 @@ export function Result(props: {
   readonly tone: Tone;
   readonly "data-state": string;
   readonly "data-code"?: string;
-  /** The transaction the result is about, kept out of the text so the message stays short. */
   readonly "data-tx"?: string;
   readonly children: ReactNode;
 }): JSX.Element {
@@ -41,7 +40,6 @@ export function Result(props: {
 const ADDRESS_HEAD_CHARS = 8;
 const ADDRESS_TAIL_CHARS = 6;
 
-// Enough to recognise the address the user typed, short enough for one line.
 export function shortAddress(address: string): string {
   if (address.length <= ADDRESS_HEAD_CHARS + ADDRESS_TAIL_CHARS + 1) return address;
   return `${address.slice(0, ADDRESS_HEAD_CHARS)}…${address.slice(-ADDRESS_TAIL_CHARS)}`;

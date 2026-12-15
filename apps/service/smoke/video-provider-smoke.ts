@@ -1,6 +1,4 @@
-// One real clip per chosen video model, with what the provider billed against the cost the price is
-// set from. Prints formats, sizes, times and costs only: never the key, prompt or clip.
-// VIDEO_SMOKE_MODELS picks the models (comma-separated); by default only the cheapest one.
+// Billed by the provider: only the cheapest model unless VIDEO_SMOKE_MODELS names others.
 import process from "node:process";
 import { createOpenRouterVideoGenerator } from "#src/media/openrouter-video-generator.ts";
 import type { VideoRoute } from "#src/media/openrouter-video-generator.ts";

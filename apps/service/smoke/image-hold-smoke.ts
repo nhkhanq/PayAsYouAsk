@@ -1,5 +1,4 @@
-// Three real hold payments pinned to the hold channel of GET /v1/routes: delivered, failed, stuck.
-// Opens no channel; prints statuses and balances, never a secret.
+// Makes three real hold payments: delivered, failed, stuck. Never prints a secret.
 import { createHash, randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import process from "node:process";
@@ -428,8 +427,7 @@ async function main(): Promise<void> {
       }
     };
 
-    // A refusal means nothing was sent, so the same invoice may go again on a new route; a lost
-    // reply is followed by reads of get_payment only, never a second send.
+    // Only a refusal means nothing was sent; after a lost reply, get_payment is read, never resent.
     const send = async (invoice: string, router: readonly RouterHop[]): Promise<string> => {
       try {
         await payerClient.sendPaymentWithRouter({ invoice, router });

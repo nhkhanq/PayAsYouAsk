@@ -1,6 +1,4 @@
-// The preview runs a built app in a frame with no origin of its own (sandboxed, never
-// allow-same-origin), served from a page of its own with a policy loose enough for apps to load
-// packages from a CDN. Nothing in it can read this page's wallet or storage.
+// Sandboxed without allow-same-origin: a built app cannot read this page's wallet or storage.
 import { PREVIEW_MESSAGE_SOURCE } from "#src/features/build/bundle.ts";
 
 export const PREVIEW_PAGE = "/preview.html";
@@ -29,7 +27,6 @@ export function readPreviewMessage(data: unknown): PreviewMessage | undefined {
   };
 }
 
-/** Sends the page to the frame once it is ready, and passes on what the frame reports. */
 export function attachPreview(
   host: EventTarget,
   frame: PreviewFrame,
@@ -58,12 +55,12 @@ export type CheckOptions = {
   readonly host: EventTarget;
   readonly createFrame: () => { readonly frame: PreviewFrame; readonly remove: () => void };
   readonly setTimer: (run: () => void, ms: number) => () => void;
-  /** How long errors are still collected after the page loaded. */
+  /** Errors are still collected this long after the page loaded. */
   readonly settleMs: number;
   readonly timeoutMs: number;
 };
 
-/** Runs the page out of sight and gives what went wrong; empty when it ran clean. */
+/** Empty when the page ran clean. */
 export function checkInPreview(html: string, options: CheckOptions): Promise<readonly string[]> {
   return new Promise((resolve) => {
     const errors: string[] = [];
@@ -95,7 +92,6 @@ export function checkInPreview(html: string, options: CheckOptions): Promise<rea
   });
 }
 
-/** The page's own check: a hidden frame of a phone's size, removed once read. */
 export function checkInPagePreview(html: string): Promise<readonly string[]> {
   return checkInPreview(html, {
     host: window,

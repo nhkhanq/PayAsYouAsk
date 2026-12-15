@@ -1,5 +1,4 @@
-// The gift links this person made, kept on this device only: the reseller stores just a hash of
-// each code, so this is the one place a link can be found again.
+// The reseller stores only a hash of each code, so a link can be found again nowhere else.
 import { parseVoucherCode } from "@payasyouask/core";
 
 export const GIFT_LINKS_STORAGE_NAME = "payasyouask-gift-links";
@@ -8,14 +7,13 @@ export const GIFT_LINKS_KEPT = 50;
 
 export type SavedGiftLink = {
   readonly giftCode: string;
-  /** The last characters of the voucher it came from, to tell links apart; never the code. */
+  /** To tell links apart; never the code. */
   readonly voucherEnding: string;
   readonly madeAtMs: number;
   readonly expiresAtMs: number;
 };
 
 export type GiftLinkStore = {
-  /** Newest first; empty when nothing is kept or the saved value is unreadable. */
   readonly load: () => readonly SavedGiftLink[];
   /** False when the browser refused to store it: the link is then only on screen. */
   readonly add: (link: SavedGiftLink) => boolean;

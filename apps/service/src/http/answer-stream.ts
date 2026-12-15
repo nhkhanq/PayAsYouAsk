@@ -77,8 +77,7 @@ export function openAnswerStream(
   };
 }
 
-// Converts a failed answer to an outcome: a 503 before the first delta, else a last error line.
-// Any other error is unexpected and rethrown.
+// A 503 before the first delta, else a last error line; an unexpected error is rethrown.
 export function answerFailed(
   error: unknown,
   stream: AnswerStream,

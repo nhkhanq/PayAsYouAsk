@@ -1,5 +1,4 @@
-// Where each kind of synced item lives on this device: read into a snapshot, and written back with
-// the time it was made, so an item synced in is not taken as a newer local change.
+// Written back with their original times, so a synced item is not taken as a newer change.
 import type { SyncedStore } from "#src/features/chat/chat-history.ts";
 import type { BuilderStore } from "#src/features/build/builder-store.ts";
 import { readSavedProject } from "#src/features/build/builder-store.ts";
@@ -24,7 +23,7 @@ const BIGINT_TAG = "$bigint";
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** A value with its bigints as tagged strings, so it survives JSON. */
+/** Bigints become tagged strings, so the value survives JSON. */
 export function toPlain(value: unknown): unknown {
   return JSON.parse(
     JSON.stringify(value, (_, entry: unknown) =>
@@ -33,7 +32,6 @@ export function toPlain(value: unknown): unknown {
   ) as unknown;
 }
 
-/** The value with its tagged strings turned back into bigints. */
 export function fromPlain(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(fromPlain);
   if (!isRecord(value)) return value;

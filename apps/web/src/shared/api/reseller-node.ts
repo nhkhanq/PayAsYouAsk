@@ -1,4 +1,3 @@
-// The reseller's Fiber node, which the user's node opens its channel to; set when the app is built.
 export type ResellerNode = { readonly pubkey: string; readonly address: string };
 
 export type ResellerNodeRefusalCode =

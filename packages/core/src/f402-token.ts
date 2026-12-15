@@ -1,5 +1,4 @@
-// HMAC-SHA-256 and SHA-256 come from the audited @noble/hashes, which the CKB SDK also depends
-// on, so the token's cryptography is never written by hand.
+// HMAC-SHA-256 and SHA-256 come from the audited @noble/hashes, never written by hand.
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
@@ -19,21 +18,16 @@ export const F402_REFUSAL_CODES = [
 ] as const;
 export type F402RefusalCode = (typeof F402_REFUSAL_CODES)[number];
 
-/** What one token grants, all of it covered by the token's MAC. */
 export type F402TokenFields = {
-  /** 32 bytes: the SHA-256 hash of the invoice's preimage. */
   readonly paymentHash: Uint8Array;
   /** 1 to 64 characters of `A-Z a-z 0-9 . _ : / -`. */
   readonly model: string;
   /** Integer from 0 to 4294967295: the most output tokens the model may produce. */
   readonly outputCapTokens: number;
-  /** From 0 to 2^128 - 1, like a Fiber amount. */
   readonly priceShannons: bigint;
-  /** Safe integer >= 0, milliseconds since the Unix epoch. */
   readonly expiresAtMs: number;
 };
 
-/** A granted request: the token's fields and its identifier as 32 lowercase hex characters. */
 export type F402Grant = F402TokenFields & { readonly tokenId: string };
 
 export type F402Check = { readonly ok: F402Grant } | { readonly refuse: F402RefusalCode };
@@ -46,10 +40,7 @@ export type F402InputErrorCode =
   | "INVOICE_INVALID"
   | "PREIMAGE_INVALID";
 
-/**
- * Thrown for a caller's wrong argument (configuration or programming error), never for anything a
- * client sent. The message names the argument, never its value.
- */
+/** A caller's wrong argument, never a client's input; the message never holds the value. */
 export class F402InputError extends Error {
   override readonly name = "F402InputError";
   readonly code: F402InputErrorCode;
@@ -93,10 +84,7 @@ function assertField(isValid: boolean, field: string): void {
   }
 }
 
-/**
- * Runs before any client input is read. Throws `ROOT_KEY_TOO_SHORT`, or `NOW_INVALID` when `nowMs`
- * is not a safe integer (a NaN would accept an expired token).
- */
+/** Throws when `nowMs` is not a safe integer: a NaN would accept an expired token. */
 export function assertF402CheckInputs(f402RootKey: Uint8Array, nowMs: number): void {
   assertRootKey(f402RootKey);
   if (!Number.isSafeInteger(nowMs)) {
@@ -108,9 +96,8 @@ export function assertF402CheckInputs(f402RootKey: Uint8Array, nowMs: number): v
 }
 
 /**
- * `tokenId` must be 16 fresh bytes from a CSPRNG, or a later paid request looks reused. Set
- * `expiresAtMs` past the invoice's expiry plus the payment time: it bounds the retry, not the
- * payment. Throws `F402InputError` for an argument out of range.
+ * `tokenId`: 16 fresh bytes from a CSPRNG. `expiresAtMs`: past the invoice's expiry plus the
+ * payment time, since it bounds the retry, not the payment.
  */
 export function mintF402Token(
   input: F402TokenFields & {
@@ -173,10 +160,7 @@ function decodeStructure(token: string): { bytes: Uint8Array; macOffset: number 
   return isShapeValid ? { bytes, macOffset: MODEL_OFFSET + modelLength } : undefined;
 }
 
-/**
- * The payment hash a token names, as Fiber spells it (`0x` + 64 hex). Not authenticated: a client
- * holds no root key, so use it only to poll a payment, never as proof of one.
- */
+/** Not authenticated: use it only to poll a payment, never as proof of one. */
 export function readF402TokenPaymentHash(token: string): string | undefined {
   const structure = decodeStructure(token);
   if (structure === undefined) return undefined;
@@ -197,10 +181,7 @@ function decodeFields(bytes: Uint8Array, macOffset: number): F402Grant {
   };
 }
 
-/**
- * Refuses in the order of `F402_REFUSAL_CODES`, so `isTokenUsed` is asked only about an authentic,
- * unexpired, paid token. Throws `F402InputError` only for a bad `f402RootKey` or `nowMs`.
- */
+/** Refuses in the order of `F402_REFUSAL_CODES`; throws only for a bad `f402RootKey` or `nowMs`. */
 export function checkF402Token(input: {
   readonly token: string;
   readonly preimage: Uint8Array;

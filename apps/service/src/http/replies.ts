@@ -55,7 +55,6 @@ export const waitReply = (code: WaitCode): Reply => ({
   headers: { "retry-after": String(RETRY_AFTER_SEC) },
 });
 
-// We cannot quote: nothing was refused about the request, so the client asks again shortly.
 export const rateReply = (code: "RATE_STALE" | "RATE_MISSING"): Reply => ({
   status: 503,
   body: { error: code },
@@ -81,8 +80,6 @@ const CAP_SUBJECT: Readonly<Record<CapRefusalCode, string>> = {
   SERVICE_PAUSED: "Service is paused for a few minutes while its AI provider is topped up.",
 };
 
-// A cap pauses a model or the whole service until the next UTC day, a pause until the next check;
-// nothing was charged.
 export function capReply(code: CapRefusalCode, resumesAtMs: number, nowMs: number): Reply {
   const resumesAt = isoOf(resumesAtMs);
   return {
@@ -96,7 +93,6 @@ export function capReply(code: CapRefusalCode, resumesAtMs: number, nowMs: numbe
   };
 }
 
-// One client holds too many unpaid challenges. Other clients are not affected; nothing was charged.
 export function unpaidReply(resumesAtMs: number, nowMs: number): Reply {
   const resumesAt = isoOf(resumesAtMs);
   return {

@@ -123,7 +123,6 @@ export function PromptTags({
   );
 }
 
-/** An attached file as a chip: its name and size; removable while still in the composer. */
 export function FileChip(props: {
   readonly file: AttachedFile;
   readonly onRemove?: () => void;
@@ -197,12 +196,11 @@ export const hostOfUrl = (url: string): string => {
   try {
     return new URL(url).hostname;
   } catch {
-    // Converted to an outcome: shown as "the page" when the link does not parse.
+    // An unparsable link is shown as "the page".
     return "the page";
   }
 };
 
-/** The skills a question can be researched with before it is sent; each is switched on or off. */
 export function SkillBar({
   skills,
   quotes,

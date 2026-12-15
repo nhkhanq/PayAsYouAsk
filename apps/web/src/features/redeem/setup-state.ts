@@ -9,10 +9,7 @@ import type { ResellerNodeRefusalCode } from "#src/shared/api/reseller-node.ts";
 import type { SetupRecord } from "#src/shared/node/setup-record.ts";
 import type { RedeemUnavailableCode } from "#src/shared/api/reseller-client.ts";
 
-/**
- * Kept back from the transfer as the funding transaction's change cell and fee: with 1 CKB left,
- * fnn 0.10.1 refused on testnet ("can not create change cell, left capacity=0.99999645").
- */
+/** With 1 CKB left for the change cell, fnn 0.10.1 refused on testnet. */
 export const FUNDING_FEE_HEADROOM_SHANNONS = CHANGE_CELL_ALLOWANCE_SHANNONS;
 // The reserve stays on the user's side and cannot be spent, so a channel needs more than it.
 export const MIN_FUNDING_SHANNONS = ONE_WAY_CHANNEL_RESERVE_SHANNONS + 1n;
@@ -54,11 +51,6 @@ export type WithdrawPartRefusalCode =
   /** The chain rejected the send: nothing went out, and trying again signs it again. */
   | "WITHDRAW_SEND_REJECTED";
 
-/**
- * A withdrawal of part of the channel, shown in place of a redemption. `closing`: the channel is
- * closing to the node's key; `sending`: the amount is on its way; `opening`: the rest goes back
- * into a channel.
- */
 export type WithdrawalView = {
   readonly amountShannons: bigint;
   readonly address: string;
@@ -72,7 +64,6 @@ export type WithdrawPartInput = {
   readonly address: string;
 };
 
-/** What the user can do after a refusal: enter a code, or try the saved step again. */
 export type SetupNextAction = "form" | "retry" | "none";
 
 export type SetupTransfer = { readonly amountShannons: bigint; readonly isRateSimulated: boolean };
@@ -83,10 +74,7 @@ export type SetupState =
       readonly kind: "working";
       readonly step: SetupStepId;
       readonly isWaitingForNode: boolean;
-      /**
-       * Earlier channels were closed so this voucher joins them in one new channel; until it is
-       * ready, the balance is on its way to it. `carriedShannons`: what they held, when known.
-       */
+      /** `carriedShannons`: what the closed channels held, when known. */
       readonly isMerging?: boolean;
       readonly carriedShannons?: bigint;
       readonly transfer?: SetupTransfer;
@@ -104,7 +92,6 @@ export type SetupState =
       readonly step: SetupStepId;
       readonly code: SetupRefusalCode;
       readonly next: SetupNextAction;
-      /** Whether the user may stop the saved setup and start again with a code. */
       readonly canDiscard: boolean;
       readonly transfer?: SetupTransfer;
       readonly withdrawal?: WithdrawalView;
@@ -120,15 +107,7 @@ export type SetupState =
 
 export type ReadyState = Extract<SetupState, { readonly kind: "ready" }>;
 
-/**
- * While a merge moves the balance into a new channel, what to show for it: the balance is in no
- * ready channel then, and reads as zero. Undefined when no merge is under way.
- */
-/**
- * The balance to show: while a merge moves it into a new channel it is in no ready channel, so
- * the channels read zero; what the closed channels held is shown instead, the same funds, never
- * added to a channel still listed.
- */
+/** While a merge runs no channel is ready: shows what the closed ones held, never added twice. */
 export function shownBalance(
   channelsShannons: bigint | undefined,
   state: SetupState,
@@ -138,7 +117,6 @@ export function shownBalance(
   return channelsShannons !== undefined && channelsShannons > carried ? channelsShannons : carried;
 }
 
-/** The withdrawal of part of the channel a state shows, if any. */
 export function withdrawalOf(state: SetupState): WithdrawalView | undefined {
   return "withdrawal" in state ? state.withdrawal : undefined;
 }

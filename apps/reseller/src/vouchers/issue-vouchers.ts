@@ -9,7 +9,6 @@ export const VOUCHER_MAX_VALUE_USD_CENTS = 10_000n;
 export type IssueRefusalCode = "VOUCHER_COUNT_INVALID" | "VOUCHER_VALUE_INVALID";
 
 export type IssuedVoucher = {
-  /** Shown once to the operator; the store keeps only the id. */
   readonly code: string;
   readonly voucherId: string;
   readonly valueUsdCents: bigint;

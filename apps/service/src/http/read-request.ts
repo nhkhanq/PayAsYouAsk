@@ -20,8 +20,7 @@ export async function readBody(
   return Buffer.concat(chunks);
 }
 
-// A use is priced at its model's prompt cap, so a longer prompt is refused before anything is
-// charged.
+// A use is priced at its model's prompt cap, so a longer prompt is refused before any charge.
 export function parseChatRequest(
   body: Buffer,
   promptMaxBytesOf: (model: string) => number = () => PROMPT_MAX_BYTES,
@@ -30,7 +29,6 @@ export function parseChatRequest(
   try {
     parsed = JSON.parse(body.toString("utf8"));
   } catch {
-    // Not JSON is a client error, answered as BODY_INVALID.
     return "BODY_INVALID";
   }
   if (typeof parsed !== "object" || parsed === null) return "BODY_INVALID";
@@ -39,7 +37,6 @@ export function parseChatRequest(
   return isPromptWithinCap(prompt, promptMaxBytesOf(model)) ? { model, prompt } : "PROMPT_TOO_LONG";
 }
 
-/** The image's shape, if the body names one; part of the body, so bound to its request hash. */
 export function aspectRatioOf(body: Buffer): ImageAspectRatio | undefined | "BODY_INVALID" {
   const parsed: unknown = JSON.parse(body.toString("utf8"));
   const value =

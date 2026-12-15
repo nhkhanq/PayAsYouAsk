@@ -3,19 +3,12 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { convertUsdCentsToShannons, SHANNONS_PER_CKB } from "#src/price-conversion.ts";
 import { VOUCHER_BYTES, VoucherInputError } from "#src/voucher-code.ts";
 
-// Kept on the opener's side of a one-way channel and returned to it at close (Fiber docs,
-// unidirectional channels).
+// Returned to the opener when the channel closes.
 export const ONE_WAY_CHANNEL_RESERVE_SHANNONS = 100n * SHANNONS_PER_CKB;
-// The user's node funds its channel from the transfer, and fnn refuses to build a funding
-// transaction whose change is too small for a cell: a cell holds at least 61 CKB, and 62 is the
-// documented allowance with fees (ckb-docs capacity.md:26, intro-to-wallets.mdx:49). The change
-// stays on the user's key and comes back with the withdrawal.
+// A cell holds at least 61 CKB; 62 is the documented allowance with fees (capacity.md:26).
 export const CHANGE_CELL_ALLOWANCE_SHANNONS = 62n * SHANNONS_PER_CKB;
 
-// What a first redemption keeps back on the user's side: the reserve in the channel and the change
-// cell on the node's key. Both are the user's and come back with the withdrawal, so it is a
-// deposit taken from the voucher's value, never added by the reseller: added, every voucher would
-// hand out 162 CKB more than was paid for.
+// The user's own: taken from the voucher's value and returned with the withdrawal.
 export const SETUP_DEPOSIT_SHANNONS =
   ONE_WAY_CHANNEL_RESERVE_SHANNONS + CHANGE_CELL_ALLOWANCE_SHANNONS;
 // The smallest voucher that can open a channel: five deposits, so the deposit is at most a fifth.

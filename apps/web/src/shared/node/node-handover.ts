@@ -1,6 +1,4 @@
-// Moves the in-page node between windows of the same browser: an installed app and a tab, or two
-// tabs. Only one may run it (single-tab-lock.ts); the window opened last asks for it, and the one
-// running it stops, which frees the lock.
+// Only one window may run the node: the one opened last asks, and the running one stops.
 import { useSyncExternalStore } from "react";
 import type { NodeRuntime } from "#src/shared/node/node-runtime.ts";
 
@@ -45,7 +43,6 @@ export function useHandoverState(): HandoverState {
   );
 }
 
-/** In the window running the node: stop it when another window asks for it. */
 export function listenForHandover(runtime: NodeRuntime): void {
   if (isListening) return;
   isListening = true;
@@ -62,7 +59,7 @@ function waitUntilFree(lockName: string): Promise<unknown> {
   return navigator.locks.request(lockName, { mode: "exclusive" }, () => Promise.resolve());
 }
 
-/** Asks the window running the node to stop, then starts it here by reloading. */
+/** Reloads the page to start the node here. */
 export function takeNodeHere(lockName: string): void {
   if (state === "taking") return;
   setState("taking");

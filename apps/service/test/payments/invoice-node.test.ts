@@ -3,8 +3,7 @@ import { createFiberRpcClient, FiberRpcError, isOutcomeUnknown } from "@payasyou
 import { describe, expect, it } from "vitest";
 import { createFiberInvoiceNode } from "#src/payments/invoice-node.ts";
 
-// Reply shapes follow the recorded fnn 0.10.1 fixtures NEW_INVOICE_SHA256 and GET_INVOICE_OPEN
-// (packages/fiber/test/fixtures/fnn-0-10-1.ts), with the payment hash of the preimage given here.
+// Reply shapes follow the recorded fnn 0.10.1 fixtures.
 const PREIMAGE = new Uint8Array(32).fill(7);
 const PAYMENT_HASH_HEX = `0x${createHash("sha256").update(PREIMAGE).digest("hex")}`;
 const INVOICE_ADDRESS = "fibd1000000001testinvoice";

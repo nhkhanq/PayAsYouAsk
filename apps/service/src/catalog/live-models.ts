@@ -14,14 +14,12 @@ import type { ImageRoute } from "#src/media/openrouter-image-generator.ts";
 import type { QuoteEntry } from "#src/pricing/quote.ts";
 
 /**
- * The tables every part of the service reads a model from. The updater changes them in place, so a
- * model added or repriced is quoted, charged and served everywhere at once. A route is never taken
- * away: a use already paid for a model that leaves the list can still be answered.
+ * Changed in place by the updater. A route is never removed, so a use already paid is still
+ * answered.
  */
 export type LiveTables = {
   readonly chatPrices: Map<string, QuoteEntry>;
   readonly imagePrices: Map<string, QuoteEntry>;
-  /** Chat and image prices together, for the quote list. */
   readonly allPrices: Map<string, QuoteEntry>;
   readonly chatRoutes: Map<string, ChatRoute>;
   readonly imageRoutes: Map<string, ImageRoute>;
@@ -46,7 +44,6 @@ export type CatalogChange = {
 };
 
 export type ModelCatalogUpdater = {
-  /** Reads OpenRouter's lists and applies them; a list that cannot be read changes nothing. */
   readonly refresh: () => Promise<void>;
   /** Takes a model off sale when one use billed more than its price was set from. */
   readonly recordChatCost: (name: string, costUsd: number) => void;
@@ -57,7 +54,6 @@ const usdToMicros = (costUsd: number): bigint => BigInt(Math.ceil(costUsd * 1e6 
 
 export function createModelCatalogUpdater(options: {
   readonly tables: LiveTables;
-  /** OpenRouter's API root. Its lists are public: no key is sent. */
   readonly baseUrl: string;
   readonly providerApiKey: string;
   readonly markupPercent: number;
@@ -74,10 +70,7 @@ export function createModelCatalogUpdater(options: {
   readonly onChange: (kind: "chat" | "image", change: CatalogChange) => void;
   readonly onDisabled: (name: string, billedUsdMicros: bigint, costUsdMicros: bigint) => void;
   readonly onError: (message: string, error: unknown) => void;
-  /**
-   * One tiny paid request to a chat model before it is first offered: a model that refuses its
-   * fields or bills past its price is never sold. Curated models are not probed.
-   */
+  /** Run once before a model is first offered: one that bills past its price is never sold. */
   readonly probeChat: (model: ChatModel) => Promise<boolean>;
   readonly onProbeFailed: (name: string) => void;
 }): ModelCatalogUpdater {
@@ -258,10 +251,7 @@ export function createModelCatalogUpdater(options: {
 
 const PROBE_CAP_TOKENS = 16;
 
-/**
- * Sends one short request as the model would be sold, capped at 16 tokens, and passes it when the
- * answer is a 200 with at most that many output tokens and a billed cost within the listed prices.
- */
+/** Passes a model that answers 16 tokens at most, billed within its listed price. */
 export function createChatProbe(options: {
   readonly providerApiKey: string;
   readonly fetch: typeof fetch;

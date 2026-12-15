@@ -1,6 +1,4 @@
-// Sealed sync snapshots, one file per record, named by the SHA-256 of the record's token. The service
-// cannot open a snapshot: the key that seals it never leaves the device. A write names the version it
-// replaces, so two devices writing at once cannot silently overwrite each other.
+// A write names the version it replaces, so two devices cannot overwrite each other.
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SYNC_ID_PATTERN } from "@payasyouask/core";

@@ -170,7 +170,6 @@ function useOpenedDocument(documents: DocumentStore | undefined): SavedDocument 
   return useSyncExternalStore(documents?.subscribe ?? noSubscribe, read, read);
 }
 
-/** The documents finished on this device: open one again, or delete it after asking. */
 function DocumentList({ documents }: { readonly documents: DocumentStore }): JSX.Element | null {
   const { t, locale } = useI18n();
   const saved = useDocuments(documents);
@@ -229,7 +228,6 @@ function DocumentList({ documents }: { readonly documents: DocumentStore }): JSX
   );
 }
 
-/** A finished document opened again: read it, download it as Word or PDF. */
 function DocumentView(props: {
   readonly document: SavedDocument;
   readonly documents: DocumentStore;
@@ -503,7 +501,6 @@ function AgentProgress(props: {
   );
 }
 
-/** The run waits: the next step needs more than was approved. Says how much, and asks. */
 function AskMoreCard(props: {
   readonly agent: PageAgent;
   readonly state: AgentState;
@@ -541,7 +538,6 @@ function AskMoreCard(props: {
   );
 }
 
-/** A stopped run with parts left: what they should cost, and a button to write them. */
 function ResumeCard({ agent }: { readonly agent: PageAgent }): JSX.Element | null {
   const { t } = useI18n();
   const left = agent.remaining();

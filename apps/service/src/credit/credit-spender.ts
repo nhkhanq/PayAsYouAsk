@@ -39,7 +39,7 @@ export function createCreditSpender(options: {
   readonly ledger: CreditLedger;
   readonly prices: QuoteTable;
   readonly budget?: UsageBudget;
-  /** How long a use holds its cap unit; a use served later is still counted. */
+  /** A use served later is still counted. */
   readonly holdMs: number;
   readonly now: () => number;
   readonly randomBytes: (size: number) => Uint8Array;

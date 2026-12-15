@@ -76,8 +76,7 @@ describe("runAgent", () => {
   });
 
   it("never starts a step whose highest price could pass the budget", async () => {
-    // 5 CKB ceiling, 12 CKB budget: the plan (2 paid) and one step (2 paid) fit; 4 + 5 = 9 fits,
-    // so a third is asked; 6 + 5 = 11 fits; 8 + 5 = 13 does not.
+    // 5 CKB ceiling, 12 budget, 2 paid each: 4 + 5 and 6 + 5 fit, 8 + 5 does not.
     const { ports, prompts } = fakePorts(5n * CKB, (prompt) =>
       paid(prompt.includes("You plan") ? PLAN : "result"),
     );

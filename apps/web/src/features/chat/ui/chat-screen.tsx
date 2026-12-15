@@ -242,9 +242,7 @@ export function ChatScreen({
     void researchThenSend(services.tools, toolQuotes, skills, deliver);
   };
 
-  // Each use is paid and attached as a file, as one picked by hand; the question goes after.
-  // A use that does not end done keeps the question in the box, and the tool window shows that
-  // use: a payment not confirmed yet is checked again there, never paid twice.
+  // The question goes only after the paid use is done; an unconfirmed one is checked, never repaid.
   const researchThenSend = async (
     runner: ToolRunner,
     quotes: readonly ToolQuote[],

@@ -1,5 +1,4 @@
-// What the model catalog would offer now, read from OpenRouter's public lists: no key is sent and
-// nothing is billed. Prints each model with its provider id and price at the default markup.
+// Reads OpenRouter's public lists only: no key is sent and nothing is billed.
 import process from "node:process";
 import { priceFromCost, formatUsdMicrosAsCents } from "@payasyouask/core";
 import { CHAT_MODELS, chatCostAtCapUsdMicros, OPENROUTER_BASE_URL } from "#src/chat/chat-models.ts";

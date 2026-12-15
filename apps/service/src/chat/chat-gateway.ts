@@ -11,7 +11,6 @@ export type ChatRoute = {
 };
 
 export type AnswerSink = {
-  /** Called once, before the first delta is written. */
   readonly begin: (isSimulated: boolean) => void;
   readonly write: (delta: string) => void;
 };
@@ -32,10 +31,7 @@ export type ChatGateway = {
   ) => Promise<ChatAnswer>;
 };
 
-/**
- * `ANSWER_UNAVAILABLE`: nothing was written, so the same paid request can be sent again.
- * `ANSWER_INTERRUPTED`: part of an answer was written, or the caller went away.
- */
+/** `ANSWER_UNAVAILABLE`: nothing was written, so the same paid request can be sent again. */
 export type ChatAnswerErrorCode = "ANSWER_UNAVAILABLE" | "ANSWER_INTERRUPTED" | "MODEL_NOT_OFFERED";
 
 export class ChatAnswerError extends Error {

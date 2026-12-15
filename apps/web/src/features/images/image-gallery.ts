@@ -1,5 +1,4 @@
-// The pictures delivered on this device, kept in IndexedDB so a reload or a new session never loses
-// one that was paid for. IndexedDB, not localStorage: a picture is a blob of a megabyte or so.
+// IndexedDB, not localStorage: a picture is a blob of a megabyte or so.
 import type { Receipt } from "#src/shared/payments/payment.ts";
 
 export type SavedImage = {
@@ -8,15 +7,12 @@ export type SavedImage = {
   readonly prompt: string;
   readonly createdAtMs: number;
   readonly blob: Blob;
-  /** The picture's MIME type, which names the file it is saved as. */
   readonly imageType: string;
   readonly receipt?: Receipt;
-  /** The workspace it was made in; absent in Personal. */
   readonly workspaceId?: string;
 };
 
 export type ImageGallery = {
-  /** Newest first; empty until the first read finishes. */
   readonly list: () => readonly SavedImage[];
   readonly save: (image: SavedImage) => Promise<void>;
   readonly remove: (id: string) => Promise<void>;
@@ -30,7 +26,6 @@ const STORE = "images";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-/** A saved picture read back, or undefined when the entry is not one this app wrote. */
 export function readSavedImage(value: unknown): SavedImage | undefined {
   if (!isRecord(value)) return undefined;
   const { id, model, prompt, createdAtMs, blob, imageType } = value;

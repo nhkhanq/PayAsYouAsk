@@ -40,7 +40,6 @@ const sheetHeaders = (nonce: string): Readonly<Record<string, string>> => ({
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 });
 
-/** The voucher file's key for a code: the same one redeeming reads. */
 function recordIdOf(code: string): string {
   const parsed = parseVoucherCode(code);
   return "ok" in parsed ? voucherRecordId(parsed.ok) : "";
@@ -62,7 +61,6 @@ const mintPage = (status: number, title: string, text: string): Reply => ({
   headers: PAGE_HEADERS,
 });
 
-/** The operator's side: the dashboard page with its sign-in and batches, its JSON, and recycling. */
 export function dashboardRoutes(options: ResellerServerOptions): Route {
   const { logger } = options;
   const madeBatches = new Set<string>();
@@ -213,7 +211,6 @@ export function dashboardRoutes(options: ResellerServerOptions): Route {
         id: batch,
         createdAtMs: Date.now(),
         valueUsdCents: value,
-        // The full record ids, as the voucher file keys them, so each code's state can be read.
         voucherIds: result.ok.map((voucher) => recordIdOf(voucher.code)),
         sealed: sealCodes(
           result.ok.map((voucher) => voucher.code),

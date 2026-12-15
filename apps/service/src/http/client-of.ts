@@ -4,8 +4,7 @@ import type { Logger } from "#src/logging/logger.ts";
 
 export type ClientOf = (request: IncomingMessage, logger: Logger) => string | undefined;
 
-// The caller's address, the key for the unpaid-challenge limit. Behind a trusted proxy, the last
-// value of its header: earlier values come from the client and could be anything.
+// Only the header's last value: earlier ones come from the client and could be anything.
 export function createClientOf(clientAddressHeader: string | undefined): ClientOf {
   let hasWarnedHeaderMissing = false;
   let hasWarnedLocalPeer = false;

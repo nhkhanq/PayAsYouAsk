@@ -19,7 +19,6 @@ export class KeyFileError extends Error {
 const KEY_PATTERN = /^(?:0x)?([0-9a-fA-F]{64})$/;
 const GROUP_OR_OTHER_BITS = 0o077;
 
-/** Returns the voucher wallet's secp256k1 key as `0x` and 64 lowercase hex characters. */
 export function readVoucherWalletKey(path: string): string {
   let text: string;
   try {

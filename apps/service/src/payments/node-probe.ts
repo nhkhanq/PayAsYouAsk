@@ -38,8 +38,7 @@ export function createNodeInfoProbe(options: NodeInfoProbeOptions): NodeProbe {
         signal: AbortSignal.timeout(options.timeoutMs),
       });
       if (!response.ok) return "unreachable";
-      // Any JSON-RPC reply, even an error, shows the node answers: this does not depend on the
-      // params shape fnn accepts for node_info.
+      // Any JSON-RPC reply, even an error, shows the node answers.
       return isJsonRpcReply(await response.json()) ? "reachable" : "unreachable";
     } catch (error) {
       // A probe reports what it saw instead of throwing; a timeout is "we can't confirm yet".

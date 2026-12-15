@@ -12,14 +12,12 @@ export function formatGiftLink(appOrigin: string, giftCode: string): string {
   return `${appOrigin}/${GIFT_ROUTE_HASH}/${giftCode}`;
 }
 
-/** Returns the code in its canonical form, checked locally; nothing is sent anywhere. */
 export function parseGiftFragment(hash: string): GiftFragment {
   return parseCodeFragment(hash, "gift");
 }
 
 function parseCodeFragment(hash: string, wanted: "gift" | "redeem"): GiftFragment {
-  // Split as parseRoute splits: the code is only the path segment after "#/gift/", and a query
-  // or anything after it is not part of the code.
+  // The code is only the path segment after "#/gift/".
   const [route, raw = ""] = (hash.replace(/^#\/?/, "").split("?")[0] ?? "").split("/");
   if (route !== wanted || raw === "") return { refuse: "GIFT_CODE_MISSING" };
   let decoded: string;
@@ -38,10 +36,7 @@ const REDEEM_ROUTE_HASH = routeHref("redeem");
 
 type LinkWindow = Pick<Window, "location" | "history" | "addEventListener">;
 
-/**
- * A printed voucher's QR code opens `#/redeem/<code>`: the code goes to the redeem screen in
- * memory and leaves the address bar. Read now and at every later link.
- */
+/** The code of a printed QR (`#/redeem/<code>`) leaves the address bar at once. */
 export function listenForRedeemLinks(
   target: LinkWindow,
   pending: { readonly set: (code: string) => void },

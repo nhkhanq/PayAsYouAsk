@@ -490,8 +490,7 @@ describe("GET /dashboard and /v1/dashboard", () => {
   });
 });
 
-// The dashboard's own logic, not the voucher file: written in memory, which also keeps these tests
-// off a disk that refuses fsync (Windows).
+// In memory, so these tests run on a disk that refuses fsync (Windows).
 const IN_MEMORY: VoucherFileWriter = () => Promise.resolve();
 
 describe("POST /dashboard/vouchers", () => {
@@ -677,8 +676,7 @@ describe("logging and CORS", () => {
 });
 
 describe("POST /v1/gifts", () => {
-  // The atomic writer flushes the directory, which some systems refuse; these tests are about
-  // the routes, not the flush.
+  // The atomic writer flushes the directory, which some systems refuse.
   const plainWrite: VoucherFileWriter = (path, body) => {
     writeFileSync(path, body);
     return Promise.resolve();

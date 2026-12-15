@@ -1,11 +1,8 @@
-// Waits until the user's node can pay again: connected, and its tab in front (a hidden tab pauses
-// it). Used before sending again a payment that never left the wallet.
 import type { NodeRuntime } from "#src/shared/node/node-runtime.ts";
 
 export type WhenReadyOptions = {
-  /** How long to wait for the node at most. */
   readonly timeoutMs: number;
-  /** How long it must stay ready before a payment is tried: a reconnect may still be settling. */
+  /** A reconnect may still be settling. */
   readonly settleMs: number;
 };
 
@@ -16,7 +13,6 @@ const isReady = (runtime: Pick<NodeRuntime, "getStatus">): boolean => {
   return "phase" in status && status.phase === "ready";
 };
 
-/** True once the node has stayed ready for `settleMs`; false when that does not happen in time. */
 export function whenNodeReady(
   runtime: Pick<NodeRuntime, "getStatus" | "subscribe">,
   options: WhenReadyOptions = WHEN_READY_DEFAULTS,

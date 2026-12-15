@@ -33,11 +33,7 @@ export const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
 export const FREE_TRY_REPLAY_MS = 600_000;
 export const MAX_FREE_TRY_REPLAYS = 10_000;
 
-/**
- * A free try refused for a reason that paying solves (tries used up, or a model that is not free).
- * With `Pay-If-Not-Free: 1` the request goes on as a paid one; without it, it is refused and holds
- * nothing, so a client that only wanted a free try never takes a cap unit.
- */
+/** `Pay-If-Not-Free: 1` turns this refusal into a paid request; without it nothing is held. */
 type PayInstead = { readonly code: FreeTryRefusalCode; readonly resumesAtMs: number };
 
 const PAY_HINT = "To pay for it instead, send it again with Pay-If-Not-Free: 1.";
@@ -110,7 +106,6 @@ export function createTakeFreeTry(free: FreeTries, now: () => number): TakeFreeT
     maxEntries: MAX_FREE_TRY_REPLAYS,
   });
 
-  // Takes one free try and serves it. A refusal that paying solves comes back as `payInstead`.
   const freeTry = async (
     deviceHash: string,
     chatRequest: ChatRequest,
@@ -143,9 +138,7 @@ export function createTakeFreeTry(free: FreeTries, now: () => number): TakeFreeT
     }
   };
 
-  // Kept per Idempotency-Key: a served try (a retry gets FREE_TRY_ALREADY_SERVED), and a paid
-  // challenge given instead (`shouldKeepNotFree`), so its retry is never served free while that
-  // challenge holds its unit. Any other refusal or an error is decided again.
+  // A paid challenge given instead is kept too, so its retry is never served free.
   return (deviceId, chatRequest, request, response, logger) => {
     if (!DEVICE_ID_PATTERN.test(deviceId)) {
       return Promise.resolve(bodyRefusal("FREE_TRY_DEVICE_INVALID"));

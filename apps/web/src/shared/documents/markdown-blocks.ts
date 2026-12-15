@@ -1,6 +1,4 @@
-// The Markdown a model writes, read into the few blocks a Word or PDF file needs. Anything not
-// understood stays as plain text, so no answer is ever lost from a file.
-
+// Anything not understood stays as plain text, so no part of an answer is lost.
 export type Inline = {
   readonly text: string;
   readonly bold?: true;
@@ -149,7 +147,6 @@ export function parseMarkdown(markdown: string): Block[] {
           continue;
         }
         if (startsBlock(current, lines[at + 1])) break;
-        // A line that runs on from an item belongs to it.
         items[items.length - 1] = `${items.at(-1) ?? ""} ${current.trim()}`;
         at += 1;
       }
@@ -166,7 +163,6 @@ export function parseMarkdown(markdown: string): Block[] {
 export const plainText = (inlines: readonly Inline[]): string =>
   inlines.map((inline) => inline.text).join("");
 
-/** A file name from a title: letters and digits kept, accents and spaces made safe. */
 export function fileNameOf(title: string, extension: string): string {
   const base = title
     .normalize("NFD")
@@ -181,7 +177,6 @@ export function fileNameOf(title: string, extension: string): string {
 
 const TITLE_MAX_LENGTH = 80;
 
-/** A document title from what was asked: its first line, cut at a word. */
 export function documentTitleOf(prompt: string): string {
   const line = prompt.trim().split("\n")[0]?.trim() ?? "";
   if (line.length <= TITLE_MAX_LENGTH) return line === "" ? "PayAsYouAsk" : line;

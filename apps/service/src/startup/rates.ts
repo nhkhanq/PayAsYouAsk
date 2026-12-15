@@ -16,7 +16,6 @@ export type Rates = {
   readonly isRateSimulated: boolean;
 };
 
-/** The CKB rate, read now and then on an interval from the configured sources. */
 export function createRates(config: ServiceConfig, logger: Logger, nowMs: () => number): Rates {
   const configuredSources: RateSource[] = config.rateSources.map((source, index) =>
     createHttpRateSource({

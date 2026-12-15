@@ -36,7 +36,6 @@ export type CloseDecision = { readonly close: CloseReason } | { readonly refuse:
 /** `closing`: we can't confirm yet. `closedNotCooperative`: closed, but not by our request. */
 export type CloseOutcome = "closed" | "closing" | "closedNotCooperative" | "refusedByNode";
 
-/** `feeRateUnknown`: no ready channel to the service to copy the commission from. */
 export type RefillResult =
   | "notNeeded"
   | "off"
@@ -50,7 +49,6 @@ export type RefillResult =
 export type RecycleReport = {
   readonly node: NodeReadStatus;
   readonly closes: Readonly<Record<CloseOutcome, number>>;
-  /** Null when the node could not be read or the kit was stopping. */
   readonly refill: RefillResult | null;
 };
 
@@ -79,8 +77,7 @@ const CLOSE_POLL_INTERVAL_MS = 5000;
 // shutdown_channel's documented default, set because the README asks for it without force (:358).
 const CLOSE_FEE_RATE_SHANNONS_PER_KW = 1000n;
 
-// list_channels balances leave out the reserve (fiber-v0.10.1/docs/public-nodes.md:45-52, :269),
-// so the user's whole `remote_balance` is spendable.
+// list_channels balances already leave out the reserve (public-nodes.md:45-52).
 export function decideClose(channel: Channel, policy: RecyclePolicy, nowMs: number): CloseDecision {
   if (classifyChannel(channel, policy.servicePubkey) !== "user" || !channel.is_one_way) {
     return { refuse: "RECYCLE_NOT_USER_CHANNEL" };

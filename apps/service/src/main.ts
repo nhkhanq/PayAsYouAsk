@@ -124,7 +124,6 @@ function main(): void {
     served: servedTokens,
     persistence: tokenWriter,
   });
-  // TODO(#14): probe through the Fiber RPC client's nodeInfo once it is merged.
   const probeNode = createNodeInfoProbe({
     url: config.fiberRpcUrl,
     timeoutMs: NODE_PROBE_TIMEOUT_MS,

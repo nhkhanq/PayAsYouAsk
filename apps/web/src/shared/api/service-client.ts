@@ -14,18 +14,12 @@ export type ChatQuote = {
 
 export const AUTO_MODEL = "auto";
 
-/**
- * The service sells each chat model again under this suffix for a long document: a larger answer
- * cap, priced at that cap and bound in the token like any other.
- */
+/** The model's variant with a larger answer cap, for a long document. */
 export const DOCUMENT_SUFFIX = ":doc";
 
 export const isDocumentModel = (model: string): boolean => model.endsWith(DOCUMENT_SUFFIX);
 
-/**
- * The service sells some chat models again under this suffix for building apps: a prompt that
- * carries the project's files and a larger answer cap, priced at both caps.
- */
+/** The model's variant with larger prompt and answer caps, for building apps. */
 export const APP_SUFFIX = ":app";
 
 export const isAppModel = (model: string): boolean => model.endsWith(APP_SUFFIX);

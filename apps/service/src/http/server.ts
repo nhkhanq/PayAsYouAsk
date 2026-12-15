@@ -26,23 +26,17 @@ export type ServiceServerOptions = ChatOptions & {
   readonly logger: Logger;
   readonly probeNode: NodeProbe;
   readonly images?: ImageJobs;
-  /** Every model that can be quoted, for `GET /v1/quotes`. */
   readonly quotes?: QuoteBook;
-  /** Without it, `/operator/spending` does not exist. */
   readonly operator?: OperatorOptions;
-  /** Lowercase header a trusted proxy sets to the caller's address; unset, the TCP peer is it. */
+  /** Lowercase; unset, the TCP peer is the caller. */
   readonly clientAddressHeader?: string;
   readonly now?: () => number;
   readonly healthProbeTimeoutMs?: number;
-  /** Without it, `GET /v1/routes` does not exist. */
   readonly channelRoutes?: () => Promise<ChannelRoutesResult>;
-  /** Checks every chat and image prompt before anything is charged; without it, none is checked. */
+  /** Without it, no prompt is checked before it is charged. */
   readonly moderation?: Moderation;
-  /** Without it, the `/v1/shares` routes do not exist. */
   readonly shares?: ShareStore;
-  /** Without it, `/v1/sync` does not exist. */
   readonly sync?: SyncOptions;
-  /** Without it, the `/v1/tools` routes do not exist. */
   readonly tools?: ToolsOptions;
 };
 

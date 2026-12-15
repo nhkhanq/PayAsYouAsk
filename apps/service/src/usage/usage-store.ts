@@ -82,10 +82,7 @@ export function loadUsageState(path: string): UsageState {
   return state;
 }
 
-/**
- * Writes a temp file then renames it, so a crash leaves the old file or the new one. Asynchronous,
- * so a large file never blocks requests; the caller runs one write at a time (see usage-writer.ts).
- */
+/** The caller runs one write at a time. */
 export async function saveUsageState(path: string, state: UsageState): Promise<void> {
   const newest = Object.keys(state.days).sort().at(-1);
   const kept = Object.entries(state.days).filter(([day]) => {

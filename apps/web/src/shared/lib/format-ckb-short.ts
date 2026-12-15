@@ -10,16 +10,15 @@ export function formatCkbShort(shannons: bigint): string {
 }
 
 export type CkbParts = {
-  /** Whole CKB with thousands grouped, or "< 0.01" for dust. */
+  /** "< 0.01" for dust. */
   readonly whole: string;
-  /** The two decimals with their point, empty for dust. */
+  /** Empty for dust. */
   readonly fraction: string;
   readonly unit: "CKB";
   /** Every shannon, for a title or a screen reader. */
   readonly exact: string;
 };
 
-/** The short amount in parts, so the whole CKB can be set larger than its decimals. */
 export function ckbParts(shannons: bigint): CkbParts {
   const short = formatCkbShort(shannons).replace(/ CKB$/, "");
   const point = short.startsWith("<") ? -1 : short.lastIndexOf(".");

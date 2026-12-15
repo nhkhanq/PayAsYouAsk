@@ -61,7 +61,6 @@ export { queryIn, urlIn };
 export function ToolDialog(props: {
   readonly runner: ToolRunner;
   readonly quote: ToolQuote | undefined;
-  /** The message being written, read for a link or a search. */
   readonly initialText?: string;
   readonly onAttach: (file: { readonly name: string; readonly content: string }) => void;
   readonly onClose: () => void;

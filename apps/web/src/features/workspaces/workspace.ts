@@ -1,5 +1,4 @@
-// A workspace: a named space for one field of work, kept in this browser. Its instructions and notes
-// travel at the start of every paid message sent in it, inside the prompt the user pays for.
+// Instructions and notes travel inside every prompt, so the user pays for them.
 import { PROMPT_MAX_BYTES, promptByteLength } from "@payasyouask/core";
 
 export const PERSONAL_ID = "personal";
@@ -10,29 +9,26 @@ export const DOMAIN_MAX_CHARS = 60;
 export const AGENT_NAME_MAX_CHARS = 30;
 export const ROLE_MAX_CHARS = 400;
 export const STARTER_MAX_CHARS = 200;
-/** The context may take at most half of a message, so the user always has the other half. */
+/** So the user always has the other half of a message. */
 export const CONTEXT_MAX_BYTES = PROMPT_MAX_BYTES / 2;
 
-/** What an agent can do besides answering: run a paid web tool first, or draw charts in its answers. */
 export const SKILLS = ["web-search", "summarize-page", "charts"] as const;
 export type SkillId = (typeof SKILLS)[number];
 
-/** How an answer asks for a chart; the app draws a ```chart block it can read and shows any other. */
+/** The app shows any ```chart block it cannot read as plain text. */
 export const CHART_INSTRUCTION =
   'When numbers are compared or change over time, add one ```chart block of JSON: {"type":"bar" or ' +
   '"line","title":"...","labels":["..."],"series":[{"name":"...","values":[1,2]}]}, one value per label.';
 
-/** Where an agent's request goes: answered in chat, or handed to the screen that makes the thing. */
 export type AgentOpens = "chat" | "build" | "images" | "agent";
 
 export type WorkspaceAgent = {
   readonly id: string;
   readonly name: string;
   readonly role: string;
-  /** Asked of this model when the service sells it; otherwise of the model picked in chat. */
+  /** Used when the service sells it; otherwise the model picked in chat. */
   readonly model?: string;
   readonly opens?: AgentOpens;
-  /** For an agent that opens Images: the picture's shape. */
   readonly aspectRatio?: string;
   readonly skills?: readonly SkillId[];
 };
@@ -40,16 +36,15 @@ export type WorkspaceAgent = {
 export type Workspace = {
   readonly id: string;
   readonly name: string;
-  /** Kept from earlier versions and synced as it is; no screen shows it. */
+  /** From earlier versions; synced as it is, shown on no screen. */
   readonly icon: string;
   readonly domain: string;
   readonly instructions: string;
   readonly notes: string;
   readonly agents: readonly WorkspaceAgent[];
   readonly starters: readonly string[];
-  /** The most this workspace's uses may cost in one local day, price plus fee. */
+  /** Price plus fee, per local day. */
   readonly dailyBudgetShannons?: bigint;
-  /** Answers about markets carry a "Not investment advice" note. */
   readonly isFinance?: boolean;
   readonly templateId?: string;
   readonly createdAtMs: number;
@@ -72,7 +67,6 @@ export const PERSONAL: Workspace = {
 export const isPersonal = (workspace: Pick<Workspace, "id">): boolean =>
   workspace.id === PERSONAL_ID;
 
-/** The workspace an item belongs to: its own if it still exists, otherwise Personal. */
 export function workspaceIdOf(
   itemWorkspaceId: string | undefined,
   known: readonly Pick<Workspace, "id">[],
@@ -89,10 +83,7 @@ export const CONTEXT_END = "\n[/Workspace]\n\n";
 const line = (label: string, text: string): string =>
   text.trim() === "" ? "" : `\n${label}: ${text.trim()}`;
 
-/**
- * The text sent before the user's message: the workspace's instructions and notes, and the role of
- * the agent the message names. Empty in Personal, and for a workspace with nothing to say.
- */
+/** Empty in Personal and for a workspace with nothing to say. */
 export function workspaceContext(workspace: Workspace, agent?: WorkspaceAgent): string {
   if (isPersonal(workspace)) return "";
   const hasCharts = skillsOf(workspace, agent).includes("charts");
@@ -106,7 +97,6 @@ export function workspaceContext(workspace: Workspace, agent?: WorkspaceAgent): 
   return `${CONTEXT_START}${workspace.name}]${body}${CONTEXT_END}`;
 }
 
-/** The named agent's skills; with no agent named, every skill of the workspace's agents. */
 export function skillsOf(workspace: Workspace, agent?: WorkspaceAgent): readonly SkillId[] {
   const owned = agent === undefined ? workspace.agents : [agent];
   return SKILLS.filter((skill) => owned.some((entry) => entry.skills?.includes(skill) === true));
@@ -115,13 +105,11 @@ export function skillsOf(workspace: Workspace, agent?: WorkspaceAgent): readonly
 export const contextBytes = (workspace: Workspace, agent?: WorkspaceAgent): number =>
   promptByteLength(workspaceContext(workspace, agent));
 
-/** The workspace's context with its longest agent role: the most any of its messages carries. */
 export function largestContextBytes(workspace: Workspace): number {
   const sizes = [undefined, ...workspace.agents].map((agent) => contextBytes(workspace, agent));
   return Math.max(...sizes);
 }
 
-/** The prompt with the context in front, cut so the whole stays within `maxBytes`. */
 export function withContext(context: string, prompt: string, maxBytes: number): string {
   if (context === "") return prompt;
   const room = maxBytes - promptByteLength(prompt) - promptByteLength(CONTEXT_END);
@@ -137,14 +125,13 @@ export function withContext(context: string, prompt: string, maxBytes: number): 
   return `${cut}${CONTEXT_END}${prompt}`;
 }
 
-/** What the user sent, without the context a workspace put in front. */
 export function withoutContext(prompt: string): string {
   if (!prompt.startsWith(CONTEXT_START)) return prompt;
   const end = prompt.indexOf(CONTEXT_END);
   return end < 0 ? prompt : prompt.slice(end + CONTEXT_END.length);
 }
 
-/** The agent a message names with "@Name", the longest name first; undefined when none. */
+/** The longest name wins; undefined when no agent is named. */
 export function mentionedAgent(
   text: string,
   agents: readonly WorkspaceAgent[],
@@ -176,7 +163,6 @@ export type WorkspaceProblem =
 
 const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} &'.-]*$/u;
 
-/** The first thing that stops a draft from being saved, or undefined when it can be. */
 export function workspaceProblem(draft: WorkspaceDraft): WorkspaceProblem | undefined {
   const name = draft.name.trim();
   if (name === "") return "NAME_MISSING";
@@ -238,7 +224,6 @@ function readAgent(value: unknown): WorkspaceAgent | undefined {
 const strings = (value: unknown): readonly string[] | undefined =>
   Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
 
-/** A workspace read back from storage, or undefined when the entry is damaged. */
 export function readWorkspace(value: unknown): Workspace | undefined {
   if (!isRecord(value)) return undefined;
   const { id, name, icon, domain, instructions, notes, createdAtMs, updatedAtMs } = value;

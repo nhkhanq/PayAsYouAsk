@@ -1,5 +1,4 @@
-// One image at a time: quote, hold invoice, pay, held while it is made, then delivered and
-// charged, or not charged and released. A paid hold is only ever polled, never sent again.
+// A paid hold is only ever polled, never sent again.
 import { formatF402Authorization, readF402TokenPaymentHash } from "@payasyouask/core";
 import type {
   Channel,
@@ -25,7 +24,7 @@ import type {
 } from "#src/features/images/image-client.ts";
 import type { ImageAspectRatio } from "#src/features/images/aspect-ratio.ts";
 
-/** Downloads of a paid image tried before it waits for Check again. */
+/** Tries before a paid image waits for Check again. */
 const FETCH_ATTEMPTS = 4;
 
 export type ImageStatus =
@@ -41,7 +40,6 @@ export type ImageStatus =
   | "refused"
   | "price-changed";
 
-/** Why the hold was released: the service's reason, or the payment failing on the way. */
 export type NotChargedCause = NotChargedReason | "PAYMENT_FAILED";
 
 export type ImageItem = {
@@ -49,13 +47,11 @@ export type ImageItem = {
   readonly model: string;
   readonly prompt: string;
   readonly status: ImageStatus;
-  /** Price plus fee: what stays held in the user's channel until the outcome is known. */
   readonly holdShannons?: bigint;
   readonly notCharged?: NotChargedCause;
   readonly refusal?: string;
   readonly receipt?: Receipt;
   readonly imageUrl?: string;
-  /** The delivered picture's MIME type, which names the file it is saved as. */
   readonly imageType?: string;
   readonly isSimulated: boolean;
 };
@@ -83,7 +79,7 @@ export type ImageSessionPorts = {
   readonly readStatus: (paymentHash: string) => Promise<ImageJobStatus>;
   readonly fetchImage: (paymentHash: string, authorization: string) => Promise<ImageContent>;
   readonly showImage: (image: Blob) => string;
-  /** Keeps a delivered picture on this device, so a reload never loses one that was paid for. */
+  /** So a reload never loses a picture that was paid for. */
   readonly keepImage?: (item: ImageItem, image: Blob) => void;
   readonly holdRoute: () => Promise<PinnedRoute | undefined>;
   readonly pay: (input: PayInput) => Promise<LifecyclePayResult>;
@@ -118,7 +114,7 @@ type Pending = {
   readonly priceUsdMicros: bigint;
   readonly priceShannons: bigint;
   readonly feeShannons: bigint;
-  /** Sent, or reported by the node: from then on it is polled, never sent again. */
+  /** From then on the payment is polled, never sent again. */
   isSent: boolean;
   preimageHex?: string;
   receipt?: Receipt;
@@ -209,8 +205,7 @@ export function createImageSession(ports: ImageSessionPorts): ImageSession {
     if (preimageHex === undefined || receipt === undefined) return;
     const authorization = formatF402Authorization({ token: record.token, preimageHex });
     let content = await ports.fetchImage(record.paymentHash, authorization);
-    // Paid, and the service may still be confirming its own settle: asked again shortly, and
-    // never shown as lost, since downloads with the preimage can be repeated.
+    // Paid: the service may still be settling, and downloads can be repeated with the preimage.
     for (let attempt = 1; attempt < FETCH_ATTEMPTS; attempt += 1) {
       if (!("refuse" in content) || content.refuse !== "IMAGE_NOT_DELIVERED") break;
       await ports.sleep(intervals.statusPollMs);

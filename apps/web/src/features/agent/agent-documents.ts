@@ -1,5 +1,3 @@
-// The documents the agent finished, kept in this browser so a new run or a reload never loses one:
-// each can be opened again and downloaded as Word or PDF.
 import type { SyncedStore } from "#src/features/chat/chat-history.ts";
 
 export type SavedDocument = {
@@ -8,23 +6,19 @@ export type SavedDocument = {
   readonly goal: string;
   readonly markdown: string;
   readonly createdAtMs: number;
-  /** What the run paid, every step together. */
   readonly spentShannons: bigint;
-  /** The workspace the run was made in; absent in Personal. */
   readonly workspaceId?: string;
 };
 
 export type DocumentStore = {
-  /** Newest first. */
   readonly list: () => readonly SavedDocument[];
   readonly save: (document: Omit<SavedDocument, "createdAtMs">) => void;
   readonly remove: (id: string) => void;
-  /** The document shown on the Agent screen, if one is open. */
   readonly opened: () => SavedDocument | undefined;
   readonly open: (id: string) => void;
   readonly close: () => void;
   readonly subscribe: (listener: () => void) => () => void;
-  /** For sync: every document as stored, and documents written back with their own times. */
+  /** Written back with their own times. */
   readonly sync?: SyncedStore;
 };
 

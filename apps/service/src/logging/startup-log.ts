@@ -1,4 +1,3 @@
-/** Fields of the "service started" line: which models and rate are simulated, never a key. */
 export function startupLogFields(input: {
   readonly host: string;
   readonly port: number;

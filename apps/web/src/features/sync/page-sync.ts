@@ -1,5 +1,3 @@
-// Sync on this page: at start, every minute while the page is shown, when it is shown again, and a
-// few seconds after a chat, document or workspace changes. It can be turned off on this device.
 import { syncKeysOf } from "@payasyouask/core";
 import { useSyncExternalStore } from "react";
 import { getPageDocumentStore } from "#src/features/agent/agent-documents.ts";

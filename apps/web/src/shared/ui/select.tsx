@@ -23,12 +23,9 @@ type SelectProps = {
   readonly isLabelShown?: boolean;
   readonly placement?: "up" | "down";
   readonly name?: string;
-  /** A small chip that fits a toolbar row. */
   readonly isCompact?: boolean;
 };
 
-// A listbox of our own instead of the browser's select, keyboard first: arrows, Home, End,
-// Enter, Escape and type-ahead.
 export function Select(props: SelectProps): JSX.Element {
   const { options, value, onChange } = props;
   const { t } = useI18n();

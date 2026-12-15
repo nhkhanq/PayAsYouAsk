@@ -22,7 +22,7 @@ export type ServiceConfig = {
   readonly providerCreditFloorUsdMicros: bigint;
   readonly rateSources: readonly RateSourceConfig[];
   readonly providerApiKeys: Readonly<Record<string, string>>;
-  /** Google keys that answer Gemini models directly, tried in order; empty: OpenRouter answers. */
+  /** Tried in order; empty: OpenRouter answers Gemini models too. */
   readonly geminiApiKeys: readonly string[];
   /** Unset: prompts are not checked before they are charged. */
   readonly moderation?: ModerationConfig;
@@ -31,9 +31,7 @@ export type ServiceConfig = {
   /** Simulated: a placeholder for the price of one large voucher until voucher sizes are set. */
   readonly creditCapUsdCents: bigint;
   readonly creditFile: string;
-  /** Where shared apps are kept, one file each, until they expire. */
   readonly shareDir: string;
-  /** Where sealed sync snapshots are kept. */
   readonly syncDir: string;
   readonly topUpLimits: TopUpLimits;
   readonly usageLimits: LedgerLimits;
@@ -41,8 +39,8 @@ export type ServiceConfig = {
   readonly toolDailyCap: number;
   readonly operatorToken?: string;
   /**
-   * Header a trusted proxy in front of the service sets to the caller's address, lowercase. Unset:
-   * the TCP peer is the caller. Only its last value is used, the one the nearest proxy appended.
+   * Set by a trusted proxy to the caller's address, lowercase; only its last value is used. Unset:
+   * the TCP peer is the caller.
    */
   readonly clientAddressHeader?: string;
   readonly secretValues: readonly string[];
@@ -51,7 +49,6 @@ export type ServiceConfig = {
 export type ModelCatalogConfig = {
   readonly autoUpdate: boolean;
   readonly refreshMs: number;
-  /** Model names or OpenRouter ids never offered, the defaults included. */
   readonly blocked: ReadonlySet<string>;
 };
 
@@ -59,7 +56,6 @@ export type ModerationConfig = { readonly baseUrl: string; readonly providerApiK
 
 export type RateSourceConfig = {
   readonly url: string;
-  /** Path to the USD price of one CKB in the JSON answer, as `ckb.usd`. */
   readonly fieldPath: readonly string[];
 };
 
@@ -91,8 +87,7 @@ const RATE_REFRESH_SEC_RANGE = { min: 5, max: 3600 };
 const DEFAULT_QUOTE_VALID_SEC = 60;
 const QUOTE_VALID_SEC_RANGE = { min: 5, max: 3600 };
 const DEFAULT_RESELLER_FEE_PPM = 100_000;
-// It pays the provider's top-up fee, the CKB rate moving before the CKB is sold, free tries and
-// images the provider billed but that were not delivered.
+// Covers the provider's top-up fee, CKB rate moves, free tries and undelivered images.
 const DEFAULT_PRICE_MARKUP_PERCENT = 20;
 const PRICE_MARKUP_PERCENT_MAX = 300;
 const RATE_SOURCE_VARIABLES = [
@@ -112,8 +107,7 @@ const DEFAULT_UNPAID_TOPUPS_PER_CLIENT = 20;
 const DEFAULT_UNPAID_TOPUPS_MAX = 10_000;
 const OPERATOR_TOKEN_MIN_LENGTH = 32;
 const MAX_CAP = 1_000_000;
-// The default of five free tries is the product promise but can be set by environment; the caps
-// below are placeholders until real prices exist.
+// Placeholders until real prices exist, except the five free tries, which are a product promise.
 const DEFAULT_FREE_TRIES_PER_DEVICE_PER_DAY = 5;
 const DEFAULT_FREE_TRY_DAILY_CAP = 200;
 const DEFAULT_MODEL_DAILY_CAP = 500;
@@ -123,9 +117,7 @@ const DEFAULT_TOOL_DAILY_CAP = 1000;
 const DEFAULT_GLOBAL_DAILY_CAP = 1000;
 // Enough for a person retrying or opening a few tabs; low enough that one client cannot fill a cap.
 const DEFAULT_UNPAID_CHALLENGES_PER_CLIENT = 10;
-// An HTTP header name (RFC 9110 token).
 const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-// Bounds the table of device hashes kept for the day.
 const MAX_DEVICES_PER_DAY = 100_000;
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9._/-]{1,64}$/;
 const DEFAULT_MODERATION_BASE_URL = "https://api.openai.com/v1";
@@ -172,8 +164,7 @@ function readRpcUrl(env: Env, hasToken: boolean): string {
   return value;
 }
 
-// The variable was named L402_ROOT_KEY before the scheme was renamed F402: a deployment that
-// still sets only the old name keeps the same key, so tokens it already issued stay valid.
+// The variable's name before the scheme became F402: tokens already issued stay valid.
 const LEGACY_ROOT_KEY_VARIABLE = "L402_ROOT_KEY";
 
 function readRootKey(env: Env): { readonly hex: string; readonly bytes: Uint8Array } {
@@ -381,8 +372,7 @@ function readUsageLimits(
   env: Env,
   providerApiKeys: Readonly<Record<string, string>>,
 ): LedgerLimits {
-  // A free try is served without a quote, so its model must be one that is priced and answered.
-  // By default the first offered model: the cheapest provider model, or the simulated one.
+  // Served without a quote, so its model must be one that is priced and answered.
   const offered = offeredChatModels(CHAT_MODELS, providerApiKeys, 0).map((model) => model.name);
   const freeTryModel = optional(env, "FREE_TRY_MODEL") ?? offered[0] ?? "";
   if (!MODEL_NAME_PATTERN.test(freeTryModel) || !offered.includes(freeTryModel)) {

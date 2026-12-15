@@ -1,7 +1,4 @@
-// One paid tool use at a time, as a chat message is paid: asked for an invoice, checked against the
-// shown price and the limits, counted as spent, paid by the user's node, then run with the paid
-// token. A timeout is "can't confirm yet": only the same invoice is ever paid again, and only when
-// the node never reported it.
+// Only the same invoice is ever paid again, and only when the node never reported it.
 import {
   checkSpendingLimits,
   formatF402Authorization,
@@ -64,7 +61,6 @@ export type ToolRunPorts = {
   readonly readBalanceShannons: () => Promise<bigint | undefined>;
   readonly spending: SpendingStore;
   readonly workspace: () => Workspace;
-  /** A chat message is being paid: one payment at a time from this page. */
   readonly isChatBusy: () => boolean;
   readonly nowMs: () => number;
   readonly newId: () => string;
@@ -79,7 +75,6 @@ export type ToolRunner = {
   readonly run: (quote: ToolQuote, input: Readonly<Record<string, string>>) => Promise<void>;
   /** Polls the same payment, or runs the paid call again; never asks for a second invoice. */
   readonly checkAgain: () => Promise<void>;
-  /** Clears a settled use; refused while one is being paid or run. */
   readonly reset: () => boolean;
 };
 
@@ -361,6 +356,5 @@ export function createToolRunner(ports: ToolRunPorts): ToolRunner {
   };
 }
 
-/** A paid tool use not settled yet: the page holds its payment until it is. */
 export const isToolBusy = (state: ToolRunState): boolean =>
   IN_FLIGHT.has(state.status) || UNSETTLED.has(state.status);

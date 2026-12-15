@@ -1,4 +1,3 @@
-// Runs the page's in-page node: keys first, restore, reconnect, pause when hidden, track a payment.
 import { NODE_SECRET_KEY_BYTES, type NodeKeys } from "@payasyouask/core";
 import type { FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import { startInPageNode, type FiberJsInstance, type InPageNode } from "#src/in-page-node.ts";
@@ -101,7 +100,6 @@ export type NodeLifecycle = {
   readonly stop: () => Promise<void>;
   readonly pay: (input: PayInput) => Promise<LifecyclePayResult>;
   readonly rememberChannel: (channel: KnownChannel) => Promise<void>;
-  /** Open, list and close; pay through `pay` so the payment is tracked. */
   readonly channelOps: () => UserChannelOps | undefined;
   /** The same object until the next change, as `useSyncExternalStore` requires. */
   readonly getSnapshot: () => NodeSnapshot;
@@ -340,8 +338,7 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     update();
   }
 
-  // An opening not yet ready may vanish (abandoned, or its funding tx rejected after submission):
-  // remembered, it would read as lost data and stop the wallet.
+  // An opening not yet ready may vanish: remembered, it would read as lost data.
   async function rememberListed(listed: readonly Channel[]): Promise<void> {
     if (stored === undefined) return;
     const known = new Set(stored.knownChannels.map((channel) => channel.channelId));
@@ -440,7 +437,6 @@ export function createNodeLifecycle(options: NodeLifecycleOptions): NodeLifecycl
     try {
       nodeId = (await node.client.nodeInfo()).pubkey;
     } catch (error) {
-      // Recovered: the id is only shown; the node itself started.
       logger?.(`node_info ${errorCode(error)}`);
     }
     await rememberListed(channels);

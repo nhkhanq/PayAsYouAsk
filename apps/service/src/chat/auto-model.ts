@@ -2,11 +2,9 @@ import { DOCUMENT_SUFFIX } from "#src/chat/chat-models.ts";
 import type { QuoteEntry, QuoteTable } from "#src/pricing/quote.ts";
 
 export const AUTO_MODEL = "auto";
-/** Auto for a long document: it picks the same way among the document variants. */
 export const AUTO_DOCUMENT_MODEL = `${AUTO_MODEL}${DOCUMENT_SUFFIX}`;
 
-// Cheapest first within each tier. A light prompt goes to a small fast model; code, maths,
-// analysis or a long prompt goes to a stronger one. Only offered models are picked.
+// Cheapest first within each tier.
 export const LIGHT_MODELS = ["deepseek-v4.1-flash", "claude-haiku-5.5", "gpt-5.6-luna"] as const;
 export const STRONG_MODELS = ["deepseek-v4-pro", "gemini-3.8-flash", "gpt-5.4-mini"] as const;
 
@@ -18,9 +16,9 @@ export const isStrongPrompt = (prompt: string): boolean =>
   prompt.length > STRONG_PROMPT_CHARS || STRONG_HINT.test(prompt);
 
 export type AutoModel = {
-  /** The model a prompt is sent to; the same prompt gets the same model while prices stand. */
+  /** The same prompt gets the same model while prices stand. */
   readonly resolve: (prompt: string, preferred?: string) => string | undefined;
-  /** What `auto` is listed at: the dearest model it may pick, so a shown quote is never exceeded. */
+  /** The dearest model `auto` may pick, so a shown quote is never exceeded. */
   readonly ceiling: () => QuoteEntry | undefined;
 };
 
@@ -57,7 +55,6 @@ export function createAutoModel(prices: QuoteTable, suffix = ""): AutoModel {
   };
 }
 
-/** The price table with `auto` (or another alias) listed at its ceiling, for the quote list only. */
 export function withAutoQuote(
   prices: QuoteTable,
   auto: AutoModel,

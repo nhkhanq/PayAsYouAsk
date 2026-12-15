@@ -1,5 +1,4 @@
-// One real devnet payment over a channel already ready; opens, changes and settles nothing else.
-// Prints statuses and payment hashes only, never a token, a preimage or an invoice.
+// Makes one real devnet payment over a ready channel; never prints a token, preimage or invoice.
 import { createHash, randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import process from "node:process";

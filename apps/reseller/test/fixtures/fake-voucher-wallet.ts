@@ -5,8 +5,7 @@ import type {
   VoucherWallet,
 } from "#src/wallet/voucher-wallet.ts";
 
-// Assumes what the CCC wallet does: a ckt1 address is testnet, ckb1 is mainnet, a signed
-// transaction's hash is fixed before broadcast and broadcasting it returns that hash.
+// Assumes, as in CCC, that a signed transaction's hash is fixed before broadcast.
 export type FakeVoucherWallet = VoucherWallet & {
   readonly prepared: { readonly toAddress: string; readonly amountShannons: bigint }[];
   readonly broadcasts: string[];

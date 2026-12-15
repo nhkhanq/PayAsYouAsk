@@ -1,8 +1,6 @@
-// Reads how much the AI provider account can still spend, and pauses new uses below a floor, so
-// no one pays for a use the provider would refuse. Uses already paid are never stopped.
-
+// Pauses new uses below a floor, so no one pays for a use the provider would refuse.
 export type ProviderCreditState = {
-  /** The last read, less the costs recorded since; undefined before the first good read. */
+  /** Less the costs recorded since the last read; undefined before the first good one. */
   readonly remainingUsdMicros: bigint | undefined;
   readonly readAtMs: number | undefined;
   readonly isLow: boolean;
@@ -11,7 +9,7 @@ export type ProviderCreditState = {
 export type ProviderCreditGuard = {
   readonly refresh: () => Promise<void>;
   readonly recordSpend: (costUsd: number) => void;
-  /** When new uses may be tried again, or undefined while credit is above the floor. */
+  /** Undefined while credit is above the floor. */
   readonly pausedUntil: (nowMs: number) => number | undefined;
   readonly state: () => ProviderCreditState;
 };

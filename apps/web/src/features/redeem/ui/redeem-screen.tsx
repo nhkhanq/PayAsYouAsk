@@ -135,8 +135,7 @@ export function RedeemScreen({
     document.title = t("app.documentTitle", { screen: t("redeem.title"), brand: BRAND_NAME });
   }, [t]);
 
-  // Taken in an effect, not during render, so the code is read once whatever React reruns; kept
-  // for a form that appears later, such as after saved progress was read.
+  // In an effect, so the code is read once whatever React reruns.
   useEffect(() => {
     const code = pending.take();
     if (code === undefined) return;

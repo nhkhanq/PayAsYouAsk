@@ -7,8 +7,7 @@ import {
 } from "@payasyouask/core";
 import type { VoucherStore } from "#src/vouchers/voucher-store.ts";
 
-// Placeholder period until resellers say how long a gift should wait for its receiver; fixed by
-// the kit so that every link of one kit expires alike.
+// Placeholder until resellers say how long a gift should wait.
 export const GIFT_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type GiftRefusalCode =
@@ -30,7 +29,6 @@ export type MakeGiftResult =
   /** `expiresAtMs` with GIFT_ALREADY_MADE: when the live link expires and a new one can be made. */
   | { readonly refuse: GiftRefusalCode; readonly expiresAtMs?: number };
 
-/** When the voucher's latest unexpired gift expires, or nothing when it has none. */
 function liveGiftExpiry(
   store: Pick<VoucherStore, "listGifts">,
   voucherId: string,

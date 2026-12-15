@@ -1,4 +1,3 @@
-// Testnet: issues one voucher and redeems it to SMOKE_TO_ADDRESS from the voucher wallet.
 // Spends testnet CKB. Prints the voucher id, amount and transaction hash, never the code.
 import { randomBytes } from "node:crypto";
 import process from "node:process";
@@ -21,7 +20,6 @@ import { createTransferQueue } from "#src/wallet/voucher-wallet.ts";
 
 const CONFIRM_WAIT_MS = 120_000;
 const POLL_INTERVAL_MS = 3000;
-// Each attempt after the first re-sends the same signed transaction and waits again.
 const MAX_ATTEMPTS = 3;
 
 function requireEnv(name: string): string {

@@ -1,4 +1,3 @@
-// The downloaded backup file: the reviewed v1 key-backup format, with a password policy on top.
 import {
   decryptKeyBackup,
   encryptKeyBackup,

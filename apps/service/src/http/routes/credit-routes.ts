@@ -38,11 +38,10 @@ export type CreditOptions = {
   readonly images?: {
     readonly spender: CreditSpender;
     readonly generate: ImageGenerator;
-    /** Generation runs within the request; past this it is stopped and not charged. */
+    /** Past this the generation is stopped and not charged. */
     readonly timeoutMs: number;
   };
   readonly capUsdCents: bigint;
-  /** True while the cap and prices are placeholders. */
   readonly isSimulated: boolean;
 };
 export const CONFIRM_PATH_PATTERN = /^\/v1\/credit\/topups\/(0x[0-9a-f]{64})\/confirm$/;
@@ -134,7 +133,6 @@ export function parseTopUpBody(body: Buffer): TopUpBody | TopUpBodyRefusal {
   try {
     parsed = JSON.parse(body.toString("utf8"));
   } catch {
-    // Not JSON is a client error, answered as BODY_INVALID.
     return { refuse: "BODY_INVALID" };
   }
   if (typeof parsed !== "object" || parsed === null) return { refuse: "BODY_INVALID" };

@@ -116,8 +116,6 @@ function SafetyRow(props: {
   );
 }
 
-// The number large, its unit small, so a long balance still fits one line on a phone.
-/** Whole CKB large, then the two decimals and the unit smaller; every shannon in the title. */
 function AmountParts({ shannons }: { readonly shannons: bigint }): JSX.Element {
   const parts = ckbParts(shannons);
   return (

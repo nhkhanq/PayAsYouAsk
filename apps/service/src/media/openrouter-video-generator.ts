@@ -1,13 +1,9 @@
-// Videos from OpenRouter's asynchronous video API, delivered on the image path: the hold is settled
-// only when the clip has been downloaded and checked, and cancelled on any failure or refusal.
-// POST /videos starts a job, GET /videos/{id} polls it, GET /videos/{id}/content streams the MP4
-// (OpenRouter's video generation guide and API reference, read 2026-12-14; not a local source).
 import type { ImageGenerator } from "#src/media/image-generator.ts";
 import type { VideoModel } from "#src/media/video-models.ts";
 
 // A 4-second 720p clip is a few megabytes; this bounds a broken or hostile answer.
 export const VIDEO_RESPONSE_MAX_BYTES = 64 * 1024 * 1024;
-// The guide asks for a poll every 10 to 30 seconds.
+// The provider's guide asks for a poll every 10 to 30 seconds.
 export const DEFAULT_VIDEO_POLL_INTERVAL_MS = 10_000;
 // Polls in a row that may fail (network, 429, 5xx) before the job is given up as failed.
 const MAX_POLL_FAILURES = 5;
@@ -112,12 +108,12 @@ function readPoll(body: Record<string, unknown>): Polled {
 }
 
 export function createOpenRouterVideoGenerator(options: {
-  /** A map is read on every request, so models added to it later are served too. */
+  /** Read on every request, so models added later are served too. */
   readonly models: ReadonlyMap<string, VideoRoute>;
   readonly fetch: typeof fetch;
   readonly pollIntervalMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-  /** What the provider billed, to check prices against: logged, never shown to users. */
+  /** To check prices against; logged, never shown to users. */
   readonly onCost?: (model: string, costUsd: number) => void;
 }): ImageGenerator {
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_VIDEO_POLL_INTERVAL_MS;
@@ -151,8 +147,7 @@ export function createOpenRouterVideoGenerator(options: {
     if (typeof id !== "string" || !JOB_ID_PATTERN.test(id)) {
       throw new VideoProviderError("VIDEO_RESPONSE_INVALID");
     }
-    // Polled at a path built here, never at the `polling_url` the answer names, so the key goes
-    // only to the configured host.
+    // Never the `polling_url` the answer names, so the key goes only to the configured host.
     const jobUrl = `${model.baseUrl}/videos/${id}`;
     let failures = 0;
     let costUsd: number | undefined;
@@ -190,8 +185,7 @@ export function createOpenRouterVideoGenerator(options: {
       }
     }
     if (costUsd !== undefined) options.onCost?.(request.model, costUsd);
-    // The content endpoint may redirect to signed storage; fetch drops the key on a cross-origin
-    // redirect.
+    // May redirect to signed storage; fetch drops the key on a cross-origin redirect.
     const content = await options.fetch(`${jobUrl}/content?index=0`, {
       redirect: "follow",
       signal,

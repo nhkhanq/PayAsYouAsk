@@ -1,4 +1,3 @@
-// One paid message at a time: quote, 402 challenge, check, save, pay, poll, answer, receipt.
 import {
   APP_PROMPT_MAX_BYTES,
   checkSpendingLimits,
@@ -64,25 +63,21 @@ export type ChatMessage = {
   readonly refusal?: string;
   readonly limit?: SpendingRefusal;
   readonly contentCategory?: ContentCategory;
-  /** The answer reached the length one message allows and stops there. */
   readonly isCut?: true;
-  /** The workspace it was sent in; absent in Personal. */
   readonly workspaceId?: string;
-  /** The workspace agent the message named, whose role went with it. */
   readonly agentName?: string;
 };
 
 export type SendOptions = {
   readonly isDocument?: boolean;
   readonly appModel?: string;
-  /** A workspace agent the message names: its role goes along, and its model when sold. */
+  /** Its role goes along, and its model when sold. */
   readonly agent?: WorkspaceAgent;
-  /** Sent once past the workspace's daily budget; the global limits still apply. */
+  /** The global limits still apply. */
   readonly isBudgetWaived?: boolean;
 };
 
 export type ChatState = {
-  /** The conversation on screen; a new chat gets a new id. */
   readonly chatId: string;
   readonly quote: QuoteView;
   readonly messages: readonly ChatMessage[];
@@ -102,9 +97,8 @@ export type ChatIntervals = {
   readonly balanceTimeoutMs: number;
   readonly answerRetryMs: number;
   readonly answerAttempts: number;
-  /** Floor for every quote refresh, and the wait before asking again after a failed read. */
+  /** Also the wait before asking again after a failed read. */
   readonly quoteRefreshMinMs: number;
-  /** How long a payment saved before a reload is polled when the page starts. */
   readonly resumeWaitMs?: number;
 };
 
@@ -130,7 +124,7 @@ export type ChatSessionPorts = {
   readonly scheduleQuoteRefresh: (run: () => void, delayMs: number) => () => void;
   readonly intervals: ChatIntervals;
   readonly logger?: (line: string) => void;
-  /** The open workspace, whose context goes in front of every message; Personal adds none. */
+  /** Its context goes in front of every message. */
   readonly workspace?: () => Workspace;
 };
 
@@ -139,15 +133,12 @@ export type ChatSession = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly start: () => Promise<void>;
   readonly selectModel: (model: string) => void;
-  /**
-   * A document is sent as the picked model's document variant, when the service sells one. An app
-   * step names the app variant it is sent to; it is not sent when that variant is not sold.
-   */
+  /** Not sent when the document or app variant it needs is not sold. */
   readonly send: (prompt: string, options?: SendOptions) => Promise<void>;
   readonly checkAgain: () => Promise<void>;
-  /** Starts an empty chat; refused (false) while a message is not settled. */
+  /** Refused (false) while a message is not settled. */
   readonly newChat: () => boolean;
-  /** Shows a saved chat; refused (false) while a message is not settled. */
+  /** Refused (false) while a message is not settled. */
   readonly openChat: (chatId: string, messages: readonly ChatMessage[]) => boolean;
   readonly stop: () => void;
 };
@@ -329,8 +320,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       if ("challenge" in reply) {
         return finish(record.messageId, { status: "answer-refused", refusal: "TOKEN_MALFORMED" });
       }
-      // Paid and not answered, or cut off: the service released the token, so the same payment
-      // asks again (apps/service/src/payments/f402-gate.ts releases it on both).
+      // Paid and not answered: the service released the token, so the same payment asks again.
       updateMessage(record.messageId, { status: "answer-again" });
       if (attempt >= intervals.answerAttempts) return;
       await ports.sleep(intervals.answerRetryMs);
@@ -428,13 +418,11 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
     await settle(record, result, balanceBefore);
   }
 
-  // Past its invoice's life a payment the node never reported cannot go out any more: tried once
-  // with the same invoice, it is refused as expired before anything is sent, and the chat is free.
+  // Its invoice expired: one more try is refused before anything is sent, and the chat is free.
   const isLongExpired = (record: PendingChat): boolean =>
     record.isPaymentObserved !== true && ports.nowMs() - record.askedAtMs > LONG_EXPIRED_MS;
 
-  // Always polls first; sends again only the same invoice, and only when the node has never
-  // reported its payment, neither before nor in this poll.
+  // Sends again only the same invoice, and only when the node never reported its payment.
   async function resolvePending(record: PendingChat, canResend: boolean): Promise<void> {
     if (record.preimageHex !== undefined) return answer(record);
     const hash = record.paymentHash;

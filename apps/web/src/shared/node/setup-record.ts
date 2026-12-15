@@ -1,4 +1,4 @@
-// Redemption progress kept across reloads. Never the voucher code: it is a bearer secret.
+// Never holds the voucher code: it is a bearer secret.
 import { SCRIPT_HASH_TYPES, type Script } from "@payasyouask/fiber";
 
 export const SETUP_RECORD_VERSION = 1;
@@ -6,17 +6,12 @@ export const SETUP_RECORD_VERSION = 1;
 export const SETUP_RECORD_STEPS = ["transfer", "channel", "ready"] as const;
 export type SetupRecordStep = (typeof SETUP_RECORD_STEPS)[number];
 
-/**
- * Part of the channel sent to an address: the channel is closed to the node's own key, the amount
- * sent from there, and a channel opened again with the rest (Fiber 0.10.1 cannot take money out
- * of an open channel). The signed send is kept before it goes out, so it is only ever sent again
- * as the same transaction, never signed a second time.
- */
+/** The signed send is kept before it goes out, so it is only ever sent again as itself. */
 export type SetupWithdrawal = {
   readonly amountShannons: bigint;
   readonly to: Script;
   readonly address: string;
-  /** What the key held just before the send was signed: the send has landed once it holds less. */
+  /** The send has landed once the key holds less than this. */
   readonly keyBeforeShannons?: bigint;
   readonly sendTxHash?: string;
   readonly signedTx?: string;
@@ -31,22 +26,18 @@ export type SetupRecord = {
   readonly isRateSimulated: boolean;
   readonly resellerPubkey: string;
   readonly resellerAddress: string;
-  /** The channels with the reseller before the open was asked; a new one is this setup's. */
+  /** A channel not in this list is this setup's. */
   readonly priorChannelIds?: readonly string[];
   readonly channelId?: string;
   /**
-   * Earlier channels to the reseller this setup closed to the node's own key, so the new channel
-   * opens with their funds too: one channel and one deposit. Set before the first close is asked.
+   * Channels closed so the new one opens with their funds too. Set before the first close is asked.
    */
   readonly mergedChannelIds?: readonly string[];
-  /** Set just before open_channel is asked: from then on a channel may lock the money. */
+  /** From then on a channel may lock the money. */
   readonly openAskedAtMs?: number;
   /** The user stopped this setup; kept so the same transfer resumes it instead of opening again. */
   readonly isDiscarded?: boolean;
-  /**
-   * Set when this setup reopens the user's channel after sending part of it away. Its txHash is
-   * then the funding transaction of the channel it closes: where the money came from.
-   */
+  /** Its txHash is then the funding transaction of the channel it closes. */
   readonly withdrawal?: SetupWithdrawal;
   readonly startedAtMs: number;
 };
@@ -133,13 +124,7 @@ export function isSetupInProgress(record: SetupRecord | undefined): boolean {
   return record !== undefined && record.step !== "ready" && record.isDiscarded !== true;
 }
 
-/**
- * Money may still be on its way to the node's key (the transfer step), or a channel the node asked
- * for may still be opening with it: the keys must stay. Stopped or not, the node settles such a
- * record from the chain and its channels (it clears it, moves it on, or drops `openAskedAtMs`)
- * whenever no step is running. Once the money is committed to the key and no open is pending,
- * the keys' own on-chain balance and channel checks cover it.
- */
+/** Money may still be on its way to the key, or a channel opening with it: the keys must stay. */
 export function isSetupInFlight(record: SetupRecord | undefined): boolean {
   if (record === undefined || record.step === "ready") return false;
   return record.step === "transfer" || record.openAskedAtMs !== undefined;
@@ -211,8 +196,7 @@ function readWithdrawal(value: unknown): SetupWithdrawal | undefined | false {
     signedTx.length <= SIGNED_TX_MAX_LENGTH &&
     HEX_PATTERN.test(signedTx);
   if (signedTx !== undefined && !isSignedTx) return false;
-  // The hash and the transaction are saved together, before the send: one without the other
-  // could never be sent again or never be found.
+  // Saved together, before the send: one without the other could not be resent or found.
   if ((sendTxHash === undefined) !== (signedTx === undefined)) return false;
   return {
     amountShannons,
@@ -230,8 +214,7 @@ function readPriorChannelIds(value: unknown): readonly string[] | undefined | fa
   return ids.every(isHash) ? ids : false;
 }
 
-// An unreadable record counts as none: the user enters the code again, and the kit answers the
-// same transfer for the same code and address.
+// Unreadable counts as none: the same code gives the same transfer again.
 export function readSetupRecord(value: unknown): SetupRecord | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const fields = value as Readonly<Record<string, unknown>>;

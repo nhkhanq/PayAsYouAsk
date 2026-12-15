@@ -1,5 +1,4 @@
-// A text file attached to a message goes into the prompt itself, named and fenced, so the user sees
-// and pays for exactly what is sent. Only text is read: a model here takes no images or PDFs.
+// The file's text goes into the prompt, so the user sees and pays for exactly what is sent.
 
 /** Larger files are refused before they are read: no chat prompt could hold them. */
 export const ATTACH_MAX_BYTES = 64 * 1024;
@@ -24,7 +23,6 @@ export function attachRefusalOf(file: {
 
 const ATTACHED = "[Attached file: ";
 
-/** The prompt with the file added at its end, its name above it and its content fenced. */
 export function withAttachedFile(prompt: string, name: string, content: string): string {
   // A fence longer than any run of backticks in the file, so the file cannot close it.
   const longest = Math.max(2, ...[...content.matchAll(/`+/g)].map((run) => run[0].length));
@@ -39,7 +37,6 @@ export type AttachedFile = { readonly name: string; readonly bytes: number };
 const ATTACHED_BLOCK = /(?:^|\n\n)\[Attached file: ([^\]\n]+)\]\n(`{3,})\n([\s\S]*?)\n\2(?=\n|$)/g;
 const encoder = new TextEncoder();
 
-/** What the user typed, apart from the files attached to it: shown as text and file chips. */
 export function splitAttachments(prompt: string): {
   readonly text: string;
   readonly files: readonly AttachedFile[];

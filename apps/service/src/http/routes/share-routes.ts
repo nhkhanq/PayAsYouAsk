@@ -30,7 +30,7 @@ export const SHARE_REFUSAL_STATUS: Readonly<Record<ShareRefusalCode, number>> = 
   SHARE_STORE_FULL: 503,
 };
 
-// What moderation reads of a shared page: its visible text, without markup, scripts or styles.
+// Without markup, scripts or styles.
 export function visibleTextOf(html: string): string {
   return html
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
@@ -64,7 +64,6 @@ export function shareRoutes(
     try {
       parsed = JSON.parse(body.toString("utf8"));
     } catch {
-      // Not JSON is a client error, answered as BODY_INVALID.
       return bodyRefusal("BODY_INVALID");
     }
     const html =

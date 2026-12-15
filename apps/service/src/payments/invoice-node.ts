@@ -52,8 +52,7 @@ export function createFiberInvoiceNode(options: {
     try {
       created = await client.newInvoice(params);
     } catch (error) {
-      // A lost reply, or "invoice already exists" on its retry: the invoice may exist. Only this
-      // service knows the preimage, so an invoice under its hash is the one asked for.
+      // The invoice may exist after a lost reply; only we know the preimage, so it is ours.
       const canExist =
         isOutcomeUnknown(error) || (error instanceof FiberRpcError && error.code === "RPC_ERROR");
       if (!canExist) throw error;
@@ -71,8 +70,7 @@ export function createFiberInvoiceNode(options: {
 
   return {
     createInvoice({ priceShannons, invoiceExpirySec, preimage }) {
-      // sha256, so that sha256(preimage) = payment hash (invoice-protocol.mdx:53) and the F402
-      // check can prove payment from the preimage alone.
+      // sha256, so the preimage alone proves the payment (invoice-protocol.mdx:53).
       const paymentHashHex = `0x${createHash("sha256").update(preimage).digest("hex")}`;
       const params: NewInvoiceParams = {
         amount: priceShannons,

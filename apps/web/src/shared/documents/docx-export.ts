@@ -1,12 +1,9 @@
-// A real Word file (.docx) built in the browser from an answer: nothing is sent anywhere and
-// nothing more is paid. `docx` (MIT, decision written here as the rules ask) is the standard
-// writer for OOXML; it is loaded only when a file is asked for, so the app itself stays light.
+// `docx` is loaded only when a file is asked for.
 import type { IRunOptions } from "docx";
 import type { Block, Inline } from "#src/shared/documents/markdown-blocks.ts";
 
 export type DocumentInput = {
   readonly title: string;
-  /** A short line under the title, such as the date. */
   readonly subtitle?: string;
   readonly blocks: readonly Block[];
 };

@@ -1,7 +1,4 @@
-// Fetches a public web page for a paid tool without letting a caller reach the service's own network.
-// Every address a name resolves to must be public, both when a URL is checked before the charge and
-// again when the connection is made (so a name cannot resolve to a public address first and a
-// private one later). Redirects are followed by hand, each new URL checked the same way.
+// Every address is checked before the charge and again at connection, against DNS rebinding.
 import { lookup as dnsLookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
@@ -27,11 +24,9 @@ export type FetchedPage = {
   readonly status: number;
   readonly contentType: string;
   readonly body: Buffer;
-  /** The page was longer than `PAGE_MAX_BYTES`: only its start is kept. */
   readonly isTruncated: boolean;
 };
 
-/** Something about the page, not the service: the caller's URL led nowhere usable. */
 export type PageFailureCode =
   | "ADDRESS_NOT_ALLOWED"
   | "TOO_MANY_REDIRECTS"
@@ -42,13 +37,12 @@ export type PageFailureCode =
 export type PageResult = { readonly ok: FetchedPage } | { readonly failed: PageFailureCode };
 
 export type PageFetcher = {
-  /** Before any charge: syntax, scheme, port, and that every address of the name is public. */
+  /** Before any charge. */
   readonly check: (raw: string) => Promise<UrlCheck>;
   readonly fetch: (url: URL, signal: AbortSignal) => Promise<PageResult>;
 };
 
-// Private, shared, loopback, link-local, documentation, benchmark, multicast and reserved ranges
-// (IANA special-purpose registries). An IPv4-mapped IPv6 address is checked as its IPv4 address.
+// IANA special-purpose ranges; an IPv4-mapped IPv6 address is checked as its IPv4 address.
 const BLOCKED = new net.BlockList();
 for (const [network, prefix] of [
   ["0.0.0.0", 8],
@@ -96,14 +90,13 @@ export function isPublicAddress(address: string): boolean {
 const bareHost = (hostname: string): string =>
   hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
 
-/** Syntax only: http(s), the default port, no credentials, and no address that is not public. */
+/** Syntax only; the name is resolved later. */
 export function parsePublicUrl(raw: string): UrlCheck {
   if (raw.length > URL_MAX_LENGTH) return { refuse: "URL_INVALID" };
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    // Not a URL is the caller's mistake, answered as URL_INVALID.
     return { refuse: "URL_INVALID" };
   }
   const defaultPort = ALLOWED_PORTS[url.protocol];
@@ -127,7 +120,7 @@ class AddressNotAllowedError extends Error {
 const allPublic = (addresses: readonly ResolvedAddress[]): boolean =>
   addresses.length > 0 && addresses.every(({ address }) => isPublicAddress(address));
 
-/** The connection's own lookup: refuses a name with any address that is not public. */
+/** Refuses a name with any address that is not public. */
 export function guardedLookup(resolve: ResolveAll): net.LookupFunction {
   const lookup = (
     hostname: string,
@@ -192,7 +185,7 @@ export function createPageFetcher(
     readonly resolve?: ResolveAll;
     readonly timeoutMs?: number;
     readonly maxBytes?: number;
-    /** Tests only: plain-HTTP requests to a local test server. Never set it in the service. */
+    /** Tests only; never set it in the service. */
     readonly request?: typeof http.request;
   } = {},
 ): PageFetcher {
@@ -210,7 +203,6 @@ export function createPageFetcher(
     try {
       addresses = await resolve(host);
     } catch {
-      // A name that does not resolve now is refused before anything is charged.
       return { refuse: "HOST_UNKNOWN" };
     }
     if (addresses.length === 0) return { refuse: "HOST_UNKNOWN" };
@@ -260,7 +252,6 @@ export function createPageFetcher(
         try {
           next = new URL(location, url).toString();
         } catch {
-          // A redirect to something that is not a URL leads nowhere.
           return { failed: "PAGE_UNREACHABLE" };
         }
         const parsed = parsePublicUrl(next);

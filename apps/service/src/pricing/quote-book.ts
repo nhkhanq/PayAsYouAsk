@@ -24,17 +24,15 @@ const SHOWN_QUOTE_GRACE_MS = 15_000;
 
 export type QuoteBook = {
   /**
-   * What a use is charged: the cheapest of the current reading and any reading that a quote still
-   * valid may show, so a rise in the rate never refuses a price the user was shown.
+   * The cheapest of the current and any still shown reading: a rate rise never refuses a shown
+   * price.
    */
   readonly quote: (model: string) => QuoteResult;
   /** A top-up from the service's direct peer: no routing fee. */
   readonly quoteUsdCents: (priceUsdCents: bigint) => UsdCentsQuote;
   readonly has: (model: string) => boolean;
-  /** What is shown: priced from the current reading only. */
   readonly list: () =>
     { readonly ok: readonly Quote[] } | { readonly refuse: "RATE_STALE" | "RATE_MISSING" };
-  /** True while prices or the rate are placeholders, so every answer can say so. */
   readonly isSimulated: boolean;
 };
 

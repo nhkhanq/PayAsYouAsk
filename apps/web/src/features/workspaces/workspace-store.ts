@@ -1,5 +1,4 @@
-// The workspaces made on this device, kept in IndexedDB, and which one is open. Personal is not
-// stored: it always exists, so a damaged or blocked store still leaves the app usable.
+// Personal is not stored: a damaged or blocked store still leaves the app usable.
 import {
   PERSONAL,
   PERSONAL_ID,
@@ -8,14 +7,13 @@ import {
 } from "#src/features/workspaces/workspace.ts";
 
 export type WorkspaceStore = {
-  /** Personal first, then the others, oldest first. Only Personal until the first read ends. */
+  /** Personal first, then oldest first. */
   readonly list: () => readonly Workspace[];
   readonly opened: () => Workspace;
   readonly open: (id: string) => void;
   readonly save: (workspace: Workspace) => Promise<void>;
   readonly remove: (id: string) => Promise<void>;
   readonly subscribe: (listener: () => void) => () => void;
-  /** Resolves once the first read finished, read or not. */
   readonly ready: Promise<void>;
 };
 
@@ -134,7 +132,7 @@ function settled<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** Workspaces in IndexedDB; a daily budget is a BigInt, which IndexedDB clones as it is. */
+/** BigInt budgets are kept as they are, since IndexedDB clones them. */
 export function createIndexedDbWorkspaceBackend(factory: IDBFactory): WorkspaceBackend {
   let opened: Promise<IDBDatabase> | undefined;
   const database = (): Promise<IDBDatabase> => {

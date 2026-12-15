@@ -1,4 +1,3 @@
-// The page's tool runner, paid through the same node, route and spending store as chat.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { SERVICE_PROXY_PATH } from "#src/shared/api/service-config.ts";
 import { getPageChatSession, getPagePayPorts } from "#src/features/chat/use-chat-session.ts";
@@ -44,7 +43,7 @@ export function useToolRunState(runner: ToolRunner): ToolRunState {
   return useSyncExternalStore(runner.subscribe, runner.getState, runner.getState);
 }
 
-/** The tools the service sells, read when asked for; refreshed each time `isWanted` turns on. */
+/** Refreshed each time `isWanted` turns on. */
 export function useToolQuotes(isWanted: boolean): readonly ToolQuote[] | undefined {
   const [quotes, setQuotes] = useState<readonly ToolQuote[]>();
   useEffect(() => {

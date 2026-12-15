@@ -4,17 +4,14 @@ import type { Channel } from "@payasyouask/fiber";
 import { classifyChannel, OPENING_STATES } from "#src/channels/channel-summary.ts";
 import { writeVoucherFile, type VoucherFileWriter } from "#src/vouchers/voucher-store.ts";
 
-/** Rise of user channels' `local_balance`, in shannons, per fee rate in millionths. */
+/** Shannons per fee rate in millionths. */
 type RisesByRate = ReadonlyMap<bigint, bigint>;
 
 /**
- * Routing fees estimated from successive `list_channels` snapshots: fnn 0.10.1 has no forwarding
- * history (RPC README, method list), so the kit records how much its user channels rose and
- * converts that at the fee rate of its channels to the service.
+ * Routing fees estimated from `list_channels` snapshots: fnn 0.10.1 keeps no forwarding history.
  */
 export type FeeLedgerState = {
   readonly startedAtMs: number | undefined;
-  /** `local_balance` of ready and closing user channels at the last snapshot. */
   readonly balances: ReadonlyMap<string, bigint>;
   /** Every user channel ever tracked; never shrinks, so a channel coming back is not taken as new. */
   readonly seenChannelIds: ReadonlySet<string>;
@@ -22,16 +19,14 @@ export type FeeLedgerState = {
   readonly openingChannelIds: ReadonlySet<string>;
   /** The last rate read from a channel to the service, for a snapshot that has none. */
   readonly feeRatePpm: bigint | undefined;
-  /** Raw rises per UTC day (`YYYY-MM-DD`), kept per rate so fees are rounded once, at reading. */
+  /** Per rate, so fees are rounded once, at reading. */
   readonly days: ReadonlyMap<string, RisesByRate>;
 };
 
 export type FeeTotals = {
   readonly todayShannons: bigint;
-  /** Since Monday 00:00 UTC. */
   readonly weekShannons: bigint;
   readonly totalShannons: bigint;
-  /** When recording started; nothing before it is counted. */
   readonly sinceMs: number | undefined;
   readonly isEstimated: true;
 };
@@ -90,8 +85,7 @@ function weekStartDay(nowMs: number): string {
 export const feeFromRiseShannons = (riseShannons: bigint, feeRatePpm: bigint): bigint =>
   (riseShannons * feeRatePpm) / (FEE_RATE_PPM_DENOMINATOR + feeRatePpm);
 
-// The fee is set on the outbound channel (RPC README, Channel); with several channels to the
-// service the lowest rate is used, so the estimate errs low.
+// With several channels to the service the lowest rate is used, so the estimate errs low.
 function serviceFeeRatePpm(
   channels: readonly Channel[],
   servicePubkey: string,
@@ -108,12 +102,8 @@ function serviceFeeRatePpm(
 }
 
 /**
- * Adds the rise of each ready or closing user channel since its last tracked reading; a fall is
- * ignored. Channels that are opening are not tracked: how a balance moves while a channel opens is
- * not verified. A channel tracked for the first time is a baseline, except a one-way user channel
- * the ledger saw opening and never tracked before: its opener funded all of it, so it counts from
- * 0. A two-way channel is never counted from 0, because the kit's node puts a deposit of its own
- * into a two-way channel it accepts. The first snapshot is all baseline.
+ * Adds each user channel's rise since its last reading. A channel first seen is a baseline, except
+ * a one-way one seen opening: its opener funded all of it.
  */
 export function applySnapshot(
   state: FeeLedgerState,

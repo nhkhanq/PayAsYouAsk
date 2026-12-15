@@ -1,7 +1,4 @@
-// The batches made from the dashboard, kept so their sheets can be opened, printed or saved as a
-// PDF again. Each batch's codes are sealed with AES-256-GCM under a key derived from the operator
-// token: anyone who can open a sheet can already make vouchers, so keeping them adds no power,
-// and the file alone gives nothing. A new operator token cannot open the sheets made before it.
+// Codes are sealed with a key from the operator token: a new token cannot open older sheets.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
@@ -11,7 +8,6 @@ export type VoucherBatch = {
   readonly id: string;
   readonly createdAtMs: number;
   readonly valueUsdCents: bigint;
-  /** The vouchers' ids, in the order of the sheet: their states are read from the voucher file. */
   readonly voucherIds: readonly string[];
   readonly sealed: Sealed;
 };
@@ -29,7 +25,7 @@ const KEY_INFO = "v1";
 const keyOf = (operatorToken: string): Buffer =>
   Buffer.from(hkdfSync("sha256", operatorToken, KEY_SALT, KEY_INFO, 32));
 
-/** The codes sealed for keeping: only the same operator token opens them again. */
+/** Only the same operator token opens them again. */
 export function sealCodes(codes: readonly string[], operatorToken: string): Sealed {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", keyOf(operatorToken), iv);
@@ -41,7 +37,7 @@ export function sealCodes(codes: readonly string[], operatorToken: string): Seal
   };
 }
 
-/** The codes, or undefined when the token is not the one they were sealed with, or they changed. */
+/** Undefined when sealed with another token, or changed. */
 export function openCodes(sealed: Sealed, operatorToken: string): readonly string[] | undefined {
   try {
     const decipher = createDecipheriv(
@@ -113,7 +109,6 @@ function readBatches(path: string): VoucherBatch[] {
   }
 }
 
-/** The batches in one JSON file, written whole and renamed into place so a crash leaves no half. */
 export function openBatchStore(path: string): BatchStore {
   const memory = createMemoryBatchStore(readBatches(path));
   return {

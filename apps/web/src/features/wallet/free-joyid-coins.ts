@@ -1,6 +1,4 @@
-// Moves every plain cell of the user's JoyID to one new cell of the same JoyID. A funding the node
-// keeps re-sending holds its inputs (fnn held_cells.rs); once they are spent, top-ups work again.
-// Nothing leaves the wallet but the network fee.
+// A funding the node keeps re-sending holds its inputs (fnn held_cells.rs) until they are spent.
 import { SHANNONS_PER_CKB } from "@payasyouask/core";
 import type { CkbJsonRpcTransaction, Script } from "@payasyouask/fiber";
 import {
@@ -18,7 +16,6 @@ const CONFIRM_WAIT_MS = 180_000;
 const CONFIRM_POLL_MS = 3000;
 
 export type SelfTransferChain = {
-  /** Undefined when the wallet holds no plain cell. */
   readonly buildSelfTransfer: (lock: Script) => Promise<CkbJsonRpcTransaction | undefined>;
   readonly inputCapacity: (tx: CkbJsonRpcTransaction) => Promise<bigint>;
   readonly sendTransaction: (tx: CkbJsonRpcTransaction) => Promise<string>;
@@ -54,7 +51,6 @@ export type FreeCoinsDeps = Pick<
 
 const refused = (code: FreeRefusalCode): FreeOutcome => ({ kind: "refused", code });
 
-/** The deps to free coins with, when the wallet's chain can build a self transfer. */
 export function freeCoinsDepsOf(
   deps: FundFromJoyIdDeps,
   sleep: (ms: number) => Promise<void>,

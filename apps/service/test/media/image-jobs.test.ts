@@ -28,8 +28,7 @@ const lost = (becomes?: CkbInvoiceStatus): Failure => ({
   ...(becomes === undefined ? {} : { becomes }),
 });
 
-// Encodes fnn 0.10.1 as observed: cancel works on Open and Received; settle on an unpaid (Open)
-// hold, with a wrong preimage, or after a cancel is refused.
+// As fnn 0.10.1 behaves: a settle is refused on an unpaid or cancelled hold or a wrong preimage.
 function fakeHoldNode() {
   const statuses = new Map<string, CkbInvoiceStatus>();
   const settles: { hashHex: string; preimageHex: string }[] = [];

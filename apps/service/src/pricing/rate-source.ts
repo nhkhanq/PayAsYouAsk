@@ -2,14 +2,14 @@ import type { RateReading } from "@payasyouask/core";
 
 export type RateSource = {
   readonly name: string;
-  /** Never throws: `undefined` on any failure, so a bad source falls through to the next. */
+  /** Never throws, so a bad source falls through to the next. */
   readonly read: () => Promise<RateReading | undefined>;
 };
 
 export type RateProvider = {
-  /** Asks the sources in order; the first usable reading replaces the cached one. */
+  /** The first usable reading, in source order, replaces the cached one. */
   readonly refresh: () => Promise<void>;
-  /** The last good reading. Its age is judged when a quote is built, not here. */
+  /** Its age is judged when a quote is built, not here. */
   readonly current: () => RateReading | undefined;
 };
 
@@ -17,7 +17,7 @@ export function createRateProvider(options: {
   readonly sources: readonly RateSource[];
   readonly now: () => number;
   readonly maxAgeMs: number;
-  /** Receives the source name and a code, never a response body or a URL. */
+  /** A code, never a response body or a URL. */
   readonly onError: (sourceName: string, code: "SOURCE_THREW" | "READING_UNUSABLE") => void;
 }): RateProvider {
   const { sources, now, maxAgeMs, onError } = options;
@@ -58,7 +58,7 @@ export function createRateProvider(options: {
   };
 }
 
-/** Runs `refresh` unless the previous run has not finished, so fetches never overlap. */
+/** Skips a run while the previous one has not finished. */
 export function createSingleFlight(run: () => Promise<void>): () => Promise<void> {
   let running: Promise<void> | undefined;
   return () => {
@@ -70,7 +70,6 @@ export function createSingleFlight(run: () => Promise<void>): () => Promise<void
   };
 }
 
-/** Test helper: a source that returns what it is set to, with no network. */
 export function createFakeRateSource(
   name: string,
   initial: RateReading | undefined,

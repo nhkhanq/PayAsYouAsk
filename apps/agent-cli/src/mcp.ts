@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// payasyouask-mcp: the service's paid tools for an AI agent, as an MCP server over stdio, paid from
-// the caller's own Fiber node.
+// MCP server over stdio for the service's paid tools, paid from the caller's own Fiber node.
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import { createFnnPayer } from "#src/fnn-payer.ts";

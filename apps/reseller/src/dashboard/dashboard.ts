@@ -17,11 +17,9 @@ export type DashboardView = {
     readonly errorCode: string | undefined;
   };
   readonly vouchers: VoucherSummary;
-  /** Gift links made from this kit's vouchers; absent where the caller has none to count. */
   readonly gifts?: GiftSummary;
   /** True while voucher values are converted to CKB at a configured rate, not a market price. */
   readonly isRateSimulated: boolean;
-  /** From the last good read; undefined until the node was read once. */
   readonly channels: ChannelSummary | undefined;
   readonly fees: FeeTotals;
   readonly lowFloatThresholdShannons: bigint;
@@ -68,7 +66,6 @@ const amounts = (record: Readonly<Record<string, unknown>>): Record<string, unkn
     ]),
   );
 
-/** The view as JSON: amounts as decimal strings, a time missing as null. */
 export function dashboardJson(view: DashboardView): Record<string, unknown> {
   return {
     asOfMs: view.asOfMs,

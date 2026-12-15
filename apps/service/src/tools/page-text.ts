@@ -1,12 +1,10 @@
-// The readable text of a fetched page, for an agent: no markup, scripts, styles or comments, with
-// line breaks kept where blocks end. A rough reading, not a browser's rendering.
+// A rough reading of the page, not a browser's rendering.
 export const PAGE_TEXT_MAX_CHARS = 20_000;
 
 export type PageText = {
   readonly title: string | undefined;
   readonly text: string;
   readonly isTextual: boolean;
-  /** The text was cut at `PAGE_TEXT_MAX_CHARS`. */
   readonly isCut: boolean;
 };
 

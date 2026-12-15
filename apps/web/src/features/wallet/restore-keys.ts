@@ -1,4 +1,4 @@
-// Puts backed-up keys in place of the browser's own, only when the keys replaced hold nothing.
+// Replaces the browser's keys only when they hold nothing.
 import { constantTimeEqual, type KeyBackupRefusalCode, type NodeKeys } from "@payasyouask/core";
 import type { NodeLockResult, StoredNode } from "@payasyouask/fiber";
 import type { PageNodeStore } from "#src/shared/node/indexed-db-node-store.ts";
@@ -103,8 +103,7 @@ export type RestoreFromFileInput = Omit<RestoreNodeKeysInput, "keys"> & {
 export type RestoreFromFileResult =
   RestoreResult | { readonly refuse: KeyBackupRefusalCode | "NODE_IN_OTHER_TAB" };
 
-// Decrypt, check the setup, stop the node, hold the key-store lock, check, replace. The caller
-// reloads on success.
+// The caller reloads on success.
 export async function restoreFromBackupFile(
   input: RestoreFromFileInput,
 ): Promise<RestoreFromFileResult> {
@@ -112,8 +111,7 @@ export async function restoreFromBackupFile(
   if ("refuse" in opened) return opened;
   const keys = opened.ok;
   try {
-    // Checked before the node stops, as removal does: refused, the node keeps running and keeps
-    // settling the setup. Checked again under the lock, since the setup may change meanwhile.
+    // Checked before the node stops, so a refusal leaves it running; checked again under the lock.
     const stored = await input.store.load();
     const early =
       stored === undefined || sameKeys(stored.keys, keys)

@@ -54,8 +54,7 @@ async function readBounded(response: Response): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-// The Images API answer: `data[0].b64_json` and `data[0].media_type`, with `usage.cost` in US
-// dollars (OpenRouter's image generation docs). Checked by `smoke:image`, not by a local source.
+// `data[0].b64_json` and `data[0].media_type`, with `usage.cost` in US dollars.
 function readImage(text: string): {
   readonly bytes: Uint8Array;
   readonly mimeType: ImageMimeType;
@@ -92,10 +91,10 @@ function readImage(text: string): {
 export type ImageRoute = { readonly model: ImageModel; readonly providerApiKey: string };
 
 export function createOpenRouterImageGenerator(options: {
-  /** A map is read on every request, so models added to it later are served too. */
+  /** Read on every request, so models added later are served too. */
   readonly models: readonly ImageRoute[] | ReadonlyMap<string, ImageRoute>;
   readonly fetch: typeof fetch;
-  /** What the provider billed, to check prices against: logged, never shown to users. */
+  /** To check prices against; logged, never shown to users. */
   readonly onCost?: (model: string, costUsd: number) => void;
 }): ImageGenerator {
   const { models } = options;
@@ -135,7 +134,6 @@ export function createOpenRouterImageGenerator(options: {
   };
 }
 
-/** Sends each model to its generator: the simulated one, or a provider. */
 export function routeImageGenerators(routes: ReadonlyMap<string, ImageGenerator>): ImageGenerator {
   return (request, signal) => {
     const generator = routes.get(request.model);

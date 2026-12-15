@@ -3,10 +3,7 @@ import { FETCH_OPTIONS, isRecord } from "#src/shared/api/service-client.ts";
 
 const OUTPOINT_PATTERN = /^0x[0-9a-f]{72}$/;
 
-/**
- * The service's channel from this reseller for one kind of payment: chat goes where the reseller
- * has the most to forward, holds take another. Undefined: pay without pinning.
- */
+/** Chat and holds take different channels. Undefined: pay without pinning. */
 export async function fetchServiceChannel(
   fetchFn: FetchFn,
   baseUrl: string,

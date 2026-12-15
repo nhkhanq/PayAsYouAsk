@@ -1,4 +1,3 @@
-// The node keys in IndexedDB.
 import type { NodeStore, StoredNode } from "@payasyouask/fiber";
 import {
   readPendingChat,
@@ -25,10 +24,7 @@ const PENDING_CHAT_KEY = "pending-chat";
 export type PageNodeStore = NodeStore & {
   readonly loadBackupMark: () => Promise<BackupMark | undefined>;
   readonly saveBackupMark: (mark: BackupMark) => Promise<void>;
-  /**
-   * The keys and their mark in one transaction: restored keys are never left unmarked. The old
-   * keys' redemption progress goes with them, so the new keys never wait for its money.
-   */
+  /** One transaction: restored keys are never left unmarked, nor wait for the old keys' money. */
   readonly replaceNode: (node: StoredNode, mark: BackupMark) => Promise<void>;
   readonly subscribeBackupMark: (listener: () => void) => () => void;
   readonly loadSetup: () => Promise<SetupRecord | undefined>;

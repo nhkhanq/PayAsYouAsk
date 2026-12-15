@@ -26,9 +26,7 @@ export function formatUsdCents(amountUsdCents: bigint): string {
   return `$${whole}.${(amountUsdCents % 100n).toString().padStart(2, "0")}`;
 }
 
-// The app's dark palette, brand gradient, type and spacing, declared once; the rules below use
-// only these. The fonts are the app's own files, served from the same origin; a kit hosted on its
-// own falls back to the system fonts.
+// The app's palette and fonts; a kit hosted on its own falls back to the system fonts.
 const STYLE = `
 :root {
   color-scheme: dark;
@@ -215,7 +213,7 @@ const ICON_PATHS = {
 
 export type IconName = keyof typeof ICON_PATHS;
 
-/** An inline Lucide icon, hidden from screen readers: the text next to it carries the meaning. */
+/** Hidden from screen readers: the text next to it carries the meaning. */
 export function icon(name: IconName, isSmall = false): string {
   return (
     `<svg class="icon${isSmall ? " icon-sm" : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" ` +
@@ -224,7 +222,6 @@ export function icon(name: IconName, isSmall = false): string {
   );
 }
 
-/** The app's mark: the speech bubble with its eyes and spark. Once per page, for its gradient ids. */
 function logo(isLarge = false): string {
   return [
     `<svg class="logo${isLarge ? " logo-lg" : ""}" viewBox="0 0 64 64" aria-hidden="true"><defs>`,
@@ -245,7 +242,6 @@ function logo(isLarge = false): string {
   ].join("");
 }
 
-/** The app's mark and name, as the reseller's dashboard shows them. */
 function brand(isLarge = false): string {
   return (
     `<div class="brand">${logo(isLarge)}` +
@@ -254,7 +250,6 @@ function brand(isLarge = false): string {
   );
 }
 
-/** The bar over every signed-in page: the kit's name, the network, and a way to sign out. */
 export function topBar(logoutAction: string): string {
   return [
     '<header class="bar screen-only">',
@@ -264,10 +259,7 @@ export function topBar(logoutAction: string): string {
   ].join("");
 }
 
-/**
- * A complete page that loads only the app's fonts from its own origin; the caller escapes `body`. `beforeMain` goes above the
- * page's content, `tail` after it (a sheet's print script, with its nonce).
- */
+/** The caller escapes `body`. */
 export function renderPage(
   title: string,
   body: string,
@@ -299,7 +291,6 @@ const notice = (tone: "wait" | "fail", text: string, role = "status"): string =>
   `<div class="notice notice-${tone}" role="${role}">${icon(tone === "fail" ? "alert" : "info")}` +
   `<p>${escapeHtml(text)}</p></div>`;
 
-/** A section with its heading. */
 const section = (id: string, title: string, body: string): string =>
   `<section aria-labelledby="${id}"><div class="section-head">` +
   `<h2 id="${id}">${escapeHtml(title)}</h2></div>${body}</section>`;
@@ -423,9 +414,7 @@ function giftCards(gifts: GiftSummary): string {
 export const MINT_COUNT_DEFAULT = 10;
 export const MINT_VALUE_USD_DEFAULT = "2.00";
 
-// Relative, so the form also works where a proxy serves the kit under a prefix (/reseller).
-// The batch id makes a resubmitted form (a reload, a double click) answer "already made"
-// instead of making a second batch.
+// Relative, to work under a proxy prefix. The batch id stops a resubmit making a second batch.
 function mintForm(batchId: string, minValueUsdCents: bigint | undefined): string {
   const smallest =
     minValueUsdCents === undefined
@@ -450,7 +439,6 @@ function mintForm(batchId: string, minValueUsdCents: bigint | undefined): string
   ].join("");
 }
 
-/** One batch made from the dashboard, with how many of its vouchers are used. */
 export type BatchRow = {
   readonly id: string;
   readonly createdAtMs: number;
@@ -488,7 +476,6 @@ function batchTable(batches: readonly BatchRow[]): string {
   ].join("");
 }
 
-/** Every value is escaped. */
 export function renderDashboardPage(
   view: DashboardView,
   mint?: { readonly batchId: string; readonly minValueUsdCents?: bigint },
@@ -520,7 +507,6 @@ export function renderDashboardPage(
   );
 }
 
-/** The sign-in page: one field for the operator token, posted to the kit itself. */
 export function renderLoginPage(error?: string): string {
   return renderPage(
     "Sign in · Reseller dashboard",

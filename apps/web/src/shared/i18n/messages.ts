@@ -15,7 +15,7 @@ export function paramNames(message: string): readonly string[] {
   return [...message.matchAll(PARAM_PATTERN)].map((match) => match[1] ?? "").sort();
 }
 
-/** Returns one line per problem; an empty list means the catalogue matches the reference. */
+/** One line per problem; empty when every catalogue matches the reference. */
 export function assertCataloguesComplete(
   reference: Messages,
   catalogues: Catalogues,

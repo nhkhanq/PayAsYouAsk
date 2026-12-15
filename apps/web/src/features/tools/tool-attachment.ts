@@ -1,9 +1,8 @@
-// A tool's result, made into a file attached to the next message: the user sees and pays for exactly
-// what the model reads, as with a file picked from the device.
+// The result is attached as a file, so the user sees and pays for exactly what the model reads.
 import { promptByteLength } from "@payasyouask/core";
 import type { ToolName, ToolOutput } from "#src/features/tools/tool-client.ts";
 
-/** A page's text is cut to this, leaving room in the message for the question and the context. */
+/** Leaves room in the message for the question and the context. */
 export const PAGE_TEXT_MAX_BYTES = 1800;
 export const CUT_NOTE = "\n[The page's text was cut here.]";
 

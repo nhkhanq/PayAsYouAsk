@@ -2,8 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { constantTimeEqual } from "@payasyouask/core";
 import { SESSION_COOKIE } from "#src/dashboard/operator-sessions.ts";
 
-// JSON routes take the token as a Bearer; the page takes it as the Basic password, which a
-// browser can ask for, with any user name.
+// A Bearer for JSON routes; the Basic password for the page, which a browser can ask for.
 function presentedToken(header: string, scheme: "Bearer" | "Basic"): string {
   if (!header.startsWith(`${scheme} `)) return "";
   const credential = header.slice(scheme.length + 1);
@@ -29,7 +28,7 @@ export function isOperator(
   );
 }
 
-// The caller, for slowing down guesses: the address the proxy in front reports, else the socket's.
+// The address the proxy in front reports, else the socket's.
 export function clientOf(request: IncomingMessage): string {
   const forwarded = request.headers["x-forwarded-for"];
   const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
@@ -39,8 +38,7 @@ export function clientOf(request: IncomingMessage): string {
 export const sessionCookie = (id: string, maxAgeSec: number): string =>
   `${SESSION_COOKIE}=${id}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${String(maxAgeSec)}`;
 
-// A browser marks where a form post came from; a cross-site post would carry the cached Basic
-// credentials, so only the dashboard's own form, or a client that is not a browser, may mint.
+// A cross-site post would carry the cached Basic credentials, so only our own form may mint.
 export function isOwnForm(request: IncomingMessage): boolean {
   const site = request.headers["sec-fetch-site"];
   if (site !== undefined) return site === "same-origin";

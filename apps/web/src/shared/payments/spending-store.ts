@@ -1,4 +1,3 @@
-// The user's spending limits and recent spends on this device, validated on read.
 import { NO_SPENDING_LIMITS, type Spend, type SpendingLimits } from "@payasyouask/core";
 
 export const SPENDING_STORAGE_NAME = "payasyouask-spending";
@@ -6,7 +5,6 @@ export const SPENDING_VERSION = 1;
 // Two days always cover the local day so far; older spends no longer count.
 const KEEP_SPENDS_MS = 2 * 24 * 60 * 60 * 1000;
 
-/** A spend, and the workspace it was made in; absent in Personal. */
 export type TaggedSpend = Spend & { readonly workspaceId?: string };
 
 export type Spending = {
@@ -15,11 +13,9 @@ export type Spending = {
 };
 
 export type SpendingStore = {
-  /** Undefined when the saved value is corrupted: the app then pays nothing until limits are
-   * saved again. */
+  /** Undefined when corrupted: nothing is paid until limits are saved again. */
   readonly load: () => Spending | undefined;
   readonly saveLimits: (limits: SpendingLimits) => boolean;
-  /** Adds a spend, or replaces the one with the same id. */
   readonly recordSpend: (spend: TaggedSpend) => boolean;
   readonly forgetSpend: (id: string) => boolean;
 };

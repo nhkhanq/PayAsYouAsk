@@ -1,12 +1,9 @@
-// The apps built on this device, kept in IndexedDB: a project holds whole files and versions, far
-// more than the chat history in localStorage should carry.
+// IndexedDB, not localStorage: a project holds whole files and versions.
 import type { BuildState, BuildStepKind } from "#src/features/build/build-agent.ts";
 import type { ProjectFiles } from "#src/features/build/project.ts";
 
 export type BuildVersion = {
-  /** What made it: a step of the agent, or the user going back to an earlier version. */
   readonly kind: BuildStepKind | "restore";
-  /** The step's title: a file, a change asked for, or the version gone back to. */
   readonly label: string;
   readonly atMs: number;
   readonly files: ProjectFiles;
@@ -17,10 +14,8 @@ export type SavedProject = {
   readonly title: string;
   readonly updatedAtMs: number;
   readonly state: BuildState;
-  /** Oldest first. */
   readonly versions: readonly BuildVersion[];
   readonly share?: { readonly url: string; readonly expiresAtMs: number };
-  /** The workspace the app was made in; absent in Personal. */
   readonly workspaceId?: string;
 };
 
@@ -48,7 +43,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isFiles = (value: unknown): value is ProjectFiles =>
   isRecord(value) && Object.values(value).every((content) => typeof content === "string");
 
-/** A project read back from storage, or undefined when it is not one this app saved. */
 export function readSavedProject(value: unknown): SavedProject | undefined {
   if (!isRecord(value)) return undefined;
   const { id, title, updatedAtMs, state, versions } = value;
@@ -73,7 +67,6 @@ const sameFiles = (a: ProjectFiles, b: ProjectFiles): boolean => {
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 };
 
-/** The project with these files as its newest version, unless they are the newest already. */
 export function withVersion(
   project: SavedProject,
   made: { readonly kind: BuildVersion["kind"]; readonly label: string },
@@ -134,7 +127,7 @@ function settled<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** Projects in IndexedDB; BigInt amounts are kept as they are, since IndexedDB clones them. */
+/** BigInt amounts are kept as they are, since IndexedDB clones them. */
 export function createIndexedDbBuilderStore(factory: IDBFactory): BuilderStore {
   let opened: Promise<IDBDatabase> | undefined;
   const database = (): Promise<IDBDatabase> => {

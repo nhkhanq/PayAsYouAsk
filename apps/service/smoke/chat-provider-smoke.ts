@@ -1,5 +1,4 @@
-// One real answer per provider model through the service's chat route (a free try), and one cut
-// at a small cap. Prints statuses, finish reasons and sizes only: never the key, prompt or answer.
+// Billed by the provider. Prints statuses, finish reasons and sizes, never the key, prompt or answer.
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import process from "node:process";
@@ -152,8 +151,7 @@ async function main(): Promise<void> {
       sink,
       AbortSignal.timeout(TIMEOUTS.answerTimeoutMs),
     );
-    // A model whose reasoning is mandatory may spend a cap this small before writing any text: the
-    // cut is what is checked, the text count is shown.
+    // A model that must reason may spend a cap this small before writing any text.
     check(
       cut.finishReason === "length",
       `${name}: cap ${String(SMALL_CAP_TOKENS)} -> ${cut.finishReason} chars=${String(chars)}`,

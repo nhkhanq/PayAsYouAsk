@@ -125,8 +125,7 @@ async function main(): Promise<void> {
     pollIntervalMs: TRANSFER_POLL_INTERVAL_MS,
     now: () => Date.now(),
   });
-  // The node pays only service top-ups for vouchers redeemed to credit (with SERVICE_URL set); the
-  // recycler closes spent user channels cooperatively and opens channels to the service.
+  // Pays only service top-ups; the recycler closes spent channels and opens ones to the service.
   const fiberClient = createFiberRpcClient({
     url: config.fiberRpcUrl,
     ...(config.fiberRpcToken === undefined ? {} : { authToken: config.fiberRpcToken }),

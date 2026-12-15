@@ -10,8 +10,7 @@ import {
 import type { InvoiceNode } from "#src/payments/invoice-node.ts";
 import { createQuoteBook } from "#src/pricing/quote-book.ts";
 
-// Fake InvoiceNode: statuses as fnn 0.10.1 reports them (Open on creation, Paid once paid), payment
-// hash = sha256(preimage) as for a sha256 invoice (fixture NEW_INVOICE_SHA256).
+// Statuses as fnn 0.10.1 reports them: Open on creation, Paid once paid.
 const START_MS = 1_800_000_000_000;
 const ACCOUNT = "a".repeat(64);
 const CAP = 1000n;

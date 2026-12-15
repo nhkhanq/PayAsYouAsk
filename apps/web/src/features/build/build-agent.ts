@@ -3,28 +3,24 @@ import { applyChanges, parseFileBlocks, type ProjectFiles } from "#src/features/
 import { type PlannedFile, type PlannedPackage, SCAFFOLD_PATHS, scaffoldOf } from "#src/features/build/app-scaffold.ts";
 import { BUILD_REQUEST_MAX_LENGTH, continuedAnswer, continuePrompt, editPrompt, fixPrompt, parseBuildPlan, planPrompt, writePrompt } from "#src/features/build/build-prompts.ts";
 
-/** A plan is a short message; every other step carries code and is sold as an app use. */
+/** Every step but the plan carries code and is sold as an app use. */
 export type BuildKind = "plan" | "code";
 
 export type BuildPorts = {
-  /** The most one step of this kind may cost now, price and fee; undefined while none shows. */
+  /** Price plus fee; undefined while none shows. */
   readonly ceilingShannons: (kind: BuildKind) => bigint | undefined;
   readonly ask: (prompt: string, kind: BuildKind) => Promise<AgentAnswer>;
-  /** Runs the app and says what went wrong; empty when it ran clean. */
+  /** Empty when the app ran clean. */
   readonly check: (files: ProjectFiles) => Promise<readonly string[]>;
-  /**
-   * After the plan: the most the run may spend from here on, as the user approved it, or
-   * undefined when they did not. Left out, the budget the run was given holds.
-   */
+  /** The most the run may spend after the plan; undefined when the user did not approve. */
   readonly approve?: (estimate: BuildEstimate) => Promise<bigint | undefined>;
-  /** The budget cannot pay the next step: what more the user allows, or undefined to stop. */
+  /** Undefined to stop. */
   readonly askMore?: (neededShannons: bigint) => Promise<bigint | undefined>;
 };
 
-/** What a planned run should cost: each step is priced at its highest price, fee included. */
+/** Each step priced at its highest price, fee included. */
 export type BuildEstimate = {
   readonly files: number;
-  /** One paid step per file. */
   readonly typicalShannons: bigint;
   /** With room for the fix steps and for files that need a continue step. */
   readonly maxShannons: bigint;
@@ -38,9 +34,8 @@ export type BuildStep = {
   readonly status: AgentStepStatus;
   readonly costShannons: bigint;
   readonly model?: string;
-  /** A refusal code, or `CUT` when a file was left out because the answer stopped inside it. */
+  /** `CUT` when a file was left out because the answer stopped inside it. */
   readonly detail?: string;
-  /** The files the step wrote or deleted. */
   readonly changed?: readonly string[];
 };
 
@@ -51,19 +46,15 @@ export type BuildState = {
   readonly request: string;
   readonly files: ProjectFiles;
   readonly packages: readonly PlannedPackage[];
-  /** The files the plan named: a stopped build continues with the ones not written yet. */
+  /** A stopped build continues with the ones not written yet. */
   readonly planned?: readonly PlannedFile[];
-  /** Every step of every run on this app, in the order they were paid. */
   readonly steps: readonly BuildStep[];
-  /** What this run spent, counted against its own budget. */
   readonly spentShannons: bigint;
   readonly budgetShannons: bigint;
-  /** Undefined: no step limit of its own, only what is left of the budget. */
+  /** Undefined: limited only by what is left of the budget. */
   readonly stepCapShannons?: bigint;
-  /** What the last check found wrong. */
   readonly problems: readonly string[];
   readonly isChecking?: boolean;
-  /** The run waits for the user: to approve the estimate, or to allow more for the next step. */
   readonly waitingFor?:
     | { readonly kind: "approve"; readonly estimate: BuildEstimate }
     | { readonly kind: "more"; readonly neededShannons: bigint };
@@ -82,7 +73,6 @@ export type ChangeInput = {
   readonly stepCapShannons?: bigint;
 };
 export const MAX_FIX_STEPS = 2;
-/** Continue steps for one file that stopped at the length one step allows. */
 export const MAX_CONTINUE_STEPS = 3;
 
 /** One step per file; the most adds the fix steps and a continue step for half the files. */
@@ -121,8 +111,7 @@ function createRunner(
     return state;
   };
 
-  // Checked before every paid step, never after: nothing is spent past the budget. When the budget
-  // is short, the user is asked for more, if anyone can ask; the run waits for the answer.
+  // Checked before every paid step: nothing is spent past the budget.
   const refusal = async (kind: BuildKind): Promise<BuildStopReason | undefined> => {
     for (;;) {
       if (shouldStop()) return "user";
@@ -143,10 +132,6 @@ function createRunner(
     }
   };
 
-  /**
-   * Pays one step and applies the files it gave; a stop reason when it was not answered. A continue
-   * step's answer is read joined onto the file it continues.
-   */
   const runStep = async (
     kind: BuildStepKind,
     title: string,
@@ -196,7 +181,6 @@ function createRunner(
     return { answer: answer.answer, changed, partial: parsed.partial };
   };
 
-  /** A code step, then a continue step while it stopped inside a file, a few at most. */
   const runCode = async (
     kind: BuildStepKind,
     title: string,
@@ -216,7 +200,6 @@ function createRunner(
     return result;
   };
 
-  // Runs the app; pays a fix step for what went wrong, at most MAX_FIX_STEPS times.
   const checkAndFix = async (): Promise<BuildState> => {
     for (let fixes = 0; ; fixes += 1) {
       if (Object.keys(state.files).length === 0) return finish("nothing-written");
@@ -243,7 +226,6 @@ type StepResult = {
   readonly partial?: { readonly path: string; readonly content: string } | undefined;
 };
 
-/** Plans the app, writes each planned file in a paid step of its own, then checks and fixes it. */
 export async function buildApp(
   input: BuildInput,
   ports: BuildPorts,
@@ -268,8 +250,7 @@ export async function buildApp(
     shouldStop,
   );
   onChange(runner.get());
-  // Refused before the plan is paid when not even the plan and one file could be paid for; with
-  // an approval after the plan, the plan alone must fit.
+  // Refused before the plan is paid when the budget cannot cover the plan and one file.
   const planCeiling = ports.ceilingShannons("plan");
   const codeCeiling = ports.ceilingShannons("code");
   if (shouldStop()) return runner.finish("user");
@@ -284,8 +265,7 @@ export async function buildApp(
   if (typeof planned === "string") return runner.finish(planned);
   const plan = parseBuildPlan(planned.answer);
   {
-    // Written here, without a paid step: the scaffold is the same for every app, and the plan
-    // already names each package.
+    // Written here, unpaid: the scaffold is the same for every app.
     const state = runner.get();
     runner.set({
       ...state,
@@ -308,7 +288,6 @@ export async function buildApp(
   return writePlanned(runner, request, plan.files, plan.packages);
 }
 
-/** Writes each planned file not written yet, one paid step each, then checks and fixes. */
 async function writePlanned(
   runner: ReturnType<typeof createRunner>,
   request: string,
@@ -331,11 +310,10 @@ async function writePlanned(
   return runner.checkAndFix();
 }
 
-/** The planned files a stopped build has not written yet. */
 export const filesLeft = (state: BuildState): readonly PlannedFile[] =>
   (state.planned ?? []).filter((target) => state.files[target.path] === undefined);
 
-/** Continues a stopped build with the files it has not written yet, within a budget of its own. */
+/** Within a budget of its own. */
 export async function resumeBuild(
   previous: BuildState,
   budgetShannons: bigint,
@@ -363,7 +341,6 @@ export async function resumeBuild(
   return writePlanned(runner, previous.request, previous.planned ?? [], previous.packages);
 }
 
-/** Pays one step for a change the user asks for, then checks and fixes the app. */
 export async function changeApp(
   previous: BuildState,
   input: ChangeInput,

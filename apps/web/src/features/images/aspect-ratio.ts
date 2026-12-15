@@ -1,7 +1,4 @@
-// The image shapes offered, and the one a prompt asks for when it names a size such as 1920x1080.
-// Models draw at about one megapixel in that shape: the exact pixels may differ.
-
-/** The ratios every image model offered here accepts (Recraft's five being the fewest). */
+// Models draw at about one megapixel in the shape asked: the exact pixels may differ.
 export const IMAGE_ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const;
 export type ImageAspectRatio = (typeof IMAGE_ASPECT_RATIOS)[number];
 
@@ -20,7 +17,6 @@ const closest = (value: number): ImageAspectRatio =>
 const SIZE = /(\d{2,5})\s*[x×*]\s*(\d{2,5})/i;
 const RATIO = /\b(\d{1,2})\s*:\s*(\d{1,2})\b/;
 
-/** The closest offered shape to a size or ratio the prompt names; undefined when it names none. */
 export function ratioFromPrompt(prompt: string): ImageAspectRatio | undefined {
   const match = SIZE.exec(prompt) ?? RATIO.exec(prompt);
   const width = Number(match?.[1]);

@@ -1,15 +1,13 @@
-// Apps people share from the builder: one self-contained HTML page each, kept for a limited time.
-// The page is someone's own code, so it is served only under a sandbox that gives it no origin.
+// A page is someone's own code: serve it only under a sandbox that gives it no origin.
 import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const SHARE_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 
 export type ShareLimits = {
-  /** The largest page, in UTF-8 bytes. */
   readonly maxBytes: number;
   readonly ttlMs: number;
-  /** Unexpired pages kept at once; a new one is refused past it. */
+  /** A new page is refused past it. */
   readonly maxShares: number;
   readonly perClientPerHour: number;
 };
@@ -71,7 +69,6 @@ export function createShareStore(options: {
     for (const share of [...shares.values()]) if (share.expiresAtMs <= nowMs) forget(share.id);
   };
 
-  // Shares made by one client in the last hour, the older ones dropped.
   const recentOf = (client: string): number[] => {
     const since = now() - HOUR_MS;
     const recent = (clients.get(client) ?? []).filter((atMs) => atMs > since);
@@ -117,7 +114,7 @@ const isStoredShare = (value: unknown): value is StoredShare => {
   );
 };
 
-/** One JSON file per page in `dir`; a file that cannot be read is skipped, never fatal. */
+/** A file that cannot be read is skipped, never fatal. */
 export function createShareFiles(dir: string): ShareFiles {
   const pathOf = (id: string): string => join(dir, `${id}.json`);
   return {
@@ -145,7 +142,6 @@ export function createShareFiles(dir: string): ShareFiles {
   };
 }
 
-/** Pages kept only in memory: lost when the service stops. */
 export const MEMORY_SHARE_FILES: ShareFiles = {
   load: () => [],
   save: () => undefined,

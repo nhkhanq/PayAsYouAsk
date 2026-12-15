@@ -1,7 +1,6 @@
 import { USD_MICROS_PER_CENT } from "@payasyouask/core";
 
-// The one message whose payment is not settled or whose answer is not shown yet. Saved before
-// paying, so a reload resumes the same invoice and never asks for, or pays, a second one.
+// Saved before paying, so a reload resumes the same invoice and never pays a second one.
 export const PENDING_CHAT_VERSION = 1;
 
 export type PendingChat = {
@@ -15,14 +14,12 @@ export type PendingChat = {
   readonly quotedFeeShannons: bigint;
   readonly askedAtMs: number;
   readonly paymentHash?: string;
-  /** The node reported this payment at least once: from then on it is polled, never sent again. */
+  /** From then on the payment is polled, never sent again. */
   readonly isPaymentObserved?: true;
   readonly preimageHex?: string;
   readonly paidFeeShannons?: bigint;
   readonly paidAtMs?: number;
-  /** The workspace the message was sent in; absent in Personal. */
   readonly workspaceId?: string;
-  /** The workspace agent the message named. */
   readonly agentName?: string;
 };
 
@@ -105,8 +102,7 @@ function readPaid(fields: Readonly<Record<string, unknown>>): PaidFields | undef
   return { preimageHex, paidFeeShannons, paidAtMs };
 }
 
-// An unreadable record counts as none: nothing in it can be paid again, since only the same
-// invoice would be, and the service refuses a second answer for one payment.
+// Unreadable counts as none: the service never answers one payment twice.
 export function readPendingChat(value: unknown): PendingChat | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const fields = value as Readonly<Record<string, unknown>>;

@@ -1,5 +1,3 @@
-// Five ready workspaces for the fields that matter most. Each brings instructions, three agents and
-// six starting prompts; the user can change every part after it is made.
 import type { WorkspaceAgent, WorkspaceDraft } from "#src/features/workspaces/workspace.ts";
 
 export type TemplateId = "crypto" | "programming" | "marketing" | "selling" | "research";

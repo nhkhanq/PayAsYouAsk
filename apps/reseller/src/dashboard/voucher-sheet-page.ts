@@ -45,7 +45,6 @@ const SHEET_STYLE = `
 }
 `;
 
-/** Where a voucher stands, read from the voucher file each time the sheet opens. */
 export type SheetState = "unused" | "used" | "busy";
 
 const STATE_LABELS: Readonly<Record<SheetState, string>> = {
@@ -80,10 +79,6 @@ function voucherCard(
   ].join("");
 }
 
-/**
- * A batch's sheet: each code with its QR and where it stands, a button to print or save it as a
- * PDF, and the way back. The print button is the page's one script, allowed by its nonce.
- */
 export function renderVoucherSheet(input: {
   readonly vouchers: readonly IssuedVoucher[];
   readonly appOrigin: string | undefined;
@@ -126,7 +121,6 @@ export function renderVoucherSheet(input: {
   );
 }
 
-/** A refusal or a repeat, as a page: the form posts from a browser, which shows HTML. */
 export function renderMintNotice(title: string, text: string): string {
   return renderPage(
     title,

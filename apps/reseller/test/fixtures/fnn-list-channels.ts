@@ -17,8 +17,7 @@ export const FAKE_USER_PUBKEYS = [
 export const FAKE_OTHER_PEER_PUBKEY = `03${"e5".repeat(32)}`;
 export const FAKE_TWO_WAY_USER_PUBKEY = `02${"f6".repeat(32)}`;
 
-/** Copied from the recorded devnet reply (fnn 0.10.1, 2026-12-05): a public two-way channel another
- * node opened to this one, so not a user channel. */
+/** Recorded on devnet (fnn 0.10.1): a public two-way channel another node opened to this one. */
 export const RECORDED_ACCEPTOR_CHANNEL = {
   source: "recorded: devnet fnn 0.10.1, 2026-12-05",
   channel: {
@@ -118,8 +117,7 @@ export function wireChannel(input: WireChannelInput): Record<string, unknown> {
 const CKB = 100_000_000n;
 export const FAKE_PAYMENT_HASH = `0x${"9f".repeat(32)}`;
 
-/** A reseller node with two ready user channels, one opening, one closed, two service channels
- * and one channel it opened itself. Constructed, not recorded. */
+/** Constructed, not recorded. */
 export const RESELLER_CHANNELS = {
   source: CONSTRUCTED_SOURCE,
   channels: [
@@ -182,8 +180,7 @@ export const RESELLER_CHANNELS = {
   ],
 } as const;
 
-/** A private two-way channel a user's node opened; the kit's 102 CKB includes its auto-accept
- * deposit. Constructed, not recorded. */
+/** Constructed, not recorded. The kit's 102 CKB includes its auto-accept deposit. */
 export const TWO_WAY_USER_CHANNEL = {
   source: CONSTRUCTED_SOURCE,
   channel: wireChannel({
@@ -199,10 +196,7 @@ export const TWO_WAY_USER_CHANNEL = {
 
 export type ListChannelsStep = readonly Record<string, unknown>[] | Error;
 
-/**
- * A client whose node answers `list_channels` with the next step, through the real decoder.
- * Assumes fnn's JSON-RPC envelope: the reply carries the request's id.
- */
+/** Answers `list_channels` with the next step, through the real decoder. */
 export function createScriptedChannelClient(steps: () => ListChannelsStep): FiberRpcClient {
   const fetchStub: typeof fetch = (_input, init) => {
     const body = typeof init?.body === "string" ? init.body : "{}";

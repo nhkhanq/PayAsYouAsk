@@ -1,5 +1,4 @@
-// Replies of fnn 0.10.1 (README = crates/fiber-lib/src/rpc/README.md at v0.10.1). Recorded replies
-// hold only devnet data; the preimages below are throwaway values made for these fixtures.
+// Recorded on devnet with fnn 0.10.1; the preimages are throwaway values.
 import type { CkbJsonRpcTransaction } from "#src/rpc-types.ts";
 
 export const FIXTURE_FNN_VERSION = "0.10.1";

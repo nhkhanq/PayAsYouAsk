@@ -1,4 +1,4 @@
-// Starts or restores the in-page node. This package never imports fiber-js: the app passes it in.
+// This package never imports fiber-js: the app passes it in.
 import type { NodeKeys } from "@payasyouask/core";
 import { createFiberClient, type FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import { createFiberJsTransport, type FiberJsCommands } from "#src/fiber-js-transport.ts";

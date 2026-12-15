@@ -1,4 +1,3 @@
-// The app's IndexedDB record of the node keys, validated on every read.
 import type { KnownChannel, StoredNode } from "@payasyouask/fiber";
 
 export const STORED_NODE_VERSION = 1;

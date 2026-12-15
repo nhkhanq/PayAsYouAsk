@@ -46,8 +46,7 @@ export function signUrl(request: SignRequest, joyidAppUrl: string): string {
   return buildJoyIDURL({ ...request, joyidAppURL: joyidAppUrl }, "popup", SIGN_PATH);
 }
 
-// Opens the popup at once, so it must run inside the tap. popup.closed is never read: Android
-// Chrome reports the popup closed while JoyID's fingerprint prompt is up, then the signature comes.
+// Must run inside the tap. popup.closed is never read: Android Chrome reports it too early.
 export function openSigningPopup(input: {
   readonly host: PopupHost;
   readonly url: string;

@@ -3,10 +3,7 @@ export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "video
 export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number];
 
 export type GeneratedImage = { readonly bytes: Uint8Array; readonly mimeType: ImageMimeType };
-/**
- * The shapes offered: the ratios every image model here accepts, Recraft's five being the fewest
- * (OpenRouter image API, aspect_ratio, read 2026-12-14).
- */
+/** What every image model here accepts, Recraft's five being the fewest. */
 export const IMAGE_ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const;
 export type ImageAspectRatio = (typeof IMAGE_ASPECT_RATIOS)[number];
 

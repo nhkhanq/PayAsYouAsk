@@ -6,7 +6,7 @@ import type { WorkspaceAgent } from "#src/features/workspaces/workspace.ts";
 
 const MENTION_TAIL = /(?:^|\s)@([^@\n]{0,30})$/u;
 
-/** The agents the text's last "@" may be naming, or undefined when the text does not end in one. */
+/** Undefined when the text does not end in an "@" mention. */
 export function mentionOptions(
   text: string,
   agents: readonly WorkspaceAgent[],
@@ -21,7 +21,6 @@ export function mentionOptions(
 
 const mentionLabel = (agent: WorkspaceAgent): string => `@${agent.name}`;
 
-/** The text with its last "@..." replaced by the agent's full name and a space. */
 export const withMention = (text: string, agent: WorkspaceAgent): string =>
   text.replace(/@[^@\n]*$/u, `@${agent.name} `);
 

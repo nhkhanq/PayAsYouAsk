@@ -16,8 +16,7 @@ const NOW_MS = 1_000_000;
 const ADDRESS_A = "ckt1qyqaddressa";
 const TRANSFER = { amountShannons: 1n, txHash: `0x${"cd".repeat(32)}`, signedTx: "0x01" };
 
-// The atomic writer flushes the directory, which some systems refuse; these tests are about
-// the gift, not the flush.
+// The atomic writer flushes the directory, which some systems refuse.
 const plainWrite: VoucherFileWriter = (path, body) => {
   writeFileSync(path, body);
   return Promise.resolve();

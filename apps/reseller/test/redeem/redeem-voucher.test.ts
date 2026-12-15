@@ -426,8 +426,7 @@ describe("after a restart", () => {
 describe("redeeming a gift code", () => {
   const MADE_AT_MS = 10_000;
   const EXPIRES_AT_MS = MADE_AT_MS + GIFT_LINK_TTL_MS;
-  // The atomic writer flushes the directory, which some systems refuse; these tests are about
-  // gifts, not the flush.
+  // The atomic writer flushes the directory, which some systems refuse.
   const plainWrite: VoucherFileWriter = (path, body) => {
     writeFileSync(path, body);
     return Promise.resolve();

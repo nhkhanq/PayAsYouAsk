@@ -17,7 +17,6 @@ const WITHDRAW_TONES: Readonly<Record<WithdrawalResult["outcome"], Tone>> = {
   timeout: "unknown",
 };
 
-// Where a withdrawal of part of the channel stands; nothing while no such withdrawal is shown.
 export function PartResult(props: {
   readonly state: SetupState;
   readonly setup: RedeemSetup;

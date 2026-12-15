@@ -104,11 +104,9 @@ function CopyButton({ text }: { readonly text: string }): JSX.Element {
 export function MessageItem(props: {
   readonly message: ChatMessage;
   readonly onCheckAgain: () => void;
-  /** Sends the same prompt as a new message, once a limit that stopped it was raised. */
   readonly onSendAgain?: () => void;
-  /** What sending it again costs at most, price and fee; undefined while no price shows. */
+  /** Price plus fee. */
   readonly priceShannons?: bigint | undefined;
-  /** The workspace it was sent in, when that is not Personal and still exists. */
   readonly workspace?: Workspace | undefined;
 }): JSX.Element {
   const { t } = useI18n();

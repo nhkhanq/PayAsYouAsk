@@ -19,5 +19,4 @@ export function createPendingVoucher(): PendingVoucher {
   };
 }
 
-/** The hand-off from a gift link to the redemption screen. */
 export const pendingVoucher: PendingVoucher = createPendingVoucher();

@@ -31,7 +31,6 @@ export type ServeCreditUse = (
   logger: Logger,
 ) => Promise<Reply | Sent>;
 
-/** A chat message paid from prepaid credit. */
 export function createCreditChat(
   credit: Pick<CreditOptions, "chat" | "serveChat">,
   { now, clientOf }: Pick<RouteDeps, "now" | "clientOf">,
@@ -80,7 +79,6 @@ export function createCreditChat(
   };
 }
 
-/** An image paid from prepaid credit; a request without a credit key is left to the next route. */
 export function creditImageRoute(
   images: NonNullable<CreditOptions["images"]>,
   deps: RouteDeps,

@@ -1,6 +1,4 @@
-// One app builder per page, kept outside React so leaving the screen never stops a step being
-// paid. Each step goes through the page's chat session: the same quote check, spending limits,
-// saved record and recovery as a message typed by hand, paid by the user's own node.
+// Kept outside React, so leaving the screen never stops a step being paid.
 import { useSyncExternalStore } from "react";
 import { askSession, type WhenWalletReady } from "#src/features/agent/page-agent.ts";
 import { buildApp, changeApp, estimateBuild, filesLeft, resumeBuild, type BuildInput, type BuildKind, type BuildPorts, type BuildState, type ChangeInput } from "#src/features/build/build-agent.ts";
@@ -25,13 +23,11 @@ import { whenNodeReady } from "#src/shared/node/when-ready.ts";
 import { openWorkspaceTag } from "#src/features/workspaces/page-workspaces.ts";
 
 export type BuilderView = {
-  /** The app on screen, if one is open. */
   readonly project?: SavedProject;
   readonly recent: readonly ProjectSummary[];
-  /** The app model the user picked for code steps. */
   readonly appModel?: string;
   readonly isStopping: boolean;
-  /** While the run waits for the user: what saying yes allows it to spend. */
+  /** What saying yes to the waiting run allows it to spend. */
   readonly offeredShannons?: bigint;
 };
 
@@ -39,23 +35,18 @@ export type PageBuilder = {
   readonly getView: () => BuilderView;
   readonly subscribe: (listener: () => void) => () => void;
   readonly selectModel: (model: string) => void;
-  /**
-   * Plans the app, then waits for the user to approve the estimate. Refused (false) while a run or
-   * another paid message is under way.
-   */
+  /** False while a run or another paid message is under way. */
   readonly start: (input: { readonly request: string }) => boolean;
-  /** One edit step, within the most an edit with its fixes may cost. */
+  /** Within the most an edit with its fixes may cost. */
   readonly change: (input: { readonly instruction: string }) => boolean;
-  /** Answers what the run waits for: the estimate, or more for the next step. */
   readonly answer: (isApproved: boolean) => void;
   /** The step being paid finishes; no later step starts. */
   readonly stop: () => void;
   readonly open: (id: string) => Promise<void>;
   readonly close: () => void;
   readonly remove: (id: string) => Promise<void>;
-  /** Makes an earlier version the current files again, kept as a version of its own. */
+  /** Kept as a version of its own. */
   readonly restore: (versionIndex: number) => void;
-  /** Continues a stopped build with the files it has not written, within their estimate. */
   readonly resume: () => boolean;
   readonly share: () => Promise<ShareResult>;
 };
@@ -68,9 +59,7 @@ export type PageBuilderDeps = {
   readonly nowMs: () => number;
   readonly newId: () => string;
   readonly logger?: (line: string) => void;
-  /** Waits for the wallet before a payment that never left it is sent again. */
   readonly whenReady?: WhenWalletReady;
-  /** The workspace a new app is made in; undefined in Personal. */
   readonly workspaceTag?: () => string | undefined;
 };
 
@@ -85,7 +74,6 @@ const PREFERRED_APP_MODELS = [
 
 const totalOf = (quote: ChatQuote): bigint => quote.priceShannons + quote.feeShannons;
 
-/** The app model a new run uses: the one picked if still sold, else a good cheap one. */
 export function defaultAppModel(quote: QuoteView, picked: string | undefined): string | undefined {
   if (quote.kind !== "ready") return picked;
   const offered = quote.appQuotes ?? [];
@@ -96,10 +84,7 @@ export function defaultAppModel(quote: QuoteView, picked: string | undefined): s
   return preferred ?? offered[0]?.model;
 }
 
-/**
- * A plan is a short message, sent to the chat model behind the app model picked, so one provider
- * answers the whole run; else Auto when sold, else the cheapest model listed.
- */
+/** The chat model behind the picked app model; else Auto, else the cheapest listed. */
 export function planQuoteOf(quote: QuoteView, appModel: string | undefined): ChatQuote | undefined {
   if (quote.kind !== "ready") return undefined;
   const base = appModel === undefined ? undefined : baseModelOf(appModel);
@@ -216,7 +201,6 @@ export function createPageBuilder(deps: PageBuilderDeps): PageBuilder {
     return appModel;
   };
 
-  // What the run waits for, answered by the user through answer().
   let waiting: ((approvedShannons: bigint | undefined) => void) | undefined;
   const waitFor = (offeredShannons: bigint): Promise<bigint | undefined> =>
     new Promise((resolve) => {

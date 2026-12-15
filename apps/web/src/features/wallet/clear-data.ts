@@ -1,4 +1,4 @@
-// Removes the node from this browser: fiber-js's databases first, the keys last.
+// fiber-js's databases go first, the keys last.
 import type { Channel, NodeLockResult } from "@payasyouask/fiber";
 import { NODE_KEYS_DATABASE_NAME } from "#src/shared/node/indexed-db-node-store.ts";
 import { isSetupInFlight, type SetupRecord } from "#src/shared/node/setup-record.ts";
@@ -23,8 +23,8 @@ export class ClearDataError extends Error {
   }
 }
 
-// A force-closed channel waits for this node's data to settle the user's share
-// (channel-lifecycle.mdx:120): until then, removing the data loses it, even with a backup.
+// Until a force close settles (channel-lifecycle.mdx:120), removing the data loses the user's
+// share.
 const isSettled = (channel: Channel): boolean =>
   channel.state.state_name === "Closed" &&
   !channel.state.state_flags.includes("WAITING_ONCHAIN_SETTLEMENT");
@@ -108,8 +108,7 @@ export type RemoveNodeResult =
 
 // Fresh channels first; the key-store lock is held while deleting, so no tab restarts the node.
 export async function removeNode(input: RemoveNodeInput): Promise<RemoveNodeResult> {
-  // Money on its way to these keys, or a channel being funded that the node has not listed yet.
-  // A stopped setup counts until the node has settled it against the chain and its channels.
+  // Money may be on its way to these keys, or in a channel the node has not listed yet.
   const setup = await input.loadSetup();
   if (isSetupInFlight(setup)) {
     if (setup?.isDiscarded !== true) return { refuse: "CLEAR_SETUP_IN_PROGRESS" };

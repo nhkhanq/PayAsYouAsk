@@ -1,7 +1,7 @@
 import type { ProviderCreditState } from "#src/credit/provider-credit.ts";
 import type { UsageSnapshot } from "#src/usage/usage-ledger.ts";
 
-/** The operator's read-only report: uses per model per day, no device data. */
+/** No device data. */
 export function buildOperatorView(
   snapshot: UsageSnapshot,
   options: {

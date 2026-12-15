@@ -11,7 +11,7 @@ export type ChatServices = {
   readonly history: ChatHistory;
   readonly spending: SpendingStore;
   readonly nowMs: () => number;
-  /** The paid web tools; left out, the composer offers none. */
+  /** Left out, the composer offers no tools. */
   readonly tools?: ToolRunner;
 };
 

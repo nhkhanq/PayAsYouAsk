@@ -99,8 +99,7 @@ const transferOf = (record: SendingRecord | RedeemedRecord): RedeemedTransfer =>
   valueUsdCents: record.valueUsdCents,
 });
 
-// The CKB client forgets spent cells at a restart, so the inputs of transfers that may still be in
-// the pool are reserved before any new transfer is built.
+// The CKB client forgets spent cells at a restart: transfers still in the pool keep their inputs.
 export async function reserveSendingInputs(
   records: Iterable<VoucherRecord>,
   wallet: Pick<VoucherWallet, "reserveInputs">,
@@ -154,8 +153,7 @@ export function createRedeemVoucher(options: RedeemVoucherOptions): RedeemVouche
         address: record.address,
       });
     } catch (error) {
-      // Converted to an outcome: the transaction may have reached the node, so it is polled and
-      // its inputs are kept from the next transfer, which would otherwise conflict with it.
+      // The node may have the transaction: polled, and its inputs kept from the next transfer.
       log.warn("broadcast failed; checking the chain", { error });
       await wallet.reserveInputs(record.signedTx).catch((reserveError: unknown) => {
         log.error("inputs not reserved; a later transfer may conflict", { error: reserveError });

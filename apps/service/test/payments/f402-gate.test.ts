@@ -15,8 +15,7 @@ import { PLACEHOLDER_QUOTE_TABLE } from "#src/pricing/quote.ts";
 import { createUsageLedger, type LedgerLimits } from "#src/usage/usage-ledger.ts";
 import { createMemoryUsedTokenStore } from "#src/payments/used-tokens.ts";
 
-// Fake InvoiceNode: statuses as fnn 0.10.1 reports them (Open on creation, Paid once paid), payment
-// hash = sha256(preimage) as for a sha256 invoice (fixture NEW_INVOICE_SHA256).
+// Statuses as fnn 0.10.1 reports them: Open on creation, Paid once paid.
 const F402_ROOT_KEY = new Uint8Array(32).fill(0x11);
 const START_MS = 1_800_000_000_000;
 const MODEL = "test-model";

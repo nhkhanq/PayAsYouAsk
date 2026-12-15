@@ -1,4 +1,4 @@
-// Whether the current keys were backed up: a mark names the storage prefix they were saved with.
+// A mark names the storage prefix the keys were saved with.
 import type { StoredNode } from "@payasyouask/fiber";
 
 export const BACKUP_MARK_VERSION = 1;
@@ -28,7 +28,6 @@ export function hasBackupFor(
   return mark !== undefined && stored?.databasePrefix === mark.databasePrefix;
 }
 
-// "Has a channel" stands in for "after the first redemption" until redemption is built.
 export function shouldAskForBackup(
   stored: NodeOnRecord | undefined,
   mark: BackupMark | undefined,

@@ -22,10 +22,7 @@ export type CreditView = {
 const SERVICE_UNAVAILABLE = { unavailable: "SERVICE_UNAVAILABLE" } as const;
 
 export type GetCreditResult =
-  | { readonly ok: CreditView }
-  /** The account was never credited: no credit yet, not an error. */
-  | { readonly noCredit: true }
-  | typeof SERVICE_UNAVAILABLE;
+  { readonly ok: CreditView } | { readonly noCredit: true } | typeof SERVICE_UNAVAILABLE;
 
 export type CreditQuote = {
   readonly model: string;
@@ -57,7 +54,6 @@ export type CreditNotChargedCode = (typeof CREDIT_NOT_CHARGED_CODES)[number];
 export type CreditUseOutcome<Paid> =
   | { readonly paid: Paid }
   | { readonly notCharged: CreditNotChargedCode }
-  /** We can't confirm yet whether this use was charged: never sent again by itself. */
   | { readonly unconfirmed: true };
 
 export type CreditChatPaid = { readonly chargedUsdMicros: bigint; readonly isSimulated: boolean };
@@ -93,7 +89,6 @@ async function readJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
   } catch {
-    // An answer that is not JSON reads as no answer.
     return undefined;
   }
 }
@@ -140,7 +135,6 @@ export async function getCredit(fetchFn: FetchFn, creditKey: string): Promise<Ge
       ...REQUEST_OPTIONS,
     });
   } catch {
-    // Converted to an outcome: no answer.
     return SERVICE_UNAVAILABLE;
   }
   const body = await readJson(response);
@@ -165,7 +159,6 @@ export async function getCreditQuotes(fetchFn: FetchFn): Promise<GetQuotesResult
   try {
     response = await fetchFn(`${SERVICE_PROXY_PATH}/v1/quotes`, REQUEST_OPTIONS);
   } catch {
-    // Converted to an outcome: no answer.
     return SERVICE_UNAVAILABLE;
   }
   const body = await readJson(response);
@@ -188,7 +181,6 @@ function readChatLine(line: string): unknown {
   try {
     return JSON.parse(line);
   } catch {
-    // A line that is not JSON is not a last line.
     return undefined;
   }
 }

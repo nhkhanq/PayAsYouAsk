@@ -1,4 +1,3 @@
-// Sends every plain cell of the node's CKB key to an address the user names: its money on chain.
 import { ccc } from "@ckb-ccc/core";
 import type { PollOutcome } from "@payasyouask/core";
 import {
@@ -31,7 +30,6 @@ export type SweepOnChainInput = {
   readonly to: Script;
   // Read fresh at click time; undefined while the node has not listed them (starting, other tab).
   readonly channels: readonly Channel[] | undefined;
-  /** The voucher setup saved with the keys, read at click time. */
   readonly loadSetup: () => Promise<SetupRecord | undefined>;
   readonly intervals: SweepIntervals;
   readonly signal?: AbortSignal;
@@ -47,8 +45,8 @@ const OPENING_STATES: ReadonlySet<ChannelStateName> = new Set<ChannelStateName>(
   "AwaitingChannelReady",
 ]);
 
-// In 1.23.0 TransactionLike rejects CCC's own Transaction under exactOptionalPropertyTypes; at run
-// time Transaction.from returns a Transaction unchanged, so nothing is converted.
+// Types only: CCC 1.23's TransactionLike rejects its own Transaction under
+// exactOptionalPropertyTypes.
 const asTransactionLike = (tx: ccc.Transaction): ccc.TransactionLike =>
   tx as unknown as ccc.TransactionLike;
 
@@ -82,8 +80,7 @@ export async function sweepOnChain(input: SweepOnChainInput): Promise<SweepResul
   if (channels === undefined || channels.some(isOpening)) {
     return { refuse: "SWEEP_CHANNEL_OPENING" };
   }
-  // From the open being asked until the node lists the channel, no listing shows it opening, yet
-  // the open may already be spending these cells.
+  // An asked open not listed yet may already be spending these cells.
   if (isOpenUnlisted(await input.loadSetup())) return { refuse: "SWEEP_SETUP_OPENING" };
   if ((await port.onChainShannons()) === 0n) return { refuse: "SWEEP_NOTHING_TO_SEND" };
   let signed: SignedSweep;
@@ -117,7 +114,6 @@ export async function readOnChainShannons(client: ccc.Client, ckbKey: Uint8Array
   return client.getCellsCapacity({ script, scriptType: "lock", scriptSearchMode: "exact" });
 }
 
-/** The key's default lock, as Fiber takes a close script. */
 export async function onChainLockScript(client: ccc.Client, ckbKey: Uint8Array): Promise<Script> {
   const { script } = await signerOf(client, ckbKey).getRecommendedAddressObj();
   const lock = toFiberScript(script);
@@ -126,10 +122,7 @@ export async function onChainLockScript(client: ccc.Client, ckbKey: Uint8Array):
   return lock;
 }
 
-/**
- * Signs a send of `amountShannons` from the key's plain cells to `to`, the change back to the key;
- * nothing is sent. The hash is taken after signing, which adds cell deps and witnesses.
- */
+/** Sends nothing. The hash is taken after signing, which adds cell deps and witnesses. */
 export async function signSendFromKey(
   client: ccc.Client,
   ckbKey: Uint8Array,
@@ -146,7 +139,6 @@ export async function signSendFromKey(
   return { txHash: signed.hash(), signedTx: ccc.hexFrom(signed.toBytes()) };
 }
 
-/** Sends a transaction already signed, as it is: never prepared or signed again. */
 export function broadcastSigned(client: ccc.Client, signedTx: string): Promise<unknown> {
   return client.sendTransaction(asTransactionLike(ccc.Transaction.fromBytes(signedTx)));
 }
@@ -163,7 +155,6 @@ export function createCccSweepPort(client: ccc.Client, ckbKey: Uint8Array): Swee
       const tx = ccc.Transaction.from({ outputs: [{ lock: toCccScript(to) }] });
       await tx.completeInputsAll(signer);
       await tx.completeFeeChangeToOutput(signer, 0);
-      // signTransaction adds cell deps and witnesses before signing, so the hash is taken after.
       const signed = await signer.signTransaction(asTransactionLike(tx));
       return { txHash: signed.hash(), signedTx: ccc.hexFrom(signed.toBytes()) };
     },

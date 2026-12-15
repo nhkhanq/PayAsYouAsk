@@ -1,24 +1,20 @@
-/**
- * Saves the usage counts in the background. Changes made close together are written once, at most
- * one write runs at a time, and the request path never waits for the disk.
- */
+/** Changes made close together are written once; requests never wait for the disk. */
 export type UsageWriter = {
-  /** Something changed: a write follows within `delayMs`, with any other change by then. */
+  /** A write follows within `delayMs`. */
   readonly request: () => void;
   /** True after a write failed, until a later write succeeds. */
   readonly isFailing: () => boolean;
-  /** Writes any unsaved change and waits for it. True when everything is saved. */
+  /** True when everything is saved. */
   readonly flush: () => Promise<boolean>;
 };
 
 export function createUsageWriter<T>(options: {
-  /** Reads the newest state at write time, so one write carries every change before it. */
+  /** Called at write time, so one write carries every change before it. */
   readonly read: () => T;
   readonly write: (state: T) => Promise<void>;
   readonly delayMs: number;
-  /** Called when writes start failing, not on every retry, so a lasting fault logs once. */
+  /** Called when writes start failing, not on every retry. */
   readonly onError: (error: unknown) => void;
-  /** Called when a write succeeds again after failing. */
   readonly onRecover?: () => void;
 }): UsageWriter {
   const { read, write, delayMs, onError, onRecover } = options;

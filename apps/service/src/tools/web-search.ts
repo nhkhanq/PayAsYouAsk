@@ -1,8 +1,4 @@
-// Web search through OpenRouter's web plugin with the Exa engine: one request returns an answer
-// written from the results and the pages it cites (openrouter.ai/docs/features/web-search, read
-// 2026-12-14: `plugins: [{ id: "web", engine: "exa", max_results }]`, citations in
-// `choices[0].message.annotations` as `url_citation` { url, title, content }).
-
+// openrouter.ai/docs/features/web-search, read 2026-12-14.
 export type WebSource = { readonly url: string; readonly title: string; readonly snippet: string };
 export type WebSearchResult = { readonly answer: string; readonly sources: readonly WebSource[] };
 
@@ -42,7 +38,7 @@ export function webSearchPrompt(query: string, nowMs: number): string {
   );
 }
 
-/** Reads the answer and its cited pages; a page cited twice is listed once. */
+/** A page cited twice is listed once. */
 export function readWebSearchReply(body: unknown): WebSearchResult | undefined {
   if (!isRecord(body) || !Array.isArray(body.choices)) return undefined;
   const choice: unknown = body.choices[0];

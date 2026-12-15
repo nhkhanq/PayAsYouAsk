@@ -1,5 +1,4 @@
-// Image requests paid with hold invoices: settled only on delivery, cancelled on failure, refusal
-// or the hold limit. Jobs and their preimages live in memory only.
+// Jobs and their preimages live in memory only: a restart cannot settle an earlier hold.
 import { createHash } from "node:crypto";
 import {
   checkInvoiceWithinQuote,
@@ -30,8 +29,7 @@ import type { Quote } from "#src/pricing/quote.ts";
 import type { UsageBudget } from "#src/usage/usage-ledger.ts";
 
 export const IMAGE_INVOICE_EXPIRY_SEC = 120n;
-// How long past an invoice's expiry, or the hold limit, an image's cap unit stays held while the
-// final status is read.
+// How long an image's cap unit outlives its invoice while the final status is read.
 const IMAGE_UNIT_MARGIN_MS = 60_000;
 // 160 min, the smallest fnn 0.10.1 accepts, so a forgotten hold is released as soon as possible.
 export const IMAGE_FINAL_EXPIRY_DELTA_MS = 9_600_000n;
@@ -69,15 +67,12 @@ export type ImageJobs = {
     readonly aspectRatio?: ImageAspectRatio;
     readonly bodyHash: string;
     readonly idempotencyKey?: string;
-    /** The caller's address, to limit how many unpaid challenges one client holds. */
     readonly client?: string;
   }) => Promise<ChallengeResult>;
   readonly status: (paymentHashHex: string) => ImageJobStatusView | undefined;
   readonly content: (authorization: string, paymentHashHex: string) => ImageContentResult;
   /**
-   * For a stop: cancels every hold not yet decided, so its payer's funds return now, and waits until
-   * every job is final, including a settle already under way. Never resolves while the node cannot
-   * be reached: race it against a time limit.
+   * Cancels undecided holds and waits for settles under way; never resolves while the node is down.
    */
   readonly drain: () => Promise<void>;
   readonly stop: () => void;
@@ -138,7 +133,7 @@ export function createImageJobs(options: {
   readonly randomBytes: (size: number) => Uint8Array;
   readonly onError: (error: unknown, paymentHashHex: string) => void;
   readonly pollIntervalMs?: number;
-  /** Caps: a unit is reserved before the hold invoice, committed on delivery, released otherwise. */
+  /** A unit is reserved before the hold invoice, committed on delivery, released otherwise. */
   readonly budget?: UsageBudget;
 }): ImageJobs {
   const { node, generator, f402RootKey, quotes, holdLimitMs, now, randomBytes, onError, budget } =
@@ -206,8 +201,7 @@ export function createImageJobs(options: {
         await node.settleHold({ paymentHash: job.paymentHash, preimage: job.preimage });
       }
     } catch (error) {
-      // Resolved by reading get_invoice next, never by the error text: replies on a Paid or
-      // Cancelled hold are not documented for fnn 0.10.1.
+      // fnn 0.10.1 does not document replies on a Paid or Cancelled hold: get_invoice decides.
       if (!(error instanceof FiberRpcError)) throw error;
     }
   }
@@ -264,8 +258,7 @@ export function createImageJobs(options: {
     }
     const { request } = job;
     if (request === undefined) return;
-    // Paid and held: the unit still counts against the cap, but no longer as the client's unpaid one,
-    // and it is held until the job ends: delivered (commit) or cancelled (release) by the deadline.
+    // Paid: no longer the client's unpaid unit, but still held against the cap until the job ends.
     budget?.markPaid(job.tokenIdHex, job.deadlineAtMs + IMAGE_UNIT_MARGIN_MS);
     job.status = "generating";
     const generated = await generate(job, request);
@@ -328,9 +321,8 @@ export function createImageJobs(options: {
     }
     const raced = challenges.get(key);
     if (raced !== undefined) return raced;
-    // The invoice exists only now, perhaps after a retry: hold the unit while it can be paid (plus a
-    // margin for the status read); once paid, the watch extends it to the job's deadline. If the unit
-    // had lapsed and the cap or the client's limit is reached by now, the invoice is never handed out.
+    // Hold the unit while this invoice can be paid; if the cap was reached meanwhile, the invoice
+    // is never handed out.
     const issuedAtMs = now();
     const held = budget?.extend(
       quote.model,
@@ -447,8 +439,7 @@ export function createImageJobs(options: {
       const reserved = budget?.reserve(
         quoted.ok.model,
         tokenIdOf(draft),
-        // While a first invoice could be paid; issuing it extends this, and a paid hold extends it to
-        // the job's deadline.
+        // Extended once the invoice is issued, and again once it is paid.
         nowMs + Number(IMAGE_INVOICE_EXPIRY_SEC) * 1000 + IMAGE_UNIT_MARGIN_MS,
         nowMs,
         client,
@@ -492,8 +483,8 @@ export function createImageJobs(options: {
       if (!Buffer.from(check.ok.paymentHash).equals(job.paymentHash)) {
         return { refuse: "TOKEN_JOB_MISMATCH" };
       }
-      // A valid preimage proves the hold was settled: the payer learns it only then. So the image
-      // is handed over even while get_invoice has not shown Paid yet, as a settle that just landed.
+      // The payer learns the preimage only from a settle, so it is enough before get_invoice shows
+      // Paid.
       return job.image !== undefined && job.status !== "not_charged"
         ? { ok: job.image, ...(job.isSimulated ? { simulated: true } : {}) }
         : { refuse: "IMAGE_NOT_DELIVERED" };

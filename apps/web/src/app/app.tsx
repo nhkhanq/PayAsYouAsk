@@ -69,8 +69,7 @@ export function App(): JSX.Element {
   const isLanding = route === "home";
   const hasStarted = useRef(false);
 
-  // The landing page never loads the node. The runtime is a page singleton: unmounting never
-  // stops the node, a second start is a no-op.
+  // A page singleton: unmounting never stops the node, a second start is a no-op.
   useEffect(() => {
     if (isLanding || hasStarted.current) return;
     hasStarted.current = true;

@@ -3,11 +3,10 @@ import type { Logger } from "#src/logging/logger.ts";
 import type { ImageJobs } from "#src/media/image-jobs.ts";
 import type { UsageWriter } from "#src/usage/usage-writer.ts";
 
-// On a stop, requests already running get this long to finish before the counts are saved.
+// For requests already running at a stop.
 const SHUTDOWN_GRACE_MS = 5000;
-// The last write gets this long; a stuck disk must not keep the process from exiting.
+// A stuck disk must not keep the process from exiting.
 const SHUTDOWN_FLUSH_MS = 5000;
-// Image holds being settled or cancelled at a stop get this long to reach a final status.
 const SHUTDOWN_IMAGES_MS = 10_000;
 
 type StopOptions = {
@@ -19,8 +18,6 @@ type StopOptions = {
   readonly logger: Logger;
 };
 
-// On a normal stop: take no new requests, let running ones finish (and count their uses), then
-// save the counts and served tokens not yet written, then exit.
 export function createGracefulStop(options: StopOptions): () => void {
   const { server, images, usageWriter, tokenWriter, creditWriter, logger } = options;
   return () => {
@@ -37,8 +34,7 @@ export function createGracefulStop(options: StopOptions): () => void {
     const saved = (writer: UsageWriter): Promise<boolean> =>
       Promise.race([writer.flush(), within(SHUTDOWN_FLUSH_MS).then(() => false)]);
     void Promise.race([closed, within(SHUTDOWN_GRACE_MS)])
-      // Undecided holds are cancelled, so their payers' funds return now; a settle under way is
-      // waited for, so a payer is not charged for an image the stop would then lose.
+      // A settle under way is waited for, so no payer is charged for an image the stop would lose.
       .then(() => Promise.race([images.drain(), within(SHUTDOWN_IMAGES_MS)]))
       .then(async () => {
         images.stop();

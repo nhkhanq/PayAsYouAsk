@@ -1,6 +1,4 @@
-// Testnet: pays real chat questions through user node -> reseller -> service with the page's own
-// chat session, then checks every node's balance moved by exactly the price and the fee.
-// Opens a one-way channel from the user node if it has none ready. Prints no secret.
+// Spends testnet CKB, and opens a one-way channel if none is ready. Prints no secret.
 import process from "node:process";
 import { formatCkb, SHANNONS_PER_CKB } from "@payasyouask/core";
 import {

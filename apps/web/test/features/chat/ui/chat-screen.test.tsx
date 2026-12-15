@@ -235,7 +235,6 @@ describe("ChatScreen", () => {
     expect(status?.textContent).toBe(
       "Not sent: over your daily limit for fast-chat. Nothing was paid.",
     );
-    // What it costs, where to raise the limit, and a way to send it once raised.
     const actions = container.querySelector("[data-limit-actions]");
     expect(actions?.textContent).toContain("This message costs up to");
     expect(actions?.querySelector("a")?.getAttribute("href")).toBe("#/wallet");

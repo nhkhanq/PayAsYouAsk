@@ -1,4 +1,4 @@
-// Written against @ckb-ccc/core 1.23.0: client ownership, signing and serialising checked there.
+// Client ownership, signing and serialising were checked against @ckb-ccc/core 1.23.0.
 import { ccc } from "@ckb-ccc/core";
 import type { AddressCheck, VoucherWallet } from "#src/wallet/voucher-wallet.ts";
 
@@ -18,8 +18,8 @@ export class VoucherWalletError extends Error {
 
 const MAINNET_PREFIX = "ckb1";
 
-// In 1.23.0 TransactionLike rejects CCC's own Transaction under exactOptionalPropertyTypes; at run
-// time Transaction.from returns a Transaction unchanged, so nothing is converted.
+// Types only: CCC 1.23's TransactionLike rejects its own Transaction under
+// exactOptionalPropertyTypes.
 const asTransactionLike = (tx: ccc.Transaction): ccc.TransactionLike =>
   tx as unknown as ccc.TransactionLike;
 
@@ -87,8 +87,8 @@ export function createCccVoucherWallet(input: {
     // client.sendTransaction, not signer.sendTransaction, which would prepare and sign again.
     broadcast: (signedTx) =>
       client.sendTransaction(asTransactionLike(deserialiseTransaction(signedTx))),
-    // markUnusable, not markTransactions: the change output may never exist if the node never
-    // got the transaction.
+    // Not markTransactions: the change output may never exist if the node never got the
+    // transaction.
     reserveInputs: (signedTx) =>
       client.cache.markUnusable(
         ...deserialiseTransaction(signedTx).inputs.map((input) => input.previousOutput),

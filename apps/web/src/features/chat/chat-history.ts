@@ -14,7 +14,6 @@ export type ChatSummary = {
   readonly title: string;
   readonly updatedAtMs: number;
   readonly messageCount: number;
-  /** The workspace its first message was sent in; absent in Personal. */
   readonly workspaceId?: string;
 };
 
@@ -24,7 +23,7 @@ export type ChatHistory = {
   readonly save: (chatId: string, messages: readonly ChatMessage[]) => void;
   readonly remove: (chatId: string) => void;
   readonly subscribe: (listener: () => void) => () => void;
-  /** For sync: every saved chat as stored, and chats written back with their own times. */
+  /** Written back with their own times. */
   readonly sync?: SyncedStore;
 };
 
@@ -171,7 +170,6 @@ function toJson(chats: readonly SavedChat[]): string {
   });
 }
 
-/** A message typed in Chat: not a step an agent or the app builder paid for. */
 const isChatMessage = (message: ChatMessage): boolean =>
   !isAppModel(message.model) && !isAgentPrompt(message.prompt);
 
@@ -231,8 +229,7 @@ export function createChatHistory(storage: () => Storage, nowMs: () => number): 
     },
     load: (chatId) => read().find((chat) => chat.id === chatId)?.messages,
     save(chatId, messages) {
-      // Agent and app steps belong to their own screens, which keep the document or the app;
-      // an app step would also crowd out every other chat with a whole project.
+      // Agent and app steps are kept by their own screens.
       const settled = messages
         .filter((message) => !IN_FLIGHT.has(message.status) && isChatMessage(message))
         .slice(-MAX_SAVED_MESSAGES);
@@ -269,7 +266,7 @@ export function createChatHistory(storage: () => Storage, nowMs: () => number): 
   };
 }
 
-// Saves the chat on screen each time its messages settle, so a reload or New chat keeps it.
+// So a reload or New chat keeps the chat on screen.
 export function keepChatsIn(
   history: ChatHistory,
   session: { getState: () => ChatState; subscribe: (listener: () => void) => () => void },

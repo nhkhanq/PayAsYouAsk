@@ -1,5 +1,4 @@
-// A channel funded from the user's own wallet: fnn builds the funding transaction, the wallet
-// signs it, and every way out before the submit abandons the opening (external-funding.md).
+// Every way out before the submit abandons the opening (external-funding.md).
 import type { PollOutcome } from "@payasyouask/core";
 import type { FiberRpcClient } from "#src/fiber-rpc-client.ts";
 import { channelAbandonedState, channelReadyState, PRE_FUNDING_STATES } from "#src/poll-states.ts";

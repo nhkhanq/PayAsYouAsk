@@ -38,8 +38,7 @@ const outcome = (state: PaymentOutcome["outcome"]): PaymentOutcome => ({
   paymentHash: HASH,
 });
 
-// Fake service and payer: each call takes the next scripted reply. The payer's outcomes are the
-// three of user-channel.ts `pay` and `waitForPayment`; `isNeverSent` stands for get_payment.
+// Each call takes the next scripted reply.
 function setup(options: { readonly write?: VoucherFileWriter } = {}) {
   const path = join(mkdtempSync(join(tmpdir(), "reseller-credit-")), "v.json");
   const store = createVoucherStore({

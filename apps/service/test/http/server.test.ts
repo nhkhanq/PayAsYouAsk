@@ -87,8 +87,7 @@ function captureLogger(secrets: readonly string[] = []): {
   return { lines, logger: createLogger({ secrets, write: (line) => lines.push(line) }) };
 }
 
-// Fake InvoiceNode: Open on creation, payment hash = sha256(preimage), as for a sha256 invoice in
-// the recorded fnn 0.10.1 fixtures (NEW_INVOICE_SHA256, GET_INVOICE_OPEN).
+// Open on creation, payment hash = sha256(preimage), as fnn 0.10.1 reports.
 function fakeInvoiceNode() {
   const preimages = new Map<string, Uint8Array>();
   const statuses = new Map<string, CkbInvoiceStatus>();
@@ -764,8 +763,7 @@ describe("POST /v1/chat", () => {
   });
 });
 
-// Fake hold node as fnn 0.10.1 behaves when observed: Open on creation, Paid after a settle with
-// the preimage of a Received hold, Cancelled after a cancel.
+// As fnn 0.10.1 behaves: a settle needs a Received hold and its preimage.
 function fakeHoldNode() {
   const statuses = new Map<string, CkbInvoiceStatus>();
   const settled = new Map<string, string>();
@@ -1139,7 +1137,6 @@ describe("GET /v1/quotes", () => {
           validUntilMs: NOW_MS + 60_000,
         },
         {
-          // A video is sold on the image path, and says it is a video of so many seconds.
           model: "test-video",
           kind: "image",
           media: "video",

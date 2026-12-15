@@ -1,5 +1,4 @@
-// Assumes what fiber-js does: one store per IndexedDB prefix, kept across instances. A peer stays
-// connected until stop; connect_peer by address connects the recorded channel's peer.
+// Assumes what fiber-js does: one store per IndexedDB prefix, kept across instances.
 import type { FiberJsInstance } from "#src/in-page-node.ts";
 import {
   channelJson,

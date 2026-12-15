@@ -16,12 +16,11 @@ import type { AuthorizeResult, F402Gate } from "#src/payments/f402-gate.ts";
 import type { QuoteBook } from "#src/pricing/quote-book.ts";
 import type { Tool, ToolOutput } from "#src/tools/tools.ts";
 
-/** Paid tools for agents: a gate and a quote book of their own, priced by tool name. */
 export type ToolsOptions = {
   readonly gate: F402Gate;
   readonly book: QuoteBook;
   readonly list: readonly Tool[];
-  /** The longest a paid call may run before it is answered as not served yet. */
+  /** Past this the paid call is answered as not served yet. */
   readonly runTimeoutMs?: number;
 };
 export const TOOL_PATH_PATTERN = /^\/v1\/tools\/([a-z0-9-]{1,64})$/;
@@ -76,7 +75,6 @@ export function toolRoutes(
     try {
       input = body.length === 0 ? {} : JSON.parse(body.toString("utf8"));
     } catch {
-      // Not JSON is a client error, answered as BODY_INVALID.
       return bodyRefusal("BODY_INVALID");
     }
     const { authorization } = request.headers;

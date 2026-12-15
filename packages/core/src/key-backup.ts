@@ -1,5 +1,4 @@
-// XChaCha20-Poly1305 (@noble/ciphers) and scrypt (@noble/hashes) are audited; argon2 is outside
-// the @noble/hashes audit, so the memory-hard function is scrypt.
+// scrypt, not argon2, which is outside the @noble/hashes audit.
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
 import { hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";

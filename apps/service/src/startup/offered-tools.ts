@@ -11,8 +11,7 @@ import { createTools, type Summarizer, toolQuoteTable } from "#src/tools/tools.t
 import type { WebSearcher } from "#src/tools/web-search.ts";
 import { createUsageLedger } from "#src/usage/usage-ledger.ts";
 
-// The free-try model writes summaries: the cheapest the service offers. A summary is priced at one
-// use of it, so its cap on prompt bytes bounds how much of a page it reads.
+// The cheapest model; its prompt cap bounds how much of a page a summary reads.
 export function summarizerFrom(
   gateway: ChatGateway,
   prices: QuoteTable,
@@ -44,8 +43,7 @@ export function summarizerFrom(
 // The cheapest curated model with tool use; Exa does the searching, it only writes the answer.
 export const WEB_SEARCH_MODEL_ID = "anthropic/claude-haiku-5.5";
 
-// Tools have a gate and caps of their own, so an agent's many small calls never use up the caps
-// that bound chat and image spending. Their counts are kept in memory only.
+// Their own caps, so an agent's many small calls never use up the chat and image caps.
 export function toolsFor(options: {
   readonly config: ServiceConfig;
   readonly gateOptions: Omit<Parameters<typeof createF402Gate>[0], "quotes" | "budget">;

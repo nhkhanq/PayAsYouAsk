@@ -1,4 +1,4 @@
-// One redemption per page, kept outside React so leaving the screen never stops it.
+// Kept outside React, so leaving the screen never stops a redemption.
 import type { ccc } from "@ckb-ccc/core";
 import { useSyncExternalStore } from "react";
 import { getNodeRuntime, getPageNodeStore } from "#src/shared/node/node-runtime.ts";

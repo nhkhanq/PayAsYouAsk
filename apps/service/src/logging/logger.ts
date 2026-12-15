@@ -28,8 +28,7 @@ function toLoggable(_key: string, value: unknown): unknown {
 
 export function createLogger(options: LoggerOptions): Logger {
   const now = options.now ?? ((): Date => new Date());
-  // Matched as they appear inside a JSON string, longest first so a secret containing another
-  // is redacted whole.
+  // Matched as escaped in JSON, longest first so a secret containing another is redacted whole.
   const escapedSecrets = options.secrets
     .filter((secret) => secret !== "")
     .map((secret) => JSON.stringify(secret).slice(1, -1))

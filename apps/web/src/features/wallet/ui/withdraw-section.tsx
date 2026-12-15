@@ -46,7 +46,6 @@ export type SweepState =
   | { readonly kind: "refused"; readonly code: SweepRefusalCode | AddressRefusalCode }
   | { readonly kind: "outcome"; readonly outcome: SweepOutcome };
 
-// Read again after each withdrawal or sweep result.
 function useOnChainShannons(
   services: WalletServices,
   withdraw: WithdrawState,
@@ -86,8 +85,6 @@ export function WithdrawSection(props: {
   const [amountFill, setAmountFill] = useState({ key: 0, value: "" });
   const [withdraw, setWithdraw] = useState<WithdrawState>({ kind: "idle" });
   const [sweep, setSweep] = useState<SweepState>({ kind: "idle" });
-  // Asked before a channel is closed: a close cannot be undone. Without an amount it takes the
-  // whole balance; with one, the channel opens again with the rest.
   const [toConfirm, setToConfirm] = useState<{
     readonly script: Script;
     readonly address: string;
@@ -157,15 +154,12 @@ export function WithdrawSection(props: {
   const isSetupRunning = setupState.kind === "working" || setupState.kind === "unknown";
   const isBusy =
     withdraw.kind === "closing" || sweep.kind === "sending" || isPolling || isSetupRunning;
-  // Read by the confirm dialog's handler, which can outlive the render it was made in.
   const isBusyRef = useRef(isBusy);
   useEffect(() => {
     isBusyRef.current = isBusy;
   }, [isBusy]);
   const canSweep = onChainShannons !== undefined && onChainShannons > 0n;
 
-  // The address and the amount are checked first; the channel is closed only once the user
-  // confirms. No amount, or all of it, is a withdrawal of everything.
   async function askWithdraw(): Promise<void> {
     if (isBusy) return;
     const amountText = formRef.current === null ? "" : formField(formRef.current, "amount").trim();
@@ -215,8 +209,7 @@ export function WithdrawSection(props: {
           : { kind: "result", result, address: parsed.address },
       );
     } catch {
-      // Converted to a message: a close that was asked for is polled, never thrown, so a throw
-      // means nothing was closed.
+      // A close that was asked for is polled, never thrown: a throw means nothing was closed.
       setWithdraw({ kind: "error" });
     }
   }

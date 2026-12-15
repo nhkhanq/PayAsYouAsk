@@ -46,7 +46,6 @@ function configuredResellerUrl(): string | undefined {
   return typeof url === "string" && url !== "" ? url : undefined;
 }
 
-/** The fragment of a gift link, or nothing when the hash carries no code. */
 function linkFragment(hash: string): GiftFragment | undefined {
   const fragment = parseGiftFragment(hash);
   return "refuse" in fragment && fragment.refuse === "GIFT_CODE_MISSING" ? undefined : fragment;
@@ -67,10 +66,7 @@ export function GiftScreen({
     document.title = t("app.documentTitle", { screen: t("gift.title"), brand: BRAND_NAME });
   }, [t]);
 
-  // Read at mount and at every later link, since the screen stays mounted while the route is
-  // gift. Replacing the address clears the code from the address bar and the back/forward
-  // entry; the browser's list of visited pages, and the app the link came through, may still
-  // hold the full link.
+  // Clears the code from the address bar and the history entry; the visited-pages list may keep it.
   useEffect(() => {
     const readLink = (): void => {
       const fragment = linkFragment(window.location.hash);
@@ -144,7 +140,7 @@ type GiveGiftProps = {
   readonly giftLinks: GiftLinkStore;
 };
 
-/** Each saved link's state by its code; "unavailable" when the reseller did not answer. */
+/** "unavailable" when the reseller did not answer. */
 type LinkStates = ReadonlyMap<string, GiftStatus> | "unavailable" | undefined;
 
 function GiveGift({ fetchFn, resellerUrl, appOrigin, giftLinks }: GiveGiftProps): JSX.Element {
@@ -405,7 +401,6 @@ type MadeGiftLinksProps = {
   readonly onCheck: () => void;
 };
 
-/** The links made on this device, each with where it stands at the reseller. */
 function MadeGiftLinks({
   links,
   appOrigin,

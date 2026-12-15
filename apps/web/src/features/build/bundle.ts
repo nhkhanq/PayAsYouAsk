@@ -1,16 +1,9 @@
-// Turns a project into one page that runs anywhere: styles inlined, each JavaScript file a module
-// in the import map under a name of its own, npm packages loaded from a CDN. TypeScript and JSX
-// are turned into JavaScript in the browser, file by file, with Sucrase: no build step, no server.
-//
-// Sucrase (MIT, pinned in package.json) is added for this: apps are written in React with TSX,
-// which a browser cannot run as it is. It only strips types and turns JSX into calls; it checks
-// nothing, so a type error never stops an app that would run.
+// Sucrase checks no types, so a type error never stops an app that would run.
 import { transform } from "sucrase";
 import { ENTRY_FILE, orderedPaths, type ProjectFiles } from "#src/features/build/project.ts";
 
-/** The import-map name a project file's module goes by. Bare, so a data: module can import it. */
+/** Bare, so a data: module can import it. */
 export const PROJECT_PREFIX = "~app/";
-/** Marks the messages a preview sends to the page that shows it. */
 export const PREVIEW_MESSAGE_SOURCE = "payasyouask-preview";
 const CDN = "https://esm.sh/";
 
@@ -19,7 +12,6 @@ export type Bundle = { readonly html: string; readonly problems: readonly string
 const IMPORT_PATTERN =
   /(\b(?:import|export)\s+[^;'"()]*?\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)(['"])([^'"\n]+)\2/g;
 
-/** Each module specifier in the code, replaced by what `replace` returns for it. */
 export function rewriteImports(code: string, replace: (specifier: string) => string): string {
   return code.replace(
     IMPORT_PATTERN,
@@ -28,10 +20,8 @@ export function rewriteImports(code: string, replace: (specifier: string) => str
   );
 }
 
-/** Code files: JavaScript as it is, TypeScript and JSX turned into JavaScript first. */
 const CODE_FILE = /\.(?:m?js|jsx|tsx?)$/;
 
-/** A file a module may name without its extension, or as a folder with an index file. */
 const IMPLIED = [
   "",
   ".tsx",
@@ -44,7 +34,6 @@ const IMPLIED = [
   "/index.js",
 ];
 
-/** JavaScript for a code file: types stripped and JSX made into React's automatic runtime calls. */
 export function transpile(path: string, code: string): string {
   const isTypeScript = /\.tsx?$/.test(path);
   const hasJsx = /\.(?:tsx|jsx)$/.test(path);
@@ -63,7 +52,7 @@ export function transpile(path: string, code: string): string {
 const isRelative = (specifier: string): boolean => /^\.{0,2}\//.test(specifier);
 const isUrl = (specifier: string): boolean => /^[a-z][a-z0-9+.-]*:/i.test(specifier);
 
-/** The project path a relative specifier names from a file, or undefined if it climbs out. */
+/** Undefined when the path climbs out of the project. */
 function resolvePath(fromFile: string, specifier: string): string | undefined {
   const parts = specifier.startsWith("/") ? [] : fromFile.split("/").slice(0, -1);
   for (const part of specifier.split("/")) {
@@ -81,7 +70,7 @@ function resolvePath(fromFile: string, specifier: string): string | undefined {
 const PACKAGE_NAME = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/;
 
-/** The package a bare specifier names: `@scope/name` or `name`, without its subpath. */
+/** `@scope/name` or `name`, without its subpath. */
 function packageOf(specifier: string): string | undefined {
   const parts = specifier.split("/");
   const name = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
@@ -101,10 +90,7 @@ function dependencyVersions(packageJson: unknown): Map<string, string> {
   return versions;
 }
 
-/**
- * Import-map entries for the packages a project uses, at the versions its package.json gives.
- * With React pinned, every other package is asked to use that same React, so hooks work.
- */
+/** Every other package is asked to use the pinned React, so hooks work. */
 export function importMapOf(
   packageJson: unknown,
   specifiers: readonly string[],
@@ -162,10 +148,7 @@ const STORAGE_SHIM = `(function () {
   });
 })();`;
 
-// The preview's scroll bars match the app's own: slim, round, without arrow buttons, on the app's
-// dark surface. The track is painted, not transparent: many apps colour an inner element and leave
-// the page white, which a clear track would show. Before the app's own styles, so an app that
-// styles its scroll bars still wins.
+// Opaque track: a clear one would show the white page. First, so an app's own styles still win.
 const PREVIEW_SCROLLBARS =
   "::-webkit-scrollbar{width:10px;height:10px}" +
   "::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:#111110}" +
@@ -180,8 +163,7 @@ const ERROR_BRIDGE = `(function () {
   function post(kind, message) {
     try { parent.postMessage({ source: "${PREVIEW_MESSAGE_SOURCE}", kind: kind, message: String(message).slice(0, 2000) }, "*"); } catch (ignored) {}
   }
-  // Browser extensions (wallets such as MetaMask) run their own code in every frame: their errors
-  // are not the app's, and a fix step could do nothing about them.
+  // Browser extensions run in every frame; their errors are not the app's.
   function isExtension(text) {
     return /-extension:\\/\\/|MetaMask|ethereum/i.test(String(text || ""));
   }
@@ -231,7 +213,6 @@ export function bundleProject(
   const bareSpecifiers = new Set<string>();
   const projectModules: Record<string, string> = {};
 
-  // The import-map name of a project file a module imports, or undefined if none can be given.
   const linkFile = (fromFile: string, specifier: string): string | undefined => {
     const named = resolvePath(fromFile, specifier.split(/[?#]/)[0] ?? specifier);
     const target =
@@ -302,7 +283,6 @@ export function bundleProject(
   }
   const from = entryPath ?? ENTRY_FILE;
 
-  // Stylesheets of the project are inlined; others are left to load.
   html = html.replace(STYLE_LINK, (tag) => {
     const href = attributeOf(tag, "href");
     const rel = attributeOf(tag, "rel") ?? "";
@@ -357,7 +337,6 @@ export function bundleProject(
     return `<script>\n${escapeEndTag(code, "script")}\n</script>`;
   });
 
-  // Images and other files the page names directly are given as data URLs.
   html = html.replace(ASSET_ATTRIBUTE, (match, name: string, quote: string, value: string) => {
     if (isUrl(value) || value.startsWith("#")) return match;
     const path = resolvePath(from, value);

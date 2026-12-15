@@ -14,8 +14,7 @@ type SheetProps = {
   readonly children: ReactNode;
 };
 
-// Our own modal: a bottom sheet on phones, a card in the middle on wider screens. Its content
-// stays mounted while closed, so work in progress inside it (a withdrawal being checked) goes on.
+// Content stays mounted while closed, so work in progress inside it goes on.
 export function Sheet({ isOpen, onClose, labelledBy, children }: SheetProps): JSX.Element {
   const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement>(null);

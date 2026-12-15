@@ -1,5 +1,4 @@
-// Development page on testnet: start, open, pay, list, close, back up, wipe, restore, withdraw,
-// sweep. Prints hashes, codes and statuses only: never keys, passwords or backup bytes.
+// Prints hashes, codes and statuses only: never keys, passwords or backup bytes.
 import {
   createNodeLifecycle,
   type Channel,

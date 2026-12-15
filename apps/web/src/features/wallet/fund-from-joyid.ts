@@ -117,8 +117,7 @@ const refused = (code: FundRefusalCode): FundOutcome => ({ kind: "refused", code
 const isRpcRefusal = (error: unknown): boolean =>
   error instanceof FiberRpcError && error.code === "RPC_ERROR";
 
-// The node found too little of the wallet's CKB to spend: the balance check passed, so its coins
-// are still held as inputs of an earlier funding transaction the node keeps re-sending.
+// The balance check passed, so the coins are held by an earlier funding the node keeps re-sending.
 const isWalletCellsHeld = (error: unknown): boolean =>
   isRpcRefusal(error) && error instanceof Error && /need more capacity/i.test(error.message);
 
@@ -285,8 +284,7 @@ function createSession(input: {
         : { kind: "unconfirmed", stage: "abandon", channelId };
     }
     const ready = await ops.waitForFunding(channelId);
-    // Remembered only once ready: a submitted funding tx can still be rejected, and the opening
-    // then vanishes from both nodes; remembered earlier, it would stop the wallet as lost data.
+    // Only once ready: a rejected funding vanishes, and remembered it would read as lost data.
     if (ready.outcome === "reached") {
       try {
         await deps.rememberChannel({
@@ -335,8 +333,6 @@ function createSession(input: {
     },
   };
 }
-
-// Wiring over CCC, used by the page and the development page.
 
 const toFiberCellDep = (dep: ccc.CellDep): CellDep => ({
   out_point: { tx_hash: dep.outPoint.txHash, index: ccc.numToHex(dep.outPoint.index) },

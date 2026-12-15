@@ -1,6 +1,4 @@
-// The service's paid web tools, as the app calls them: listed with a price, asked once for an
-// invoice, then asked again with the paid token. The token is bound to the tool's name; the request
-// body is sent the same both times, since its idempotency key is bound to it.
+// The body is sent unchanged both times: its idempotency key is bound to it.
 import {
   FETCH_OPTIONS,
   isRecord,
@@ -52,7 +50,7 @@ function readToolQuote(value: unknown): ToolQuote | undefined {
   return { name: value.name, priceUsdMicros, priceShannons, feeShannons, validUntilMs };
 }
 
-/** The tools the service sells now, each with its price; empty when it offers none or is down. */
+/** Empty when the service offers none or is down. */
 export async function fetchToolQuotes(
   fetchFn: FetchFn,
   baseUrl: string,

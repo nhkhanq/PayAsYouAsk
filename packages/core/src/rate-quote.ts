@@ -2,7 +2,6 @@ import { quoteUse, type PriceConversionRefusalCode } from "#src/price-conversion
 
 const MS_PER_SECOND = 1000;
 
-/** A rate as a source reported it; the caller supplies the time it was observed. */
 export type RateReading = {
   /** Micro US cents per CKB: 0.7 US cent per CKB is `700_000n`. */
   readonly ckbRateMicroUsdCentsPerCkb: bigint;
@@ -24,7 +23,6 @@ export type RateQuote = {
   readonly priceUsdMicros: bigint;
   readonly ckbRateMicroUsdCentsPerCkb: bigint;
   readonly rateObservedAtMs: number;
-  /** What the invoice asks. */
   readonly priceShannons: bigint;
   /** The reseller's routing fee, an estimate paid on top of the invoice, never part of it. */
   readonly feeShannons: bigint;
@@ -95,7 +93,6 @@ export function checkQuoteValid(input: {
 
 // Only above is refused here; exact equality is `checkInvoice`'s rule.
 export function checkInvoiceWithinQuote(input: {
-  /** `undefined` for an invoice that lets the payer choose the amount. */
   readonly invoiceAmountShannons: bigint | undefined;
   readonly quote: RateQuote;
 }): { readonly ok: bigint } | { readonly refuse: "INVOICE_ABOVE_QUOTE" } {

@@ -13,8 +13,7 @@ const SYMBOL_BITS = 5n;
 // 26 symbols hold 130 bits, so the first symbol's top two bits are padding and must stay zero.
 const FIRST_SYMBOL_MAX = 7;
 
-// Ordered by the checks on the characters: the shape first, then the checksum. Spare bits are read last,
-// so a code with set spare bits and a wrong checksum is reported as a checksum failure.
+// In checking order: shape, checksum, then spare bits.
 export const VOUCHER_REFUSAL_CODES = [
   "VOUCHER_FORMAT_INVALID",
   "VOUCHER_CHECKSUM_INVALID",
@@ -105,8 +104,7 @@ export function generateVoucherCode(randomBytes: (size: number) => Uint8Array): 
   return formatVoucherCode(bytes);
 }
 
-// Position i has weight i + 1. A valid code sums to 0 mod 37, a prime above any difference of two
-// symbols, so one wrong symbol or two different adjacent symbols swapped always changes the sum.
+// 37 is prime, so one wrong symbol or two swapped neighbours always change the sum.
 function weightedSum(symbols: readonly number[]): number {
   let sum = 0;
   symbols.forEach((symbol, index) => {
@@ -119,8 +117,7 @@ function checkSymbols(payload: readonly number[]): [number, number] {
   const target = (CHECK_MODULUS - (weightedSum(payload) % CHECK_MODULUS)) % CHECK_MODULUS;
   const firstWeight = PAYLOAD_SYMBOLS + 1;
   const secondWeight = PAYLOAD_SYMBOLS + 2;
-  // A pair always exists: 27 is invertible mod 37, so the 32 first symbols reach 32 distinct residues, and for
-  // every target at least one of them leaves a second symbol below 32 (checked for all 37 residues).
+  // A pair always exists (checked for all 37 residues).
   for (let first = 0; first < 32; first++) {
     for (let second = 0; second < 32; second++) {
       if ((firstWeight * first + secondWeight * second) % CHECK_MODULUS === target) {

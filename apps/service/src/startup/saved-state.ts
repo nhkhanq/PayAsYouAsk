@@ -78,8 +78,7 @@ export function readCreditState(config: ServiceConfig): CreditState | undefined 
   }
 }
 
-// Without a usable folder, sync is not offered: snapshots kept only in memory would vanish on a
-// restart while the devices believed them saved.
+// Not offered without a folder: devices would believe snapshots kept in memory were saved.
 export function syncFor(config: ServiceConfig, logger: Logger): SyncOptions | undefined {
   try {
     mkdirSync(config.syncDir, { recursive: true, mode: 0o700 });

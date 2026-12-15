@@ -1,4 +1,3 @@
-// The address a withdrawal or a sweep pays, checked with CCC against the testnet client.
 import { ccc } from "@ckb-ccc/core";
 import { SCRIPT_HASH_TYPES, type Script, type ScriptHashType } from "@payasyouask/fiber";
 

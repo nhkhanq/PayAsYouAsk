@@ -131,7 +131,6 @@ describe("page builder", () => {
     expect(builder.start(INPUT)).toBe(true);
     await finished(builder);
     expect(sent.map((entry) => entry.model)).toEqual(["claude-haiku-5.5", "claude-haiku-5.5:app"]);
-    // The chat screen gets its model back.
     expect(shownModels.at(-1)).toBe("claude-haiku-5.5");
     const { project } = builder.getView();
     expect(project?.state.stopReason).toBe("done");

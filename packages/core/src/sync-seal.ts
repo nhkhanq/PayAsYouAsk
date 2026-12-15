@@ -1,6 +1,4 @@
-// Sync keys and sealed snapshots. HKDF-SHA256 (@noble/hashes) derives two independent keys from the
-// node key: one seals the snapshot with XChaCha20-Poly1305 (@noble/ciphers), the other is the bearer
-// token. The service stores a record under the SHA-256 of the token, so it never holds either key.
+// Two independent keys: one seals the snapshot, the other is the bearer token.
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -24,7 +22,6 @@ export const SYNC_ID_PATTERN = /^[0-9a-f]{64}$/;
 export type SyncKeys = {
   /** The record's name at the service: the SHA-256 of the token, in hex. */
   readonly syncId: string;
-  /** Sent as `Authorization: Sync <token>`. */
   readonly token: string;
   readonly sealKey: Uint8Array;
 };

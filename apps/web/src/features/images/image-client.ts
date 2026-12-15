@@ -99,8 +99,6 @@ export async function requestImage(
     return response.status >= 500 || code === undefined ? UNAVAILABLE : { refuse: code };
   } catch {
     // No invoice was handed out, so nothing can have been paid.
-    // A lost status reply is read again; it never changes what was paid.
-    // The image can be fetched again with the same token until it expires; it is charged once.
     return UNAVAILABLE;
   }
 }
@@ -152,7 +150,6 @@ export async function fetchImageContent(
   }
 }
 
-/** The service's hold channel for this reseller, or undefined to pay without pinning. */
 export function fetchHoldChannel(
   fetchFn: FetchFn,
   baseUrl: string,

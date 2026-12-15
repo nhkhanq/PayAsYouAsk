@@ -44,8 +44,7 @@ function categoryOf(providerCategory: string): ModerationCategory {
   return MODERATION_CATEGORIES.find((category) => category === family) ?? "other";
 }
 
-// The OpenAI moderation answer: `results[0].flagged` and `results[0].categories`. Checked against
-// the provider's public API reference, not against a local primary source.
+// Shape from the provider's public API reference.
 function readVerdict(body: unknown): ModerationResult {
   const results: unknown = isRecord(body) ? body.results : undefined;
   const result: unknown = Array.isArray(results) ? (results as unknown[])[0] : undefined;

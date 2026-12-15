@@ -1,5 +1,4 @@
-// One real image per provider image model, with what the provider billed against the cost the
-// price is set from. Prints formats, sizes and costs only: never the key, prompt or image.
+// Billed by the provider. Prints formats, sizes and costs, never the key, prompt or image.
 import process from "node:process";
 import { IMAGE_MODELS, offeredImageModels } from "#src/media/image-models.ts";
 import { createOpenRouterImageGenerator } from "#src/media/openrouter-image-generator.ts";

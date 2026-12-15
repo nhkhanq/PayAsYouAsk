@@ -5,15 +5,10 @@ const IPV6_GROUPS = 8;
 // One IPv6 host is usually given a whole /64, so a limit per address would be one per request.
 const IPV6_PREFIX_GROUPS = 4;
 
-/**
- * The key one client's limits are counted under. IPv4 as is (an IPv4-mapped IPv6 address too);
- * IPv6 by its /64, the block one subscriber usually holds; anything else as given, cut to 64
- * characters. It is a counting key only, never shown or stored.
- */
+/** A counting key, never shown or stored: IPv4 as is, IPv6 by its /64. */
 export function clientKeyOf(address: string): string {
   let value = address.trim();
-  // "[2001:db8::1]:443" from some proxies (port and all keyed by the /64), and a zone id as in
-  // "fe80::1%eth0".
+  // "[2001:db8::1]:443" from some proxies, or a zone id as in "fe80::1%eth0".
   if (value.startsWith("[") && value.includes("]")) value = value.slice(1, value.indexOf("]"));
   const zone = value.indexOf("%");
   if (zone >= 0) value = value.slice(0, zone);
@@ -35,11 +30,7 @@ export type HeaderClient = {
   readonly isAddress: boolean;
 };
 
-/**
- * The client key from the last element of a proxy's header. Takes the `for=` parameter of an
- * RFC 7239 `Forwarded` element (quoted or not, `for=192.0.2.60:51000`, `for="[2001:db8::1]:4711"`),
- * or the whole element for headers such as `X-Forwarded-For`; then keys it as `clientKeyOf` does.
- */
+/** Reads `for=` of an RFC 7239 `Forwarded` element, or the whole element (`X-Forwarded-For`). */
 export function clientKeyFromHeader(element: string): HeaderClient {
   let value = element.trim();
   const forParam = value
@@ -52,11 +43,7 @@ export function clientKeyFromHeader(element: string): HeaderClient {
   return { key, isAddress: isIPv4(key) || key.endsWith("::/64") };
 }
 
-/**
- * Loopback, private (RFC 1918), carrier-grade NAT (100.64.0.0/10, where some platform proxies
- * connect from), link-local, or IPv6 unique local: the caller is most likely a proxy
- * on the same host or network, not a person, so it is worth a warning when no client header is set.
- */
+/** A local caller is most likely a proxy, worth a warning when no client header is set. */
 export function isLocalAddress(address: string): boolean {
   const key = clientKeyOf(address);
   if (isIPv4(key)) {
@@ -75,7 +62,6 @@ export function isLocalAddress(address: string): boolean {
   return key === "0:0:0:0::/64" || (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80;
 }
 
-/** The eight groups of a valid IPv6 address, lowercase and without leading zeros. */
 function expandIPv6(address: string): string[] {
   let text = address.toLowerCase();
   // A dotted IPv4 tail ("::ffff:1.2.3.4", "64:ff9b::1.2.3.4") is two groups.

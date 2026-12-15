@@ -29,9 +29,7 @@ export const GIFT_STATES = ["waiting", "redeeming", "used", "expired"] as const;
 export type GiftState = (typeof GIFT_STATES)[number];
 
 export type GiftStatus =
-  | { readonly state: GiftState; readonly expiresAtMs: number }
-  /** Not a gift code the reseller knows. */
-  | { readonly state: "unknown" };
+  { readonly state: GiftState; readonly expiresAtMs: number } | { readonly state: "unknown" };
 
 export type CheckGiftsResult =
   { readonly ok: readonly GiftStatus[] } | { readonly unavailable: "RESELLER_UNAVAILABLE" };
@@ -99,7 +97,7 @@ function readGiftStatus(value: unknown): GiftStatus | undefined {
   return { state: state as GiftState, expiresAtMs };
 }
 
-/** Where each gift link stands, in the order given; the codes go in the body only. */
+/** In the order given; the codes go in the body only. */
 export async function checkGifts(
   fetchFn: FetchFn,
   resellerUrl: string,

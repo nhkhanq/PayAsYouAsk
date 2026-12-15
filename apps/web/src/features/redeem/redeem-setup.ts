@@ -68,9 +68,9 @@ export type SetupChainPort = {
   readonly address: (ckbKey: Uint8Array) => Promise<string>;
   readonly onChainShannons: (ckbKey: Uint8Array) => Promise<bigint>;
   readonly readTxStatus: (txHash: string) => Promise<string | undefined>;
-  /** The lock of the node's own key: where an earlier channel closes to before a merge. */
+  /** Where an earlier channel closes to before a merge. */
   readonly lockScript: (ckbKey: Uint8Array) => Promise<Script>;
-  /** Signs a send of the amount from the key to `to`, the change back to the key; sends nothing. */
+  /** Sends nothing. */
   readonly signSend: (
     ckbKey: Uint8Array,
     to: Script,
@@ -85,15 +85,10 @@ export type SetupIntervals = {
   readonly fundsTimeoutMs: number;
   readonly channelTimeoutMs: number;
   readonly resumeDelayMs: number;
-  /**
-   * How long after the node asked for a channel it may still list it. An open with no channel
-   * listed is let go only after this, stopped or not; to be confirmed on testnet.
-   */
+  /** How long an asked open with no channel listed is waited for; to be confirmed on testnet. */
   readonly openSettleMs: number;
   /**
-   * How long after a transfer was saved the chain may still report it `unknown` (never seen, or
-   * dropped) or not at all before a record no step is running lets it go; to be confirmed on
-   * testnet.
+   * How long a saved transfer may stay `unknown` before it is let go; to be confirmed on testnet.
    */
   readonly transferSettleMs: number;
 };
@@ -115,30 +110,19 @@ export type RedeemSetupPorts = {
 };
 
 export type RedeemSetup = {
-  /** The same object until the next change, as `useSyncExternalStore` requires. */
   readonly getState: () => SetupState;
   readonly subscribe: (listener: () => void) => () => void;
-  /** Continues saved progress once per page; a no-op while a step runs. */
   readonly resume: () => Promise<void>;
   readonly start: (code: string) => Promise<void>;
-  /** Runs the saved step again after a refusal; after a SETUP_STOPPED_* refusal, goes on with it. */
+  /** After a SETUP_STOPPED_* refusal, goes on with the stopped setup. */
   readonly retry: () => Promise<void>;
-  /**
-   * Stops a setup that cannot go on, or that cannot be confirmed yet, so a code can be entered
-   * again. The record is kept, marked stopped, until the node has settled its transfer and its
-   * channel; going on with it never opens a second channel.
-   */
+  /** Frees the code field. The record is kept, marked stopped, until the node has settled it. */
   readonly discard: () => Promise<void>;
   /**
-   * Sends part of the user's channel to an address: the channel closes to the node's key, the
-   * amount goes out from there, and a channel opens again with the rest. Saved like a redemption,
-   * so a reopened app goes on with it; chat cannot pay until the new channel is ready.
+   * Closes the channel, sends the amount, then opens a channel with the rest. Chat cannot pay until
+   * then.
    */
   readonly withdrawPart: (input: WithdrawPartInput) => Promise<void>;
-  /**
-   * Ends polling and the background check until the next resume, start, retry or discard; the
-   * saved progress is left as it is.
-   */
   readonly stop: () => void;
 };
 type ChannelOps = Pick<
@@ -168,9 +152,9 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
   let hasResumed = false;
   // Set by stop(): a run that ends then does not start the background check again.
   let isHalted = false;
-  // A merge under way in this run: kept on every working state until the setup ends.
+  // Kept on every working state until the setup ends.
   let merge: { readonly carriedShannons?: bigint } | undefined;
-  // The withdrawal this run goes on with, shown on every state until the next run or idle.
+  // Shown on every state until the next run or idle.
   let withdrawalView: WithdrawalView | undefined;
 
   function setState(next: SetupState): void {
@@ -221,16 +205,14 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     try {
       await ports.store.saveSetup(record);
     } catch (error) {
-      // Recovered: the setup goes on in this page; after a reload the code is entered again, and
-      // the kit answers the same transfer for the same code and address.
+      // After a reload the code is entered again, and the kit answers the same transfer.
       logger?.(`setup not saved ${errorName(error)}`);
     }
   }
 
   // Resolves once the node can list and open channels; a paused tab keeps waiting, never fails.
   function nodeReady(signal: AbortSignal, onWaiting: () => void): Promise<NodeCheck> {
-    // An abort that already happened never fires its listener: without this, a stopped run would
-    // wait for a starting or paused node, and discard would wait with it.
+    // An abort that already happened never fires its listener.
     if (signal.aborted) return Promise.reject(abortReason(signal));
     const first = nodeCheck(ports.node.getStatus());
     if (first !== "wait") return Promise.resolve(first);
@@ -298,16 +280,14 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
       refuse("code", "SETUP_NODE_STOPPED");
       return;
     }
-    // A stopped open is settled before the kit is asked, so a different voucher never takes its
-    // channel. A stopped transfer lets the kit answer: the same code gives the same transfer.
+    // Settled first, so a different voucher never takes a stopped open's channel.
     const existing = saved === undefined ? undefined : await settleSaved(saved, ops, signal);
     if (isStoppedUnresolved(existing) && existing?.step !== "transfer") {
       refuse("code", "SETUP_STOPPED_OPEN_PENDING");
       return;
     }
     const { pubkey } = reseller.ok.node;
-    // Listed before any money moves: a channel that appears later is this setup's, never an
-    // older one still being funded.
+    // Listed before any money moves: a channel that appears later is this setup's.
     const before = await ops.listChannels({ pubkey, include_closed: true });
     working("code", false);
     signal.throwIfAborted();
@@ -326,16 +306,14 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
       return;
     }
     const transfer = "confirmed" in result ? result.confirmed : result.unconfirmed;
-    // The same code gives the same transfer: go on with the setup saved for it, stopped or not,
-    // so its channel is found again and never opened a second time.
+    // The same code gives the same transfer: its saved setup goes on, never a second channel.
     if (existing?.txHash === transfer.txHash) {
       const revived = withoutDiscard(existing);
       await saveRecoverable(revived);
       await continueFrom(revived, signal);
       return;
     }
-    // The kit has redeemed this voucher and its money is on its way to the keys, but it is not
-    // saved: the stopped transfer may still arrive, and this code gives the same transfer later.
+    // Redeemed but not saved: the stopped transfer may still arrive, and this code finds it later.
     if (isStoppedUnresolved(existing)) {
       refuse("code", "SETUP_STOPPED_TRANSFER_PENDING");
       return;
@@ -400,8 +378,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
 
   async function channelStep(record: SetupRecord, signal: AbortSignal): Promise<void> {
     const transfer = transferOf(record);
-    // Going on after a reload: earlier channels were closed, and what they held is not known,
-    // except for a withdrawal, which reopens with what it saved as left.
+    // After a reload what the closed channels held is not known, except for a withdrawal.
     merge =
       record.mergedChannelIds === undefined
         ? undefined
@@ -426,8 +403,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
       await pollChannel(ops, pinned, signal);
       return;
     }
-    // An open already asked and not listed yet is polled for, never asked again: its window
-    // decides, and only once it has passed with no channel may a new open be asked.
+    // An asked open not listed yet is polled; a new one is asked only once its window has passed.
     if (existing === undefined && openWindowLeftMs(record) !== undefined) {
       setState({ kind: "unknown", step: "channel", transfer });
       await pollChannel(ops, record, signal);
@@ -470,9 +446,8 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
       showPhase("opening");
       working("channel", false, transfer);
     }
-    // A change cell left by an earlier channel is the user's and is used, so only one is ever
-    // kept: a later voucher then funds its channel in full. Never more than the transfer, so
-    // other funds on the key stay there, unless earlier channels were closed into this one.
+    // Uses a change cell left by an earlier channel, but never more than the transfer, unless
+    // earlier channels were closed into this one.
     const usable = onKeyShannons - FUNDING_FEE_HEADROOM_SHANNONS;
     const cap = merging.mergedChannelIds === undefined ? record.amountShannons : usable;
     const opened = usable > cap ? cap : usable;
@@ -503,8 +478,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
         signal,
       );
     } catch (error) {
-      // Converted to an outcome: open_channel may have gone through before a later read failed,
-      // so a new channel means "can't confirm yet"; only with none is the reseller node unreachable.
+      // open_channel may have gone through: only with no new channel is the node unreachable.
       signal.throwIfAborted();
       logger?.(`open ${errorName(error)}`);
       if (await hasChannelSince(ops, opening)) {
@@ -536,12 +510,8 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     await pollChannel(ops, tracked, signal);
   }
 
-  // A voucher added while the user has a channel to this reseller: that channel is closed
-  // cooperatively to the node's own key, and the new one opens with what it held and the
-  // transfer, so the user keeps one channel and one deposit (Fiber 0.10.1 cannot add funds to an
-  // open channel). The funds stay the user's throughout: on the key they are opened again, or
-  // withdrawn by a sweep. A close not confirmed in time is left to finish, never asked again: the
-  // new channel opens with what is on the key, and a later voucher takes the rest.
+  // Fiber 0.10.1 cannot add funds to an open channel: it is closed to the node's own key and a new
+  // one opens with both. A close not confirmed in time is never asked again.
   async function mergeEarlier(
     ops: ChannelOps,
     listed: readonly Channel[],
@@ -618,9 +588,8 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     return merging;
   }
 
-  // Sends the withdrawal's amount from the key once the closed channel's money is there. The
-  // signed transaction is saved before it goes out and only ever sent again as itself, so the
-  // amount leaves at most once; a rejected send never left, and trying again signs it anew.
+  // The signed transaction is saved before it goes out and only resent as itself, so the amount
+  // leaves at most once.
   async function sendWithdrawal(
     record: SetupRecord,
     asked: SetupWithdrawal,
@@ -799,8 +768,8 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     for (;;) {
       const openLeftMs = openWindowLeftMs(record);
       if (openLeftMs !== undefined && openLeftMs <= 0) {
-        // No channel listed within openSettleMs: we can't confirm the open either way. The keys
-        // are let go; priorChannelIds stays, so a channel listed later is still taken over.
+        // We can't confirm the open either way; priorChannelIds stays, so a late channel is still
+        // found.
         await saveRecoverable(withoutOpenAsked(record));
         refuse("channel", "CHANNEL_OPEN_UNCONFIRMED", transfer);
         return;
@@ -881,9 +850,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     }
   }
 
-  // Settles a saved setup no step is running, stopped or not, from the chain and the node; a
-  // listed channel is remembered with the keys, and none past openSettleMs lets the open go.
-  // Anything not settled stays as it was.
+  // Settles a saved setup that no step is running, from the chain and the node.
   async function settleSaved(
     record: SetupRecord,
     ops: ChannelOps,
@@ -900,9 +867,8 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
         return record;
       }
       signal.throwIfAborted();
-      // In the pool: the money is on its way. Committed money is on the key, where the keys' own
-      // guards see it: a setup the user still wants moves on to its channel step, a stopped one
-      // is let go. Rejected money never left.
+      // Committed money is on the key, where the keys' own guards see it; rejected money never
+      // left.
       if (status === "pending" || status === "proposed") return record;
       const txState = onChainTxState(status);
       if (txState === "reached" && record.isDiscarded !== true) {
@@ -947,8 +913,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     void work(background.signal);
   }
 
-  // At the end of every run: a saved setup in flight is checked until settled. A ready refresh
-  // or check the run already started is left to run, so there is never a second loop.
+  // A check the run already started is left to run, so there is never a second loop.
   function backgroundAfterRun(): void {
     if (isHalted) return;
     if (backgroundController !== undefined && !backgroundController.signal.aborted) return;
@@ -1037,8 +1002,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     controller = current;
     const run = work(current.signal)
       .catch((error: unknown) => {
-        // Converted to a state: an abort leaves the saved record as it was, and any other failure
-        // can be tried again from it.
+        // The saved record stays, so any failure can be tried again from it.
         if (current.signal.aborted) return;
         logger?.(`setup ${errorName(error)}`);
         refuse(currentStep(), "SETUP_INTERRUPTED", currentTransfer());
@@ -1113,8 +1077,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
           state.code === "SETUP_STOPPED_TRANSFER_PENDING");
       return launch(async (signal) => {
         const loaded = await ports.store.loadSetup();
-        // Going on with a stopped setup the user asked for: its own transfer and channel, never a
-        // second open, since the channel it asked for is found first.
+        // Finds the channel it already asked for first, so never a second open.
         const record =
           isGoingOnWithStopped && loaded !== undefined ? withoutDiscard(loaded) : loaded;
         if (record === undefined || record.isDiscarded === true) {

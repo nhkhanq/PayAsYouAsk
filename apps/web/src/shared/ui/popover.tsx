@@ -12,13 +12,12 @@ type PopoverProps = {
   readonly align?: "start" | "end";
   readonly children: ReactNode;
   readonly "data-receipt"?: string;
-  /** Closes once a button inside is pressed, as a menu does. */
   readonly closesOnPick?: boolean;
 };
 
 const EDGE_PX = 12;
 
-// A small card that opens from a button. Its content stays in the page while closed.
+// Its content stays in the page while closed.
 export function Popover(props: PopoverProps): JSX.Element {
   const panelId = useId();
   const [isOpen, setIsOpen] = useState(false);

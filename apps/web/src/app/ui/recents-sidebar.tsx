@@ -22,7 +22,6 @@ const goTo = (route: RouteId): void => {
   if (window.location.hash !== routeHref(route)) window.location.hash = routeHref(route);
 };
 
-/** A New button, a heading and the items, each opened by a click and deleted after asking. */
 function RecentList(props: {
   readonly newLabel: string;
   readonly onNew: () => void;

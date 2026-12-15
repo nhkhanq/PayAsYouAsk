@@ -1,4 +1,4 @@
-// One chat session per page, kept outside React so leaving the screen never stops a payment.
+// Kept outside React, so leaving the screen never stops a payment.
 import type { NodeLifecycle, PinnedRoute } from "@payasyouask/fiber";
 import { useSyncExternalStore } from "react";
 import {
@@ -32,8 +32,7 @@ const browserFetch: FetchFn = (input, init) => fetch(input, init);
 
 let pageSession: ChatSession | undefined;
 
-// The hash is taken from the node's own tracking, so it is saved before the payment settles.
-// A hash already tracked before this call is another payment's, never this invoice's.
+// Saved before the payment settles. A hash tracked before this call is another payment's.
 function payTracked(lifecycle: NodeLifecycle): ChatSessionPorts["pay"] {
   return async (input, onPaymentHash) => {
     const trackedHash = (): string | undefined => {
@@ -62,8 +61,7 @@ function createPagePorts(): ChatSessionPorts {
   const reseller = configuredResellerNode();
   const servicePubkey = configuredServicePubkey();
   let cachedRoute: { readonly route: PinnedRoute | undefined; readonly atMs: number } | undefined;
-  // Pinned to the service's chat channel: left to itself, the payer's node may pick a channel
-  // the reseller has little left to forward on, and the payment fails.
+  // Pinned: the payer's node may pick a channel the reseller has too little left to forward on.
   const chatRoute = async (): Promise<PinnedRoute | undefined> => {
     if ("refuse" in reseller || servicePubkey === undefined) return undefined;
     if (cachedRoute !== undefined && Date.now() - cachedRoute.atMs < CHAT_ROUTE_MAX_AGE_MS) {
@@ -150,7 +148,6 @@ export function startWhenNodeReady(session: { readonly start: () => Promise<void
 
 let pagePorts: ChatSessionPorts | undefined;
 
-/** The page's payment ports: the node, the service and the spending store the chat pays through. */
 export function getPagePayPorts(): ChatSessionPorts {
   pagePorts ??= createPagePorts();
   return pagePorts;
@@ -171,7 +168,6 @@ export function useChatSessionState(session: ChatSession): ChatState {
 
 const NO_SESSION_SUBSCRIBE = (): (() => void) => () => undefined;
 
-/** Whether a message is not settled yet; false when there is no session to ask. */
 export function useHasPending(session: ChatSession | undefined): boolean {
   const read = (): boolean => session?.getState().hasPending ?? false;
   return useSyncExternalStore(session?.subscribe ?? NO_SESSION_SUBSCRIBE, read, read);

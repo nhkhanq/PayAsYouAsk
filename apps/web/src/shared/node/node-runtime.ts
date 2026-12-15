@@ -1,4 +1,3 @@
-// One node per page, started once, and only after the browser is known to support it.
 import {
   createNodeLifecycle,
   type FiberJsInstance,
@@ -57,7 +56,7 @@ export type NodeRuntime = {
   readonly getStatus: () => NodeStatus;
   readonly subscribe: (listener: () => void) => () => void;
   readonly lifecycle: () => NodeLifecycle | undefined;
-  /** Stops the node for good on this page; a reload starts it again. */
+  /** A reload starts it again. */
   readonly stop: () => Promise<void>;
 };
 

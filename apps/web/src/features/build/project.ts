@@ -1,6 +1,3 @@
-// An app the builder makes: a few text files that run in the browser as they are. Models write
-// and change them in one plain format, read here line by line.
-
 export type ProjectFiles = Readonly<Record<string, string>>;
 
 export type FileChange =
@@ -9,13 +6,11 @@ export type FileChange =
 
 export type ParsedFiles = {
   readonly changes: readonly FileChange[];
-  /** False when the answer stopped inside a file: that file is left out. */
+  /** False when the answer stopped inside a file, which is then left out. */
   readonly isComplete: boolean;
-  /** The file the answer stopped inside, as far as it got: a next step can continue it. */
+  /** As far as it got: a next step can continue it. */
   readonly partial?: { readonly path: string; readonly content: string };
-  /** What the model wrote outside the files. */
   readonly notes: string;
-  /** Paths given that a project cannot hold. */
   readonly rejected: readonly string[];
 };
 
@@ -24,13 +19,13 @@ export const MAX_PROJECT_FILES = 12;
 export const MAX_PROJECT_BYTES = 256 * 1024;
 const MAX_PATH_LENGTH = 100;
 
-// Lowercase-insensitive names, folders allowed, no hidden parts, and only kinds a page can use.
+// No hidden parts, and only kinds a page can use.
 const SEGMENT = "[A-Za-z0-9_][A-Za-z0-9_.-]*";
 const PATH_PATTERN = new RegExp(
   `^(?:${SEGMENT}/)*${SEGMENT}\\.(?:html|css|js|mjs|jsx|ts|tsx|json|svg|md|txt)$`,
 );
 
-/** The project path a model meant, or undefined when a project cannot hold it. */
+/** Undefined when a project cannot hold the path. */
 export function normalizePath(raw: string): string | undefined {
   const path = raw.trim().replace(/^\.\//, "").replace(/^\//, "");
   if (path.length === 0 || path.length > MAX_PATH_LENGTH) return undefined;
@@ -109,7 +104,7 @@ export function projectBytes(files: ProjectFiles): number {
   return Object.values(files).reduce((sum, content) => sum + bytesOf(content), 0);
 }
 
-/** The files after the changes; a change past the file or size cap is refused, not applied. */
+/** A change past the file or size cap is refused, not applied. */
 export function applyChanges(
   files: ProjectFiles,
   changes: readonly FileChange[],
@@ -138,7 +133,7 @@ export function applyChanges(
   return { files: Object.fromEntries(next), refused };
 }
 
-/** The entry page first, then the rest by name: the order prompts and file lists use. */
+/** The entry page first, then the rest by name. */
 export function orderedPaths(files: ProjectFiles): string[] {
   return Object.keys(files).sort((a, b) => {
     if (a === ENTRY_FILE) return -1;
@@ -152,7 +147,6 @@ export function formatFile(path: string, content: string): string {
   return `--- FILE: ${path} ---\n${body}--- END FILE ---\n`;
 }
 
-/** Files in the format models write them in. */
 export function formatFiles(files: ProjectFiles): string {
   return orderedPaths(files)
     .map((path) => formatFile(path, files[path] ?? ""))

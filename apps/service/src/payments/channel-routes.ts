@@ -15,7 +15,6 @@ export type ChannelRoutesOptions = {
   readonly listChannels: () => Promise<readonly Channel[]>;
   readonly now: () => number;
   readonly maxAgeMs: number;
-  /** The largest amount one hold brings to the service, read at each refresh. */
   readonly minHoldBalanceShannons: () => bigint;
 };
 
@@ -102,8 +101,7 @@ export function createChannelRoutes(
 // Used when the payer cannot read a hop's delta; 240 min is what the testnet reseller announced.
 export const DEFAULT_HOP_TLC_EXPIRY_DELTA_MS = 14_400_000n;
 
-// Measured on fnn 0.10.1: a pinned route through a hop is refused ("route hop incoming_tlc_expiry
-// is too small") when the final expiry is below the hop's outbound `tlc_expiry_delta`.
+// A final expiry below the hop's `tlc_expiry_delta` is refused (measured on fnn 0.10.1).
 export function pinnedFinalTlcExpiryDeltaMs(
   hopTlcExpiryDeltasMs: readonly (bigint | undefined)[],
   fallbackHopTlcExpiryDeltaMs: bigint = DEFAULT_HOP_TLC_EXPIRY_DELTA_MS,

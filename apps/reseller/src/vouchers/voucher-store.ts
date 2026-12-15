@@ -102,12 +102,10 @@ export type VoucherStore = {
   /** Only after the payment ended `Failed`: nothing was paid, so the code is redeemable again. */
   readonly releaseCrediting: (id: string) => Promise<void>;
   readonly get: (id: string) => VoucherRecord | undefined;
-  /** A copy for reading: changing it changes nothing in the store. */
   readonly list: () => readonly VoucherRecord[];
   /** Only for a voucher still issued; resolves once the file holds the gift. */
   readonly addGift: (gift: NewGift) => Promise<void>;
   readonly getGift: (id: string) => GiftRecord | undefined;
-  /** A copy for reading, each gift with its id. */
   readonly listGifts: () => readonly NewGift[];
 };
 
@@ -316,8 +314,7 @@ async function syncAndClose(file: SyncedFile, body?: string): Promise<void> {
   }
 }
 
-// A temp file then a rename, so a crash leaves the old file or the new one; both the file and the
-// directory are flushed, so a sending record survives a power loss before its broadcast.
+// Temp file, then rename, both flushed: a sending record survives a power loss before broadcast.
 export function createVoucherFileWriter(fs: VoucherFileSystem): VoucherFileWriter {
   return async (path, body) => {
     const directory = dirname(path);
@@ -348,8 +345,7 @@ export function createVoucherStore(options: {
   let running: Promise<void> = Promise.resolve();
   let queued: Promise<void> | undefined;
 
-  // One write at a time; each snapshots the records when it starts, so a later write never
-  // carries an older state than one before it.
+  // One write at a time, so a later write never carries an older state.
   const save = (): Promise<void> => {
     if (queued !== undefined) return queued;
     const start = async (): Promise<void> => {

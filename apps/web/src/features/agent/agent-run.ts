@@ -1,15 +1,11 @@
-// The agent plans a goal into steps and pays for each one as an ordinary message from the user's
-// own wallet, never above the budget the user set: a step starts only when its highest possible
-// price still fits.
+// A step starts only when its highest possible price still fits the user's budget.
 import { PROMPT_MAX_BYTES } from "@payasyouask/core";
 import { agentLabelLine } from "#src/shared/documents/document-prompt.ts";
 
 export const AGENT_MAX_STEPS = 8;
 export const AGENT_PLAN_OPTIONS = 10;
-/** Continue steps for one section that stopped at the length one message allows. */
 export const AGENT_MAX_CONTINUES = 2;
 export const AGENT_GOAL_MAX_LENGTH = 500;
-/** The closing part's step: the title and introduction in document mode. */
 export const FINAL_TITLE = "Final answer";
 
 export type AgentAnswer =
@@ -18,7 +14,6 @@ export type AgentAnswer =
       readonly answer: string;
       readonly model: string;
       readonly costShannons: bigint;
-      /** The answer stopped at the length one message allows. */
       readonly isCut?: boolean;
     }
   | {
@@ -29,10 +24,10 @@ export type AgentAnswer =
     };
 
 export type AgentPorts = {
-  /** The most one message may cost now, price and fee; undefined while no price shows. */
+  /** Price plus fee; undefined while no price shows. */
   readonly ceilingShannons: () => bigint | undefined;
   readonly ask: (prompt: string) => Promise<AgentAnswer>;
-  /** The budget cannot pay the next step: what more the user allows, or undefined to stop. */
+  /** Undefined to stop. */
   readonly askMore?: (neededShannons: bigint) => Promise<bigint | undefined>;
 };
 
@@ -40,7 +35,6 @@ export type AgentStepStatus = "waiting" | "running" | "done" | "not-charged" | "
 
 export type AgentStep = {
   readonly title: string;
-  /** Only while the run is going: the answer stopped and a continue step follows. */
   readonly isCut?: boolean;
   readonly status: AgentStepStatus;
   readonly answer: string;
@@ -59,7 +53,6 @@ export type AgentStopReason =
   | "step-not-charged"
   | "plan-unreadable";
 
-/** "document": each step writes one section, and the run ends as a Word or PDF file. */
 export type AgentOutput = "answer" | "document";
 
 export type AgentState = {
@@ -67,14 +60,13 @@ export type AgentState = {
   readonly goal: string;
   readonly output: AgentOutput;
   readonly budgetShannons: bigint;
-  /** Undefined: no step limit of its own, only what is left of the budget. */
+  /** Undefined: limited only by what is left of the budget. */
   readonly stepCapShannons?: bigint;
-  /** The plan, then each step, then the final answer, in the order they are paid. */
+  /** In the order they are paid. */
   readonly steps: readonly AgentStep[];
   readonly spentShannons: bigint;
-  /** What the plan offers to cover, while the user picks. */
   readonly options?: readonly string[];
-  /** What the user picked to write: a stopped run continues with what is left of it. */
+  /** A stopped run continues with what is left of it. */
   readonly picked?: readonly string[];
   /** The run waits for the user to allow more for the next step. */
   readonly waitingFor?: { readonly kind: "more"; readonly neededShannons: bigint };
@@ -88,12 +80,10 @@ export type AgentInput = {
   readonly stepCapShannons?: bigint;
 };
 
-/** What writing the picked items should cost: each message priced at its highest price. */
+/** Each message priced at its highest price. */
 export type AgentEstimate = {
-  /** The picked items and the closing part, one message each. */
   readonly messages: number;
   readonly typicalShannons: bigint;
-  /** With room for a continue step for half the items. */
   readonly maxShannons: bigint;
 };
 
@@ -118,8 +108,7 @@ export function fitPrompt(head: string, context: string, tail: string): string {
   return `${head}${kept}${tail}`;
 }
 
-// Said in every step: a step that asks the user something, or says it cannot make a file, wastes
-// a paid message, since nobody answers in between and the app itself makes the file.
+// A step that asks the user something wastes a paid message: nobody answers in between.
 const STEP_RULES =
   "Do not ask the user questions: assume what is missing and say so in one sentence. " +
   "Never say you cannot create files: the app turns your text into a Word or PDF file.";
@@ -209,7 +198,6 @@ export function reportPrompt(
 
 const CONTINUE_TAIL_LENGTH = 1500;
 
-/** Asks for the rest of a section the last answer stopped inside. */
 export function continueSectionPrompt(goal: string, title: string, written: string): string {
   const tail = written.slice(-CONTINUE_TAIL_LENGTH);
   return fitPrompt(
@@ -223,10 +211,7 @@ export function continueSectionPrompt(goal: string, title: string, written: stri
 
 const TITLE_LINE = /^\s*#\s+(.+?)\s*$/m;
 
-/**
- * The file a finished run gives: in document mode the title and introduction, then every section
- * in order; otherwise the final answer alone. Undefined until a final answer was paid for.
- */
+/** Undefined until a final answer was paid for. */
 export function agentDocument(
   state: AgentState,
 ): { readonly title: string; readonly markdown: string } | undefined {
@@ -271,8 +256,7 @@ function createRunner(
     });
   };
 
-  // Checked before every paid message, never after: nothing is spent past the budget.
-  // When the budget is short, the user is asked for more, if anyone can ask: the run waits.
+  // Checked before every paid message: nothing is spent past the budget.
   const refusal = async (): Promise<AgentStopReason | undefined> => {
     for (;;) {
       if (shouldStop()) return "user";
@@ -328,10 +312,7 @@ function createRunner(
     return answer.status === "done" && answer.isCut === true ? { ...step, isCut: true } : step;
   };
 
-  /**
-   * A section, then a continue step while it stopped at the length one message allows: each is
-   * paid on its own, and the rest is joined onto the section.
-   */
+  /** Each continue step is paid on its own. */
   const runSection = async (
     goal: string,
     title: string,
@@ -344,7 +325,6 @@ function createRunner(
       const section = state.steps[index];
       if (section === undefined) return step;
       const rest = await runStep(title, continueSectionPrompt(goal, title, section.answer));
-      // The continue step's own row is folded into the section it continues.
       const added = state.steps[index + 1];
       set({
         ...state,
@@ -378,7 +358,7 @@ function initialState(input: AgentInput): AgentState {
   };
 }
 
-/** Pays for the plan only, then waits with its options for the user to pick what to cover. */
+/** Pays for the plan only, then waits for the user to pick what to cover. */
 export async function planAgent(
   input: AgentInput,
   ports: AgentPorts,
@@ -396,7 +376,6 @@ export async function planAgent(
   return runner.get();
 }
 
-/** Writes each picked item, at most AGENT_MAX_STEPS, then the closing part. */
 export async function writeAgent(
   planned: AgentState,
   picked: readonly string[],
@@ -408,8 +387,7 @@ export async function writeAgent(
     .map((title) => title.trim().slice(0, 200))
     .filter((title) => title !== "")
     .slice(0, AGENT_MAX_STEPS);
-  // A stopped run continues: what was written is kept, a step that was not answered is asked
-  // again in its place, so the sections stay in the order picked.
+  // What was written is kept; an unanswered step is asked again in its place.
   const started: AgentState = {
     phase: "running",
     goal: planned.goal,

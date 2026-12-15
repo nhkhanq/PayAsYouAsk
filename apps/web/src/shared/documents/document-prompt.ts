@@ -1,6 +1,4 @@
-// Document mode in chat: what the user typed, followed by fixed instructions. The instructions
-// travel inside the paid prompt, so a reloaded or saved chat still knows the answer is a document,
-// and they are cut off again wherever the prompt is shown.
+// Part of the paid prompt, so a reloaded chat still knows the answer is a document.
 export const DOCUMENT_MARKER = "\n\n[Document mode]";
 
 const DOCUMENT_INSTRUCTIONS =
@@ -13,23 +11,21 @@ const DOCUMENT_INSTRUCTIONS =
 const LENGTH_LONG = " Write it in full, as long as the request needs, at most about 2000 words.";
 const LENGTH_SHORT = " Keep it within about 500 words, so it fits in one answer.";
 
-// An agent step starts with this tag and a short label, so a chat shows the label in place of the
-// long prompt the agent wrote.
+// Followed by a short label, shown in place of the long prompt the agent wrote.
 export const AGENT_TAG = "[Agent] ";
 
 export const isAgentPrompt = (prompt: string): boolean => prompt.startsWith(AGENT_TAG);
 
-/** The first line of an agent's prompt: the tag and a label of at most 200 characters. */
+/** At most 200 characters of label. */
 export const agentLabelLine = (label: string): string =>
   `${AGENT_TAG}${label.replace(/\s+/g, " ").trim().slice(0, 200)}\n\n`;
 
-/** `isLong`: sent as a document use, with room for a long document. */
 export const documentPrompt = (typed: string, isLong = false): string =>
   `${typed.trim()}${DOCUMENT_MARKER}${DOCUMENT_INSTRUCTIONS}${isLong ? LENGTH_LONG : LENGTH_SHORT}`;
 
 export const isDocumentPrompt = (prompt: string): boolean => prompt.includes(DOCUMENT_MARKER);
 
-/** What the user typed, without the instructions document mode added; an agent step's label. */
+/** Without the instructions document mode added. */
 export const shownPrompt = (prompt: string): string =>
   isAgentPrompt(prompt)
     ? (prompt.slice(AGENT_TAG.length).split("\n")[0] ?? "")
@@ -37,7 +33,7 @@ export const shownPrompt = (prompt: string): string =>
 
 const TITLE_LINE = /^\s*#\s+(.+?)\s*$/m;
 
-/** The title the answer gave itself, and the rest of it, or undefined when it gave none. */
+/** Undefined when the answer gave itself no title. */
 export function splitTitle(
   answer: string,
 ): { readonly title: string; readonly body: string } | undefined {

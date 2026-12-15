@@ -61,8 +61,7 @@ function paidToken(seed: number): { readonly tokenIdHex: string; readonly author
   };
 }
 
-// Fake fnn 0.10.1 JSON-RPC: get_invoice answers Paid in the shape of the recorded GET_INVOICE_OPEN
-// fixture (packages/fiber/test/fixtures/fnn-0-10-1.ts); any other method gets an empty result.
+// get_invoice answers Paid in the shape of the recorded GET_INVOICE_OPEN fixture.
 async function startPaidInvoiceNode(): Promise<{
   readonly url: string;
   readonly server: Server;

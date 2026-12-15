@@ -1,6 +1,4 @@
-// A chart an answer asks for in a ```chart block: JSON read strictly, so a model's mistake is shown as
-// the plain block rather than as a wrong picture.
-
+// Read strictly, so a model's mistake is shown as the plain block rather than as a wrong picture.
 export type ChartKind = "bar" | "line";
 export type ChartSeries = { readonly name: string; readonly values: readonly number[] };
 export type ChartSpec = {
@@ -28,7 +26,7 @@ function readSeries(value: unknown, length: number): ChartSeries | undefined {
   return { name: shortText(value.name) ?? "", values: values as readonly number[] };
 }
 
-/** The chart in a ```chart block, or undefined when the block is not one this app can draw. */
+/** Undefined when this app cannot draw the block. */
 export function readChartSpec(text: string): ChartSpec | undefined {
   let parsed: unknown;
   try {
@@ -56,7 +54,7 @@ export function readChartSpec(text: string): ChartSpec | undefined {
   };
 }
 
-/** A round top for the value axis: 1, 2 or 5 times a power of ten, at or above the largest value. */
+/** 1, 2 or 5 times a power of ten, at or above the largest value. */
 export function niceMax(value: number): number {
   if (value <= 0) return 1;
   const power = 10 ** Math.floor(Math.log10(value));
@@ -64,7 +62,7 @@ export function niceMax(value: number): number {
   return step * power;
 }
 
-/** The value axis: from zero for bars; for lines, the values' own span with a little room. */
+/** From zero for bars; for lines, the values' own span with a little room. */
 export function chartRange(spec: ChartSpec): { readonly min: number; readonly max: number } {
   const all = spec.series.flatMap((entry) => entry.values);
   const low = Math.min(...all);

@@ -91,8 +91,7 @@ describe("geminiDirectModel", () => {
       inputUsdMicrosPerMillionTokens: 825_000n,
       outputUsdMicrosPerMillionTokens: 4_125_000n,
     });
-    // OpenRouter's `provider` and `reasoning` fields mean nothing to Google, which refuses `minimal`
-    // for this model.
+    // Google ignores OpenRouter's fields and refuses `minimal` for this model.
     expect(direct?.extraBody).toEqual({
       stream_options: { include_usage: true },
       reasoning_effort: "low",

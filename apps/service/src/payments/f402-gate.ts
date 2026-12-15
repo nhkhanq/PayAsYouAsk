@@ -57,7 +57,6 @@ export type F402Gate = {
     readonly model: string;
     readonly bodyHash: string;
     readonly idempotencyKey?: string;
-    /** The caller's address, to limit how many unpaid challenges one client holds. */
     readonly client?: string;
   }) => Promise<ChallengeResult>;
   /** Serves once per token; if `serve` throws, the token stays retryable and the error rethrows. */
@@ -102,7 +101,7 @@ export function createF402Gate(options: {
   readonly quotes: QuoteBook;
   readonly now: () => number;
   readonly randomBytes: (size: number) => Uint8Array;
-  /** Caps: a unit is reserved before the invoice, so a paid request is never refused later. */
+  /** A unit is reserved before the invoice, so a paid request is never refused later. */
   readonly budget?: UsageBudget;
 }): F402Gate {
   const { f402RootKey, node, usedTokens, quotes, now, randomBytes, budget } = options;
@@ -127,9 +126,8 @@ export function createF402Gate(options: {
     ) {
       return { refuse: "INVOICE_ABOVE_QUOTE" };
     }
-    // The invoice exists only now, perhaps minutes after the first reservation when a retry issued
-    // it: hold the unit for as long as this invoice can be paid. If the unit had lapsed and the cap
-    // or the client's limit is reached by now, the invoice is never handed out.
+    // Hold the unit while this invoice can be paid; if the cap was reached meanwhile, the invoice
+    // is never handed out.
     const issuedAtMs = now();
     const held = budget?.extend(
       quote.model,
@@ -222,8 +220,7 @@ export function createF402Gate(options: {
       const reserved = budget?.reserve(
         quoted.ok.model,
         tokenIdHex(draft),
-        // Held only while the invoice can be paid, not for the token's lifetime, so an unpaid
-        // challenge frees its unit soon. A use paid after the unit lapsed is still served and counted.
+        // Not for the token's lifetime, so an unpaid challenge frees its unit soon.
         nowMs + Number(INVOICE_EXPIRY_SEC) * 1000,
         nowMs,
         client,

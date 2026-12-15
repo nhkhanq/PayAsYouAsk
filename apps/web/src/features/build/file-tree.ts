@@ -1,5 +1,3 @@
-// The project's files as folders and files, for the Code view: folders first, each level sorted.
-
 export type TreeNode =
   | {
       readonly kind: "folder";

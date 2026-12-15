@@ -1,4 +1,4 @@
-// One image session per page, kept outside React so leaving the screen never stops a payment.
+// Kept outside React, so leaving the screen never stops a payment.
 import { useSyncExternalStore } from "react";
 import { fetchQuotes } from "#src/shared/api/service-client.ts";
 import { configuredServicePubkey, SERVICE_PROXY_PATH } from "#src/shared/api/service-config.ts";
@@ -33,8 +33,7 @@ const PAGE_INTERVALS: ImageIntervals = {
   quoteRefreshMinMs: 5000,
 };
 
-// A hold routed through a reseller needs a final expiry of at least the reseller's
-// tlc_expiry_delta, 240 minutes by default (measured on fnn 0.10.1).
+// At least the reseller's tlc_expiry_delta, 240 minutes by default (measured on fnn 0.10.1).
 const HOLD_FINAL_TLC_EXPIRY_DELTA_MS = 14_400_000n;
 
 const browserFetch: FetchFn = (input, init) => fetch(input, init);

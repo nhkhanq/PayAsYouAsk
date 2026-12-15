@@ -19,8 +19,7 @@ const SENDING_ID = "b2".repeat(32);
 const GIFT_ID = "c3".repeat(32);
 const GIFT = { voucherId: ISSUED_ID, createdAtMs: 1000, expiresAtMs: 9000 };
 
-// The atomic writer flushes the directory, which some systems refuse; this test is about which
-// records each save carries, not the flush.
+// The atomic writer flushes the directory, which some systems refuse.
 const plainWrite: VoucherFileWriter = (path, body) => {
   writeFileSync(path, body);
   return Promise.resolve();

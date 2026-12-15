@@ -1,7 +1,4 @@
-// Tools an AI agent pays for per call over F402, as it pays for a chat answer: a call is priced by
-// its tool's name, its input is checked before any invoice, and it runs once the invoice is paid.
-// What can be refused is refused before the charge; what goes wrong at the page itself (it is down,
-// it redirects to a private address) is part of the paid result, said in its `error` field.
+// What can be refused is refused before the charge; a page's own failure is part of the result.
 import { promptByteLength, type RateReading } from "@payasyouask/core";
 import { pageText } from "#src/tools/page-text.ts";
 import type { QuoteTable } from "#src/pricing/quote.ts";
@@ -17,13 +14,11 @@ export type ToolRefusal = { readonly refuse: ToolRefusalCode; readonly message: 
 export type Tool = {
   readonly name: string;
   readonly description: string;
-  /** A JSON Schema of the input, as an MCP client lists it. */
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly priceUsdMicros: bigint;
   /**
-   * Checks the input before any charge; the call it returns runs only once paid. On the paid
-   * retry (`"paid"`) only the input's form is checked: a host that stopped resolving since the
-   * quote is then the page's failure, said in the result, not a refusal of a call already paid.
+   * Runs before any charge. On the paid retry only the input's form is checked: a host that stopped
+   * resolving is then the page's failure, not a refusal.
    */
   readonly prepare: (
     input: unknown,
@@ -33,7 +28,7 @@ export type Tool = {
 
 export type Summarizer = {
   readonly model: string;
-  /** What one use of the model costs a payer: the summary is priced at it plus a page fetch. */
+  /** A summary is priced at this plus a page fetch. */
   readonly priceUsdMicros: bigint;
   readonly promptMaxBytes: number;
   readonly answer: (prompt: string, signal: AbortSignal) => Promise<string>;
@@ -42,8 +37,7 @@ export type Summarizer = {
 // Prices for the service's own work; the CKB amount follows the rate when a call is quoted.
 export const FETCH_PAGE_PRICE_USD_MICROS = 1_000n;
 export const CKB_PRICE_PRICE_USD_MICROS = 500n;
-// Exa costs $0.007 a search (openrouter.ai/docs/features/web-search, 2026-12-14); the rest covers
-// the cheap model that writes the answer from at most five results.
+// Exa costs $0.007 a search (2026-12-14); the rest covers the model that writes the answer.
 export const WEB_SEARCH_PRICE_USD_MICROS = 15_000n;
 const QUERY_MAX_CHARS = 500;
 const FOCUS_MAX_CHARS = 300;
@@ -64,7 +58,6 @@ const invalid = (message: string): ToolRefusal => ({
   message: `${message} Not charged.`,
 });
 
-/** Only the named fields, each a string within its length. */
 function readStrings(
   input: unknown,
   fields: Readonly<Record<string, { readonly isRequired: boolean; readonly maxChars: number }>>,
@@ -150,7 +143,6 @@ function fetchPageTool(pages: PageFetcher): Tool {
   };
 }
 
-/** USD per CKB with eight decimals, from the rate in millionths of a US cent per CKB. */
 export function usdPerCkbOf(reading: RateReading): string {
   const microUsdCents = reading.ckbRateMicroUsdCentsPerCkb;
   const whole = microUsdCents / BigInt(MICRO_USD_CENTS_PER_USD);
@@ -187,7 +179,7 @@ function ckbPriceTool(rate: () => RateReading | undefined, isSimulated: boolean)
   };
 }
 
-/** The page text that fits the model's prompt cap next to the instructions, cut at a character. */
+/** Cut at a character, to fit the model's prompt cap. */
 export function fitToBytes(text: string, maxBytes: number): string {
   if (promptByteLength(text) <= maxBytes) return text;
   let used = 0;
@@ -311,9 +303,7 @@ export function createTools(options: {
   readonly pages: PageFetcher;
   readonly rate: () => RateReading | undefined;
   readonly isRateSimulated: boolean;
-  /** Without it, `summarize-page` is not offered. */
   readonly summarizer?: Summarizer;
-  /** Without it, `web-search` is not offered. */
   readonly webSearcher?: WebSearcher;
 }): readonly Tool[] {
   const { pages, rate, isRateSimulated, summarizer, webSearcher } = options;
@@ -325,7 +315,7 @@ export function createTools(options: {
   ];
 }
 
-/** Each tool is sold under its own name, and a token is bound to that name: it never buys a chat use. */
+/** A token is bound to the tool's name, so it never buys a chat use. */
 export function toolQuoteTable(tools: readonly Tool[]): QuoteTable {
   return new Map(
     tools.map(({ name, priceUsdMicros }) => [name, { priceUsdMicros, outputCapTokens: 0 }]),

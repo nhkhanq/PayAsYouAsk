@@ -6,9 +6,7 @@ import {
 } from "#src/chat/chat-models.ts";
 import { openRouterImage, type ImageModel } from "#src/media/image-models.ts";
 
-// What OpenRouter's public lists say about a model, read leniently: an entry that does not parse is
-// left out, never guessed. GET /api/v1/models and GET /api/v1/images/models/<id>/endpoints as they
-// answered on 2026-12-13.
+// As OpenRouter answered on 2026-12-13; an entry that does not parse is left out.
 export type ListedModel = {
   readonly id: string;
   readonly createdSec: number;
@@ -20,7 +18,6 @@ export type ListedModel = {
 
 export type CatalogRules = {
   readonly nowMs: number;
-  /** Model names or OpenRouter ids never offered. */
   readonly blocked: ReadonlySet<string>;
 };
 
@@ -51,18 +48,15 @@ export const IMAGE_MAKERS: ReadonlySet<string> = new Set([
   "openai",
 ]);
 
-/**
- * Never offered. Grok 4.7 reasoned 141 tokens at a cap of 16, past the cap its price is set from,
- * so xAI's chat models are not discovered either; Qwen 3.8 Flash billed 4% over its listed price.
- */
+/** Grok 4.7 reasons past its token cap; Qwen 3.8 Flash billed 4% over its listed price. */
 export const DEFAULT_BLOCKED: readonly string[] = ["x-ai/grok-4.7", "qwen/qwen3.8-flash"];
 
 export const CHAT_MODELS_PER_MAKER = 3;
 export const IMAGE_MODELS_PER_MAKER = 2;
 const MAX_AGE_MS = 365 * 24 * 3600 * 1000;
-/** A use dearer than this at its caps is not offered: 10 US cents. */
+/** 10 US cents. */
 export const MAX_CHAT_COST_AT_CAP_USD_MICROS = 100_000n;
-/** 8 US cents an image. */
+/** 8 US cents. */
 export const MAX_IMAGE_COST_USD_MICROS = 80_000n;
 // Ids whose use is not one prompt and one answer, or whose price has extra parts.
 const EXCLUDED_ID =
@@ -77,7 +71,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const stringsOf = (value: unknown): readonly string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
-/** Reads the `data` list of GET /api/v1/models; malformed entries are skipped. */
 export function parseModelList(body: unknown): readonly ListedModel[] {
   if (!isRecord(body) || !Array.isArray(body.data)) return [];
   return body.data.flatMap((entry): ListedModel[] => {
@@ -101,9 +94,8 @@ export function parseModelList(body: unknown): readonly ListedModel[] {
 }
 
 /**
- * A decimal string in US dollars, times 10^scale, rounded up: "0.0000001" at scale 12 (dollars a
- * token to micro-dollars a million tokens) is 100000n. Anything else, an exponent included, is
- * `undefined`.
+ * "0.0000001" at scale 12 is 100000n, rounded up; `undefined` for anything else, exponents
+ * included.
  */
 export function scaledUsd(value: string, scale: number): bigint | undefined {
   const match = /^(\d{1,12})(?:\.(\d{1,30}))?$/.exec(value);
@@ -124,7 +116,6 @@ function isRecent(model: ListedModel, nowMs: number): boolean {
 const isBlocked = (rules: CatalogRules, name: string, id: string): boolean =>
   rules.blocked.has(name) || rules.blocked.has(id);
 
-/** The newest few of each maker, newest first. */
 function newestPerMaker(models: readonly ListedModel[], perMaker: number): ListedModel[] {
   const counts = new Map<string, number>();
   return [...models]
@@ -138,7 +129,7 @@ function newestPerMaker(models: readonly ListedModel[], perMaker: number): Liste
     });
 }
 
-/** The id without its maker, the name shown; a name already taken is another of the same family. */
+/** A name already taken is another model of the same family. */
 function nameFor(id: string): string {
   return MODEL_ID.exec(id)?.[2] ?? id;
 }
@@ -149,8 +140,7 @@ function chatPrices(model: ListedModel): { input: bigint; output: bigint } | und
   const input = scaledUsd(prompt, 12);
   const output = scaledUsd(completion, 12);
   if (input === undefined || output === undefined || input <= 0n || output <= 0n) return undefined;
-  // A fee per request is not in the formula. Reasoning tokens count against the output cap, so a
-  // reasoning price up to the output price is covered. `web_search` is billed only when asked for.
+  // A fee per request is not in the formula; reasoning tokens count against the output cap.
   if (request !== undefined && scaledUsd(request, 12) !== 0n) return undefined;
   if (reasoning !== undefined) {
     const reasoningPrice = scaledUsd(reasoning, 12);
@@ -167,11 +157,7 @@ function isPlainChat(model: ListedModel): boolean {
   );
 }
 
-/**
- * The chat models to offer: each curated model still listed, at its listed price, then the newest
- * few of each known maker. A discovered model reasons at minimal effort when it takes the
- * `reasoning` field, since some refuse to turn it off.
- */
+/** A discovered model reasons at minimal effort, since some refuse to turn it off. */
 export function chatCatalog(
   listed: readonly ListedModel[],
   curated: readonly ChatModel[],
@@ -225,7 +211,6 @@ export function chatCatalog(
   return offered;
 }
 
-/** Image models worth asking for endpoints: known makers, newest few each, plus the curated ones. */
 export function imageCandidates(
   listed: readonly ListedModel[],
   curated: readonly ImageModel[],
@@ -275,7 +260,6 @@ function parseEndpoints(body: unknown): readonly Endpoint[] {
 
 type ImageFields = Pick<ImageModel, "resolution" | "quality" | "outputFormat">;
 
-/** The fields a discovered model is asked with: 1K, its cheapest quality, JPEG where it offers it. */
 function fieldsFor(endpoint: Endpoint): ImageFields {
   const { resolution = [], quality = [], output_format: formats = [] } = endpoint.parameters;
   return {
@@ -285,8 +269,7 @@ function fieldsFor(endpoint: Endpoint): ImageFields {
   };
 }
 
-// The price of the variant those fields ask for: `<quality>_1k`, `1k` or `<quality>`, falling back
-// to the unnamed price only when no variant of that dimension is listed.
+// Falls back to the unnamed price only when no variant of that dimension is listed.
 function variantCost(endpoint: Endpoint, fields: ImageFields): bigint | undefined {
   const prices = endpoint.outputPrices;
   if (prices.length === 0 || prices.some((price) => price.unit !== "image")) return undefined;
@@ -304,10 +287,7 @@ function variantCost(endpoint: Endpoint, fields: ImageFields): bigint | undefine
   return scaledUsd(String(chosen.costUsd), 6);
 }
 
-/**
- * An image model from its endpoints list: the dearest endpoint's price for the variant asked, so a
- * route to any of them is covered. A model billed per token or per megapixel is `undefined`.
- */
+/** Priced at the dearest endpoint; `undefined` for a model billed per token or per megapixel. */
 export function imageModelFromEndpoints(
   id: string,
   body: unknown,

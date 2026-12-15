@@ -19,7 +19,6 @@ export const SSE_LINE_MAX_CHARS = 64 * 1024;
 const RETRYABLE_HTTP_STATUSES = new Set([408, 409, 429]);
 const DONE_PAYLOAD = "[DONE]";
 
-/** A provider's price, to cost a use from its token counts when the provider reports no cost. */
 export type TokenPrices = {
   readonly inputUsdMicrosPerMillionTokens: bigint;
   readonly outputUsdMicrosPerMillionTokens: bigint;
@@ -172,7 +171,6 @@ export function createOpenAiCompatibleChatProvider(options: {
   readonly maxTokensField: MaxTokensField;
   readonly extraBody?: Readonly<Record<string, unknown>> | undefined;
   readonly timeouts: ChatProviderTimeouts;
-  /** The billed cost of a use, when the provider reports one or `tokenPrices` can price it. */
   readonly onCost?: ((costUsd: number) => void) | undefined;
   readonly tokenPrices?: TokenPrices | undefined;
 }): ChatProvider {
@@ -224,7 +222,6 @@ export function createOpenAiCompatibleChatProvider(options: {
         : new ChatProviderError("PROVIDER_UNAVAILABLE", { cause: error });
     } finally {
       clearTimeout(timer);
-      // Ends the request and its body if the reader stopped early.
       stalled.abort();
     }
   };

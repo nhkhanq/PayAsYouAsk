@@ -1,7 +1,4 @@
-// A question researched before it is sent: searched on the web and its best page read, each a
-// paid tool use like one picked by hand, its result attached to the message so the model answers
-// from it. Any use that does not end done stops the research and stays with the runner, which
-// shows it: a payment that cannot be confirmed yet is checked again, never paid twice.
+// An unconfirmed payment stops the research and stays with the runner, never paid twice.
 import { queryIn, urlIn } from "#src/features/tools/tool-query.ts";
 import { toolAttachment } from "#src/features/tools/tool-attachment.ts";
 import type { ToolName, ToolOutput, ToolQuote } from "#src/features/tools/tool-client.ts";
@@ -12,7 +9,6 @@ export type ResearchStep = "search" | "read";
 
 export type ResearchResult =
   | { readonly files: readonly { readonly name: string; readonly content: string }[] }
-  /** A use ended other than done; the runner holds its state. */
   | { readonly stopped: Exclude<ToolStatus, "done"> };
 
 const firstSourceUrl = (output: ToolOutput): string => {

@@ -1,6 +1,4 @@
-// One agent per page, kept outside React so leaving the screen never stops a step being paid.
-// Each step is sent through the page's chat session: the same quote check, spending limits, saved
-// record and recovery as a message typed by hand, paid by the user's own node.
+// Kept outside React, so leaving the screen never stops a step being paid.
 import { useSyncExternalStore } from "react";
 import { getPageDocumentStore, type DocumentStore } from "#src/features/agent/agent-documents.ts";
 import {
@@ -26,23 +24,20 @@ import { openWorkspaceTag } from "#src/features/workspaces/page-workspaces.ts";
 export type PageAgent = {
   readonly getState: () => AgentState | undefined;
   readonly subscribe: (listener: () => void) => () => void;
-  /** Pays the plan only, within its own price. */
   readonly plan: (input: Pick<AgentInput, "goal" | "output">) => void;
-  /** Writes the picked items within their estimate, which the user saw on the Write button. */
+  /** Within the estimate the user saw on the Write button. */
   readonly write: (picked: readonly string[]) => void;
-  /** What writing this many items should cost now; undefined while no price shows. */
+  /** Undefined while no price shows. */
   readonly estimate: (picked: number) => AgentEstimate | undefined;
   readonly reset: () => void;
   /** The step being paid finishes; no later step starts. */
   readonly stop: () => void;
   readonly isStopping: () => boolean;
-  /** Answers the run's question: allow more for the next step, or stop. */
   readonly answer: (isApproved: boolean) => void;
-  /** What saying yes to the run's question allows it to spend more. */
+  /** What saying yes allows the run to spend more. */
   readonly offered: () => bigint | undefined;
-  /** What is left of a stopped run's picked items, with the closing part; empty if nothing is. */
+  /** Empty when nothing is left. */
   readonly remaining: () => readonly string[];
-  /** Continues a stopped run with what is left, within its estimate. */
   readonly resume: () => void;
 };
 
@@ -81,16 +76,10 @@ export function answerOf(message: ChatMessage | undefined): AgentAnswer {
 /** Resolves true once the wallet can pay again; false when it does not in time. */
 export type WhenWalletReady = () => Promise<boolean>;
 
-/** How many times a payment that never left the wallet is sent again before the step stops. */
 export const NOT_SENT_RETRIES = 3;
-/** How many times a step whose payment failed, with nothing charged, is asked again. */
 export const FAILED_PAYMENT_RETRIES = 1;
 
-/**
- * Sends one step and reads its answer. A payment that never left the wallet (its tab was hidden,
- * or the node was reconnecting) is sent again once the wallet is ready: the same invoice, through
- * Check again, so nothing is ever paid twice.
- */
+/** A payment that never left the wallet is tried again with the same invoice, never paid twice. */
 export async function askSession(
   session: ChatSession,
   send: () => Promise<void>,
@@ -107,8 +96,7 @@ export async function askSession(
     if (!(await whenReady())) break;
     await session.checkAgain();
   }
-  // The node reported the payment Failed: nothing was charged, so the step is asked again as a
-  // new message, with a new invoice. A payment that may have gone out is never asked again.
+  // Only a payment the node reported Failed is asked again with a new invoice.
   for (let retry = 0; retry < FAILED_PAYMENT_RETRIES; retry += 1) {
     if (sent()?.status !== "not-paid" || session.getState().hasPending) break;
     if (whenReady !== undefined && !(await whenReady())) break;
@@ -175,7 +163,6 @@ export function createPageAgent(
       if (shownModel !== undefined) session.selectModel(shownModel);
     });
   };
-  // The run's question about more, answered by the user through answer().
   let waiting: ((approvedShannons: bigint | undefined) => void) | undefined;
   const ceilingNow = (): bigint | undefined => chatAgentPorts(session).ceilingShannons();
   // Enough for the step that did not fit and two more, for a continue step or the closing part.

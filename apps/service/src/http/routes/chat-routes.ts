@@ -56,19 +56,12 @@ export type ChatOptions = {
   readonly gate: F402Gate;
   readonly serveUse: ServeUse;
   /**
-   * Turns a model alias such as `auto` into the model that serves the prompt; a name that is not
-   * an alias comes back unchanged. The same body always resolves the same way, so a paid retry
-   * meets the model its token was issued for.
+   * The same body always resolves the same way, so a paid retry meets the model its token names.
    */
   readonly resolveModel?: (model: string, prompt: string) => string;
-  /**
-   * The longest chat prompt a model name is sold for; without it, every model takes
-   * `PROMPT_MAX_BYTES`. The token binds the model, so a long prompt is paid at its own price.
-   */
   readonly promptMaxBytesOf?: (model: string) => number;
   /** Without it, `Free-Try-Device` is ignored and every chat request is paid. */
   readonly freeTries?: FreeTries;
-  /** Without it, `Authorization: Credit` is refused. */
   readonly credit?: CreditOptions;
 };
 
@@ -126,7 +119,6 @@ export function chatRoute(options: ChatOptions, deps: RouteDeps): Route {
       return SERVED;
     }
 
-    // Without Authorization: a free try, or a new paid challenge.
     const keyHeader = request.headers["idempotency-key"];
     const idempotencyKey = keyHeader === undefined ? undefined : String(keyHeader);
     if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {

@@ -6,7 +6,7 @@ export type HttpRateSourceError =
 
 export const RATE_BODY_MAX_BYTES = 64 * 1024;
 
-/** Reads at most `maxBytes`; `undefined` when the body is larger. */
+/** `undefined` when the body is larger than `maxBytes`. */
 async function readBounded(response: Response, maxBytes: number): Promise<string | undefined> {
   if (response.body === null) return "";
   const reader = response.body.getReader();
@@ -29,7 +29,6 @@ async function readBounded(response: Response, maxBytes: number): Promise<string
 const MICRO_USD_CENTS_PER_USD = 100_000_000;
 const MAX_FRACTION_DIGITS = 8;
 
-/** Reads a USD price per CKB from a JSON field and returns micro US cents per CKB. */
 export function createUsdPerCkbParser(
   fieldPath: readonly string[],
 ): (body: unknown) => bigint | undefined {
@@ -60,10 +59,10 @@ export function createHttpRateSource(options: {
   readonly url: string;
   readonly fetch: typeof fetch;
   readonly timeoutMs: number;
-  /** Receives the parsed JSON as `unknown`; `undefined` when it holds no usable rate. */
+  /** `undefined` when the body holds no usable rate. */
   readonly parse: (body: unknown) => bigint | undefined;
   readonly now: () => number;
-  /** Receives a code only: never the URL, which may carry a key, nor the body. */
+  /** A code only: the URL may carry a key. */
   readonly onError?: (code: HttpRateSourceError) => void;
 }): RateSource {
   const { name, url, timeoutMs, parse, now, onError } = options;

@@ -17,11 +17,11 @@ export type ChatModel = {
   readonly baseUrl: string;
   readonly maxTokensField: MaxTokensField;
   readonly extraBody?: Readonly<Record<string, unknown>>;
-  /** What `extraBody` asks of reasoning, kept so a new price can rebuild it. */
+  /** Kept so a new price can rebuild `extraBody`. */
   readonly reasoning?: ReasoningSetting | undefined;
   readonly outputCapTokens: number;
   readonly promptMaxBytes?: number;
-  /** The provider's price: $0.10 per million input tokens is `100_000n`. */
+  /** $0.10 per million input tokens is `100_000n`. */
   readonly inputUsdMicrosPerMillionTokens: bigint;
   readonly outputUsdMicrosPerMillionTokens: bigint;
 };
@@ -126,9 +126,8 @@ export const CHAT_MODELS: readonly ChatModel[] = [
   openRouterChatModel("gpt-5.6-luna", "openai/gpt-5.6-luna", 200_000n, 1_200_000n, OFF),
   openRouterChatModel("llama-4-maverick", "meta-llama/llama-4-maverick", 350_000n, 1_000_000n, OFF),
   openRouterChatModel("command-a-plus", "cohere/command-a-plus", 300_000n, 1_500_000n, MINIMAL),
-  // Answered by Google first when GEMINI_API_KEYS is set: on a free-tier key it was the fastest
-  // Gemini (first byte under 1 s) and does not think without a reasoning field, which it refuses to
-  // turn off (2026-12-14). Its OpenRouter route is not yet confirmed by `smoke:chat`.
+  // With GEMINI_API_KEYS set, Google answers it first; its OpenRouter route is not yet
+  // smoke-tested.
   openRouterChatModel(
     "gemini-3.5-flash-lite",
     "google/gemini-3.5-flash-lite",

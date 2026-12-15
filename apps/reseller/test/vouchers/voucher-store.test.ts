@@ -269,8 +269,7 @@ describe("writing the voucher file", () => {
 describe("gift records", () => {
   const GIFT_ID = "c3".repeat(32);
   const GIFT = { id: GIFT_ID, voucherId: ID, createdAtMs: 1000, expiresAtMs: 9000 };
-  // The atomic writer flushes the directory, which some systems refuse; these tests are about
-  // the records, not the flush.
+  // The atomic writer flushes the directory, which some systems refuse.
   const plainWrite: VoucherFileWriter = (path, body) => {
     writeFileSync(path, body);
     return Promise.resolve();

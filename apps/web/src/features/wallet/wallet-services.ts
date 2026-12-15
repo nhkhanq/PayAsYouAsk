@@ -57,13 +57,11 @@ export type WalletServices = {
   readonly saveFile: (bytes: Uint8Array, name: string) => void;
   readonly reload: () => void;
   readonly nowMs: () => number;
-  /** What paid uses may spend a day and per model; checked before every paid message. */
   readonly limits?: { readonly store: SpendingStore; readonly models: () => readonly string[] };
   readonly intervals: WalletIntervals;
-  /** Absent when the reseller's node is not configured: funding from JoyID is unavailable. */
+  /** Absent when the reseller's node is not configured. */
   readonly funding?: FundFromJoyIdDeps;
   readonly sync?: SyncControls;
-  /** Runs a withdrawal of part of the channel; the page's redemption setup when absent. */
   readonly setup?: RedeemSetup;
 };
 
@@ -167,7 +165,6 @@ function createPageServices(): WalletServices {
   };
 }
 
-// The amount as typed into the field: no grouping, no unit, no trailing zeros.
 export function plainCkb(shannons: bigint): string {
   const whole = (shannons / SHANNONS_PER_CKB).toString();
   const fraction = (shannons % SHANNONS_PER_CKB).toString().padStart(8, "0").replace(/0+$/, "");

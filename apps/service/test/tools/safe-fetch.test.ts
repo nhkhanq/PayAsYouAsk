@@ -47,8 +47,7 @@ async function startPages(
   return { port: (server.address() as AddressInfo).port, hits };
 }
 
-// Sends every request to the local test server, whatever its URL names, as a public host would be
-// reached; the guarded lookup is tested on its own below.
+// Sends every request to the local test server, whatever its URL names.
 function viaLocal(port: number): typeof http.request {
   const request = (
     url: URL,
@@ -287,9 +286,7 @@ describe("fetch", () => {
   });
 
   it("answers PAGE_TIMEOUT when the page does not answer in time", async () => {
-    const { port } = await startPages(() => {
-      // Never answers.
-    });
+    const { port } = await startPages(() => undefined);
     const result = await fetcherFor(port, { timeoutMs: 100 }).fetch(
       new URL("https://example.com/"),
       signal(),
@@ -298,9 +295,7 @@ describe("fetch", () => {
   });
 
   it("throws when the caller aborts, so a left call is not answered", async () => {
-    const { port } = await startPages(() => {
-      // Never answers.
-    });
+    const { port } = await startPages(() => undefined);
     const controller = new AbortController();
     const pending = fetcherFor(port).fetch(new URL("https://example.com/"), controller.signal);
     controller.abort();

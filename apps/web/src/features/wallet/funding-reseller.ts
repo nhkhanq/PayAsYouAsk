@@ -1,4 +1,3 @@
-// The reseller's Fiber node, from build-time settings: without all three, funding is unavailable.
 import { SHANNONS_PER_CKB } from "@payasyouask/core";
 
 export type ResellerNode = {

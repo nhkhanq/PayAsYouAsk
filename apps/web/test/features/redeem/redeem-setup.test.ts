@@ -1517,8 +1517,7 @@ describe("an open already asked is polled for, never asked again inside its wind
 describe("withdrawing part of the channel", () => {
   const ckb = (amount: bigint): bigint => amount * SHANNONS_PER_CKB;
   const PART = ckb(300n);
-  // The channel holds 1000 CKB; the key keeps a 62 CKB change cell, and the close returns the
-  // balance and the 100 CKB reserve to it.
+  // The close returns the 1000 CKB balance and the 100 CKB reserve to the key's 62 CKB.
   const ready = channel(OLD_CHANNEL_ID, "ChannelReady", {
     local_balance: ckb(1000n),
     channel_outpoint: `${FUNDING_TX_HASH}00000000`,

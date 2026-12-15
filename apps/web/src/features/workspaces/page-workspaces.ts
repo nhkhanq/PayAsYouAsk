@@ -1,5 +1,3 @@
-// The page's workspaces, kept outside React like the chat session, so every screen and the
-// payment path read the same open workspace.
 import { useSyncExternalStore } from "react";
 import {
   createIndexedDbWorkspaceBackend,
@@ -22,7 +20,6 @@ export function getPageWorkspaces(): WorkspaceStore {
   return pageStore;
 }
 
-/** The open workspace's id to tag a new item with; undefined in Personal. */
 export function openWorkspaceTag(): string | undefined {
   const opened = getPageWorkspaces().opened();
   return isPersonal(opened) ? undefined : opened.id;
@@ -37,7 +34,7 @@ export function useWorkspaces(store: WorkspaceStore = getPageWorkspaces()): {
   return { list, opened };
 }
 
-/** Keeps the items of the open workspace: an item of a deleted workspace belongs to Personal. */
+/** An item of a deleted workspace belongs to Personal. */
 export function inWorkspace<T extends { readonly workspaceId?: string | undefined }>(
   items: readonly T[],
   opened: Workspace,

@@ -3,7 +3,7 @@ import type { UsageWriter } from "#src/usage/usage-writer.ts";
 
 /** SERVICE_PAUSED: new uses wait, for example while the AI provider's credit is low. */
 export type CapRefusalCode = "MODEL_CAP_REACHED" | "DAILY_CAP_REACHED" | "SERVICE_PAUSED";
-/** One client holds too many unpaid challenges; it is not a cap, so other clients are not affected. */
+/** Not a cap: other clients are not affected. */
 export type UnpaidRefusalCode = "TOO_MANY_UNPAID";
 export type FreeTryRefusalCode =
   "FREE_TRIES_EXHAUSTED" | "FREE_TRY_POOL_EXHAUSTED" | "FREE_TRY_MODEL_ONLY";
@@ -17,7 +17,7 @@ export type LedgerLimits = {
   readonly defaultModelDailyCap: number;
   readonly globalDailyCap: number;
   readonly maxDevicesPerDay: number;
-  /** Unpaid challenges one client address may hold at once, so one client cannot fill a cap alone. */
+  /** So one client cannot fill a cap alone. */
   readonly unpaidChallengesPerClient: number;
 };
 
@@ -25,7 +25,7 @@ export type ModelUses = { readonly paid: number; readonly free: number };
 export type UsageState = {
   /** UTC day `YYYY-MM-DD` to model to counts. */
   readonly days: Readonly<Record<string, Readonly<Record<string, ModelUses>>>>;
-  /** Free tries used today per device hash; the day it belongs to travels with it. */
+  /** Carries its own day, so a stale one is never counted. */
   readonly devices: { readonly day: string; readonly counts: Readonly<Record<string, number>> };
 };
 
@@ -40,11 +40,10 @@ export type FreeTry =
 
 export type CapStanding = {
   readonly cap: number;
-  /** Uses counted today: paid and served, or free and served. */
   readonly used: number;
-  /** Units held today by challenges not yet paid; they count against the cap until paid or lapsed. */
+  /** They count against the cap until paid or lapsed. */
   readonly reserved: number;
-  /** What a new request can still take: `cap - used - reserved`, never below zero. */
+  /** `cap - used - reserved`, never below zero. */
   readonly remaining: number;
 };
 export type DaySnapshot = {
@@ -66,12 +65,8 @@ export type UsageSnapshot = {
   };
 };
 
-/** What the gate and the image jobs need: reserve at the challenge, commit or release later. */
 export type UsageBudget = {
-  /**
-   * Holds one unit for `model` until `expiresAtMs`, a commit or a release. Idempotent per token id.
-   * `client` is the caller's address: it may hold at most `unpaidChallengesPerClient` units at once.
-   */
+  /** Idempotent per token id; one `client` may hold only `unpaidChallengesPerClient` units. */
   readonly reserve: (
     model: string,
     tokenIdHex: string,
@@ -80,10 +75,8 @@ export type UsageBudget = {
     client?: string,
   ) => Reserve;
   /**
-   * Called once the invoice exists, before it is handed out: it can outlive the first reservation
-   * (a retry may issue it minutes later). Keeps a held unit until at least `expiresAtMs`. If the
-   * unit had lapsed, it is taken again only if the caps and the client's limit allow, as in
-   * `reserve`; on a refusal the invoice must not be handed out.
+   * Call before handing the invoice out. On a refusal (the unit had lapsed and a limit is reached)
+   * the invoice must not be handed out.
    */
   readonly extend: (
     model: string,
@@ -92,17 +85,10 @@ export type UsageBudget = {
     nowMs: number,
     client?: string,
   ) => Reserve;
-  /**
-   * The invoice is paid (an image hold is Received): the unit still counts against the cap, but no
-   * longer against the client's limit of unpaid challenges. `holdUntilMs` keeps it held at least
-   * that long, for a paid image until its job ends.
-   */
+  /** Still counts against the cap, no longer against the client's unpaid limit. */
   readonly markPaid: (tokenIdHex: string, holdUntilMs?: number) => void;
   readonly release: (tokenIdHex: string) => void;
-  /**
-   * Never refuses: the use was paid, so it is counted even past a cap. It counts on the UTC day its
-   * unit was reserved, the day whose cap held it, or today when there was none.
-   */
+  /** Never refuses: the use was paid. Counted on the day its unit was reserved. */
   readonly commit: (tokenIdHex: string, model: string, nowMs: number) => void;
 };
 
@@ -136,19 +122,19 @@ export function hashDevice(f402RootKey: Uint8Array, deviceId: string): string {
 type Counts = { paid: number; free: number };
 type Reservation = {
   readonly model: string;
-  /** The UTC day it was made: it counts against that day's caps only, and its use counts on it. */
+  /** The unit and its use count against this day's caps only. */
   readonly day: string;
   expiresAtMs: number;
-  /** Who holds it unpaid; cleared once paid, so a paid unit never counts as an open challenge. */
+  /** Cleared once paid, so a paid unit never counts as an open challenge. */
   client: string | undefined;
 };
 
 export function createUsageLedger(options: {
   readonly limits: LedgerLimits;
   readonly state?: UsageState;
-  /** Saves the counts in the background after each change; without it they live in memory only. */
+  /** Without it the counts live in memory only. */
   readonly persistence?: Pick<UsageWriter, "request" | "isFailing">;
-  /** When new uses may start again, or undefined while they may; a held reservation goes on. */
+  /** Undefined while new uses may start; a held reservation goes on. */
   readonly pausedUntil?: (nowMs: number) => number | undefined;
 }): UsageLedger {
   const { limits, persistence } = options;
@@ -209,7 +195,6 @@ export function createUsageLedger(options: {
     return count;
   }
 
-  /** When the client's oldest unpaid challenge lapses, or undefined while it is under its limit. */
   function clientFullUntil(client: string): number | undefined {
     let held = 0;
     let firstLapseMs = Number.POSITIVE_INFINITY;
@@ -271,8 +256,8 @@ export function createUsageLedger(options: {
   ): Reserve {
     dropLapsed(nowMs);
     if (reservations.has(tokenIdHex)) return { ok: true };
-    // Checked before the caps: a client over its own limit is told to pay or wait, not that
-    // service is paused for everyone.
+    // Before the caps: a client over its own limit must not read that service is paused for
+    // everyone.
     const clientResumesAtMs = client === undefined ? undefined : clientFullUntil(client);
     if (clientResumesAtMs !== undefined) {
       return { refuse: "TOO_MANY_UNPAID", resumesAtMs: clientResumesAtMs };
@@ -349,8 +334,8 @@ export function createUsageLedger(options: {
       }
       const refuse = capRefusal(model, day);
       if (refuse !== undefined) return { refuse, resumesAtMs };
-      // Fail closed, but only when a try would be given: while the counts cannot be saved, a restart
-      // would forget it. Checked last, so a device with no tries left still learns it can pay.
+      // Fails closed while counts cannot be saved. Checked last, so a device out of tries can still
+      // pay.
       if (persistence?.isFailing() === true) return { wait: "SERVICE_BUSY" };
       devices.set(deviceHash, used + 1);
       counts(day, model).free += 1;
