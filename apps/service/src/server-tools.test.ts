@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { FiberRpcError, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import { afterEach, describe, expect, it } from "vitest";
 import type { InvoiceNode } from "#src/invoice-node.ts";
-import { createL402Gate } from "#src/l402-gate.ts";
+import { createF402Gate } from "#src/f402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_QUOTE_TABLE, type QuoteTable } from "#src/quote.ts";
@@ -64,8 +64,8 @@ function gateFor(node: InvoiceNode, prices: QuoteTable) {
     validitySec: 60,
     isSimulated: false,
   });
-  const gate = createL402Gate({
-    l402RootKey: ROOT_KEY,
+  const gate = createF402Gate({
+    f402RootKey: ROOT_KEY,
     node,
     usedTokens: createMemoryUsedTokenStore(),
     quotes: book,
@@ -123,10 +123,10 @@ async function startTools() {
     fetch(`${base}${path}`, { method: "POST", headers, body });
   const challenge = async (body = '{"text":"hi"}', path?: string) => {
     const response = await call(body, {}, path);
-    const match = /^L402 token="([0-9a-f]+)", invoice="([^"]+)"$/.exec(
+    const match = /^F402 token="([0-9a-f]+)", invoice="([^"]+)"$/.exec(
       response.headers.get("www-authenticate") ?? "",
     );
-    if (match?.[1] === undefined || match[2] === undefined) throw new Error("no L402 challenge");
+    if (match?.[1] === undefined || match[2] === undefined) throw new Error("no F402 challenge");
     return { response, token: match[1], invoice: match[2] };
   };
   const pay = (invoice: string): string => {
@@ -168,7 +168,7 @@ describe("GET /v1/tools", () => {
 });
 
 describe("POST /v1/tools/<name>", () => {
-  it("answers an unpaid call with 402 and an L402 challenge at the tool's price", async () => {
+  it("answers an unpaid call with 402 and an F402 challenge at the tool's price", async () => {
     const tools = await startTools();
     const { response } = await tools.challenge();
     expect(response.status).toBe(402);
@@ -183,7 +183,7 @@ describe("POST /v1/tools/<name>", () => {
   it("runs a paid call once and refuses the same token again", async () => {
     const tools = await startTools();
     const { token, invoice } = await tools.challenge();
-    const authorization = `L402 ${token}:${tools.pay(invoice)}`;
+    const authorization = `F402 ${token}:${tools.pay(invoice)}`;
     const served = await tools.call('{"text":"hi"}', { authorization });
     expect(served.status).toBe(200);
     expect(await served.json()).toEqual({
@@ -201,7 +201,7 @@ describe("POST /v1/tools/<name>", () => {
     const tools = await startTools();
     const { token } = await tools.challenge();
     const response = await tools.call('{"text":"hi"}', {
-      authorization: `L402 ${token}:${"ab".repeat(32)}`,
+      authorization: `F402 ${token}:${"ab".repeat(32)}`,
     });
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "PREIMAGE_MISMATCH" });
@@ -211,7 +211,7 @@ describe("POST /v1/tools/<name>", () => {
   it("answers 503 TOOL_UNAVAILABLE when the run fails, then serves the same token", async () => {
     const tools = await startTools();
     const { token, invoice } = await tools.challenge();
-    const authorization = `L402 ${token}:${tools.pay(invoice)}`;
+    const authorization = `F402 ${token}:${tools.pay(invoice)}`;
     tools.runs.failNext = true;
     const failed = await tools.call('{"text":"hi"}', { authorization });
     expect(failed.status).toBe(503);
@@ -262,12 +262,12 @@ describe("POST /v1/tools/<name>", () => {
       chat.headers.get("www-authenticate") ?? "",
     );
     if (match?.[1] === undefined || match[2] === undefined) throw new Error("no chat challenge");
-    const chatAuthorization = `L402 ${match[1]}:${tools.pay(match[2])}`;
+    const chatAuthorization = `F402 ${match[1]}:${tools.pay(match[2])}`;
     const onTool = await tools.call('{"text":"hi"}', { authorization: chatAuthorization });
     expect(await onTool.json()).toEqual({ error: "TOKEN_MODEL_MISMATCH" });
 
     const { token, invoice } = await tools.challenge();
-    const toolAuthorization = `L402 ${token}:${tools.pay(invoice)}`;
+    const toolAuthorization = `F402 ${token}:${tools.pay(invoice)}`;
     const onChat = await fetch(`${tools.base}/v1/chat`, {
       method: "POST",
       headers: { authorization: toolAuthorization },
@@ -281,7 +281,7 @@ describe("POST /v1/tools/<name>", () => {
     const tools = await startTools();
     const { token, invoice } = await tools.challenge('{"text":"secret input"}');
     const preimage = tools.pay(invoice);
-    await tools.call('{"text":"secret input"}', { authorization: `L402 ${token}:${preimage}` });
+    await tools.call('{"text":"secret input"}', { authorization: `F402 ${token}:${preimage}` });
     const log = tools.lines.join("\n");
     expect(log).toMatch(/tool call served/);
     expect(log).not.toMatch(/secret input/);

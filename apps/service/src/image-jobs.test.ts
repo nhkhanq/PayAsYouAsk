@@ -131,7 +131,7 @@ function setup(
       generations.push(signal);
       return generate(request, signal);
     },
-    l402RootKey: ROOT_KEY,
+    f402RootKey: ROOT_KEY,
     // 1 US cent per CKB, observed now.
     quotes: createQuoteBook({
       prices: PLACEHOLDER_IMAGE_QUOTE_TABLE,
@@ -424,7 +424,7 @@ describe("createImageJobs", () => {
     expect(statusOf(jobs, hash)).toEqual({ status: "unconfirmed" });
     const preimage = fake.settles[0]?.preimageHex ?? "";
     // The preimage reaches the payer only once the hold is settled: it proves the payment.
-    expect(jobs.content(`L402 ${tokenOf(hash)}:${preimage}`, hash)).toEqual({ ok: PNG });
+    expect(jobs.content(`F402 ${tokenOf(hash)}:${preimage}`, hash)).toEqual({ ok: PNG });
   });
 
   it("retries the same cancel after a lost reply, unconfirmed until Cancelled", async () => {
@@ -528,7 +528,7 @@ describe("createImageJobs", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(statusOf(jobs, hash)).toEqual({ status: "delivered" });
     const preimage = fake.settles[0]?.preimageHex ?? "";
-    expect(jobs.content(`L402 ${tokenOf(hash)}:${preimage}`, hash)).toEqual({ ok: PNG });
+    expect(jobs.content(`F402 ${tokenOf(hash)}:${preimage}`, hash)).toEqual({ ok: PNG });
   });
 
   it("forgets a key whose invoice creation surely failed, so its retry works", async () => {
@@ -570,7 +570,7 @@ describe("createImageJobs", () => {
     pay(second);
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     const preimage = fake.settles.find((settle) => settle.hashHex === first)?.preimageHex ?? "";
-    const authorization = `L402 ${tokenOf(first)}:${preimage}`;
+    const authorization = `F402 ${tokenOf(first)}:${preimage}`;
     expect(jobs.content(authorization, first)).toEqual({ ok: PNG });
     expect(jobs.content(authorization, second)).toEqual({ refuse: "TOKEN_JOB_MISMATCH" });
   });
@@ -584,7 +584,7 @@ describe("createImageJobs", () => {
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     expect(statusOf(jobs, hash)).toEqual({ status: "delivered", simulated: true });
     const preimage = fake.settles[0]?.preimageHex ?? "";
-    expect(jobs.content(`L402 ${tokenOf(hash)}:${preimage}`, hash)).toEqual({
+    expect(jobs.content(`F402 ${tokenOf(hash)}:${preimage}`, hash)).toEqual({
       ok: PNG,
       simulated: true,
     });

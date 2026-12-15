@@ -71,7 +71,7 @@ export function createFiberInvoiceNode(options: {
 
   return {
     createInvoice({ priceShannons, invoiceExpirySec, preimage }) {
-      // sha256, so that sha256(preimage) = payment hash (invoice-protocol.mdx:53) and the L402
+      // sha256, so that sha256(preimage) = payment hash (invoice-protocol.mdx:53) and the F402
       // check can prove payment from the preimage alone.
       const paymentHashHex = `0x${createHash("sha256").update(preimage).digest("hex")}`;
       const params: NewInvoiceParams = {

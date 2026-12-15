@@ -1,4 +1,4 @@
-// One paid question over L402: the use is a chat answer, streamed as JSON lines.
+// One paid question over F402: the use is a chat answer, streamed as JSON lines.
 import { isRecord, payPerUse, type FetchLike, type Payer } from "#src/pay-per-use.ts";
 
 export type { Payer, PayOutcome } from "#src/pay-per-use.ts";

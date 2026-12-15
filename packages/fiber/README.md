@@ -15,7 +15,7 @@ the route), list and close channels cooperatively, and poll every operation to o
 - Wait for an event: Fiber pushes none, so every operation is polled.
 - Treat a `timeout` as a failure. It means "we can't confirm yet"; the same invoice is retried, never a new one. A
   payment counts as paid only when its status is `Success`.
-- Log preimages, private keys, L402 tokens or full invoices.
+- Log preimages, private keys, F402 tokens or full invoices.
 - Use a Node-only API in code the in-page node runs.
 
 ## Contents

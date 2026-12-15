@@ -1,6 +1,6 @@
 # @payasyouask/core
 
-Shared rules of PayAsYouAsk, without I/O: amounts, prices, the L402 token format, voucher codes, payment checks and the
+Shared rules of PayAsYouAsk, without I/O: amounts, prices, the F402 token format, voucher codes, payment checks and the
 three outcomes of a polled operation. Used by the user app, the service and the reseller kit.
 
 ## Rules for this package
@@ -15,8 +15,8 @@ three outcomes of a polled operation. Used by the user app, the service and the 
 | Module                       | What                                                                          |
 | ---------------------------- | ----------------------------------------------------------------------------- |
 | `src/format-ckb.ts`          | Formats shannons as "12 CKB" or "1.5 CKB", exactly                            |
-| `src/l402-token.ts`          | Mints and checks the single-use L402 token bound to one invoice               |
-| `src/l402-header.ts`         | Writes the `WWW-Authenticate` challenge and checks the `Authorization` retry  |
+| `src/f402-token.ts`          | Mints and checks the single-use F402 token bound to one invoice               |
+| `src/f402-header.ts`         | Writes the `WWW-Authenticate` challenge and checks the `Authorization` retry  |
 | `src/constant-time-equal.ts` | Compares secret bytes without leaking where they differ                       |
 | `src/invoice-check.ts`       | Checks a decoded invoice against its quote                                    |
 | `src/poll-outcome.ts`        | The three outcomes of a polled operation                                      |
@@ -26,7 +26,7 @@ three outcomes of a polled operation. Used by the user app, the service and the 
 | `src/voucher-redemption.ts`  | The amount a redeemed voucher pays, its record id and the refusal codes       |
 | `src/rate-quote.ts`          | Quotes a price from a rate reading: staleness, validity, invoice within quote |
 
-## L402 tokens
+## F402 tokens
 
 With each invoice the service mints a token that grants exactly one request once the invoice is paid.
 
@@ -34,9 +34,9 @@ With each invoice the service mints a token that grants exactly one request once
   hash, the price in shannons, the output cap, the expiry and the model, followed by an HMAC-SHA-256 over all of it
   under the service's root key (at least 32 bytes). The caller supplies the identifier from a cryptographically
   secure random source, and the current time; the package reads no clock and draws no random numbers.
-- **Challenge.** `WWW-Authenticate: L402 token="<token>", invoice="<invoice>"`.
-- **Retry.** `Authorization: L402 <token>:<preimage>`, the preimage as 64 lowercase hex characters without `0x`.
-- **Check.** `verifyL402Authorization` returns the grant or one refusal, checked in this order:
+- **Challenge.** `WWW-Authenticate: F402 token="<token>", invoice="<invoice>"`.
+- **Retry.** `Authorization: F402 <token>:<preimage>`, the preimage as 64 lowercase hex characters without `0x`.
+- **Check.** `verifyF402Authorization` returns the grant or one refusal, checked in this order:
 
   | Code                      | Refused when                                                             |
   | ------------------------- | ------------------------------------------------------------------------ |
@@ -48,7 +48,7 @@ With each invoice the service mints a token that grants exactly one request once
 
   MACs and hashes are compared in constant time. Refusals and errors carry only a code and never a token, preimage,
   identifier or key. Arguments the caller got wrong (a short root key, an invalid time or field) throw an
-  `L402InputError` with a code; nothing a client sends makes the check throw.
+  `F402InputError` with a code; nothing a client sends makes the check throw.
 
 What this does not guarantee:
 

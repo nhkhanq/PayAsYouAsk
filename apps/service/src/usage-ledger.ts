@@ -122,9 +122,9 @@ export const nextUtcMidnightMs = (nowMs: number): number =>
   (Math.floor(nowMs / DAY_MS) + 1) * DAY_MS;
 
 /** Only this hash is stored, never the id the client sent. */
-export function hashDevice(l402RootKey: Uint8Array, deviceId: string): string {
+export function hashDevice(f402RootKey: Uint8Array, deviceId: string): string {
   return (
-    createHmac("sha256", l402RootKey)
+    createHmac("sha256", f402RootKey)
       // A NUL cannot occur in an id, so the label and the id never run together.
       .update(`free-try-device-v1\0${deviceId}`)
       .digest()

@@ -118,6 +118,14 @@
   animation: global(sweep) 1.2s var(--ease-out) 1 both;
 }
 
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .cardLabel {
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
@@ -152,15 +160,30 @@
   animation: global(tick) 620ms var(--ease-spring);
 }
 
+.amountFraction {
+  font-size: 0.5em;
+  letter-spacing: -0.01em;
+  opacity: 0.6;
+}
+
 .amountUnit {
-  font-size: 0.42em;
-  letter-spacing: 0;
+  margin-left: 0.3em;
+  font-size: 0.34em;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
+.cardDeposit {
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid hsl(174 60% 12% / 0.14);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
   opacity: 0.8;
 }
 
 .cardId {
-  align-self: flex-start;
-  margin-top: auto;
   padding: 4px 10px;
   border-radius: var(--radius-round);
   background: hsl(0 0% 100% / 0.28);
@@ -357,7 +380,8 @@
 
 .checkbox input:checked {
   border-color: transparent;
-  background: var(--gradient-brand);
+  /* Under the transparent border too, or the gradient repeats there and shows a square. */
+  background: var(--gradient-brand) border-box;
 }
 
 .checkbox input:checked::after {
@@ -412,4 +436,13 @@
   .actions {
     grid-template-columns: repeat(4, 1fr);
   }
+}
+
+.amountRow {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.amountRow > :first-child {
+  flex: 1;
 }

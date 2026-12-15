@@ -1,4 +1,4 @@
-// Tools an AI agent pays for per call over L402, as it pays for a chat answer: a call is priced by
+// Tools an AI agent pays for per call over F402, as it pays for a chat answer: a call is priced by
 // its tool's name, its input is checked before any invoice, and it runs once the invoice is paid.
 // What can be refused is refused before the charge; what goes wrong at the page itself (it is down,
 // it redirects to a private address) is part of the paid result, said in its `error` field.

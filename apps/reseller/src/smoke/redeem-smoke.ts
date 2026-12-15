@@ -33,7 +33,7 @@ function requireEnv(name: string): string {
 async function main(): Promise<void> {
   const config = loadCkbConfig(process.env);
   const toAddress = requireEnv("SMOKE_TO_ADDRESS");
-  const valueText = process.env.SMOKE_VALUE_USD_CENTS ?? "10";
+  const valueText = process.env.SMOKE_VALUE_USD_CENTS ?? "200";
   if (!/^\d{1,5}$/.test(valueText)) throw new Error("SMOKE_VALUE_USD_CENTS must be an integer");
   const voucherWalletKey = readVoucherWalletKey(config.voucherWalletKeyFile);
   const logger = createLogger({

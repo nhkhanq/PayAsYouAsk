@@ -64,6 +64,7 @@ import { useNodeStatus } from "#src/node/use-node-status.ts";
 import styles from "#src/screens/build-screen.module.css";
 import { inWorkspace, useWorkspaces } from "#src/workspace/page-workspaces.ts";
 import { hasHandoff, takeHandoff } from "#src/workspace/handoff.ts";
+import { StepIcon } from "#src/components/step-icon.tsx";
 
 // A run plans, writes a few files and fixes twice: room for about eight steps by default.
 const PROBLEMS_PANEL = "problems";
@@ -610,6 +611,7 @@ function RunPanel(props: {
             key: `${String(index)}-${step.kind}`,
             title: stepTitle(t, step),
             status: STEP_STATUS[step.status],
+            icon: <StepIcon status={STEP_STATUS[step.status]} />,
             content: <StepDetail step={step} />,
           }))}
         />

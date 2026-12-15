@@ -1,4 +1,4 @@
-import { L402_ROOT_KEY_MIN_BYTES, type FiberCurrency } from "@payasyouask/core";
+import { F402_ROOT_KEY_MIN_BYTES, type FiberCurrency } from "@payasyouask/core";
 import { CHAT_MODELS, offeredChatModels } from "#src/chat-models.ts";
 import type { TopUpLimits } from "#src/credit-ledger.ts";
 import { DEFAULT_BLOCKED } from "#src/model-catalog.ts";
@@ -11,7 +11,7 @@ export type ServiceConfig = {
   readonly fiberRpcUrl: string;
   readonly fiberRpcToken?: string;
   readonly fiberCurrency: FiberCurrency;
-  readonly l402RootKey: Uint8Array;
+  readonly f402RootKey: Uint8Array;
   readonly imageHoldLimitMs: number;
   readonly rateStaleAfterMs: number;
   readonly rateRefreshMs: number;
@@ -172,13 +172,19 @@ function readRpcUrl(env: Env, hasToken: boolean): string {
   return value;
 }
 
+// The variable was named L402_ROOT_KEY before the scheme was renamed F402: a deployment that
+// still sets only the old name keeps the same key, so tokens it already issued stay valid.
+const LEGACY_ROOT_KEY_VARIABLE = "L402_ROOT_KEY";
+
 function readRootKey(env: Env): { readonly hex: string; readonly bytes: Uint8Array } {
-  const hex = required(env, "L402_ROOT_KEY");
-  if (!/^(?:[0-9a-f]{2})+$/.test(hex) || hex.length / 2 < L402_ROOT_KEY_MIN_BYTES) {
-    throw invalid(
-      "L402_ROOT_KEY",
-      `lowercase hex of at least ${String(L402_ROOT_KEY_MIN_BYTES)} bytes`,
-    );
+  const variable =
+    optional(env, "F402_ROOT_KEY") === undefined &&
+    optional(env, LEGACY_ROOT_KEY_VARIABLE) !== undefined
+      ? LEGACY_ROOT_KEY_VARIABLE
+      : "F402_ROOT_KEY";
+  const hex = required(env, variable);
+  if (!/^(?:[0-9a-f]{2})+$/.test(hex) || hex.length / 2 < F402_ROOT_KEY_MIN_BYTES) {
+    throw invalid(variable, `lowercase hex of at least ${String(F402_ROOT_KEY_MIN_BYTES)} bytes`);
   }
   return { hex, bytes: new Uint8Array(Buffer.from(hex, "hex")) };
 }
@@ -543,7 +549,7 @@ export function loadServiceConfig(env: Env): ServiceConfig {
     fiberRpcUrl,
     ...(fiberRpcToken === undefined ? {} : { fiberRpcToken }),
     fiberCurrency,
-    l402RootKey: rootKey.bytes,
+    f402RootKey: rootKey.bytes,
     imageHoldLimitMs,
     rateStaleAfterMs: rateStaleAfterSec * 1000,
     rateRefreshMs: rateRefreshSec * 1000,

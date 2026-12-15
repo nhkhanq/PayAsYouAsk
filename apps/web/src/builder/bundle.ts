@@ -162,6 +162,19 @@ const STORAGE_SHIM = `(function () {
   });
 })();`;
 
+// The preview's scroll bars match the app's own: slim, round, without arrow buttons, on the app's
+// dark surface. The track is painted, not transparent: many apps colour an inner element and leave
+// the page white, which a clear track would show. Before the app's own styles, so an app that
+// styles its scroll bars still wins.
+const PREVIEW_SCROLLBARS =
+  "::-webkit-scrollbar{width:10px;height:10px}" +
+  "::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:#111110}" +
+  "::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:999px;" +
+  "background:#34332f padding-box}" +
+  "::-webkit-scrollbar-thumb:hover{background-color:#77746b}" +
+  "::-webkit-scrollbar-button{display:none;width:0;height:0}" +
+  "@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:#34332f #111110}}";
+
 // Errors go to the builder, which shows them and can pay a step to fix them.
 const ERROR_BRIDGE = `(function () {
   function post(kind, message) {
@@ -368,7 +381,9 @@ export function bundleProject(
   };
   const head = [
     `<script>${STORAGE_SHIM}</script>`,
-    ...(options.isPreview ? [`<script>${ERROR_BRIDGE}</script>`] : []),
+    ...(options.isPreview
+      ? [`<script>${ERROR_BRIDGE}</script>`, `<style>${PREVIEW_SCROLLBARS}</style>`]
+      : []),
     `<script type="importmap">${escapeEndTag(JSON.stringify({ imports }), "script")}</script>`,
   ].join("\n");
   return { html: withHead(html, head), problems };

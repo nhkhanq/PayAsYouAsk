@@ -1,7 +1,7 @@
 # @payasyouask/service
 
 The PayAsYouAsk service: prices each use, answers requests with `402 Payment Required` (an invoice from the service's
-Fiber node and an L402 token), serves the request once the preimage proves the payment, calls the model providers,
+Fiber node and an F402 token), serves the request once the preimage proves the payment, calls the model providers,
 settles or cancels image payments on hold invoices, keeps prepaid credit where the browser cannot run a Fiber node, and
 enforces free tries and daily budget caps.
 
@@ -18,7 +18,7 @@ enforces free tries and daily budget caps.
   the same invoice is checked again, never a new one.
 - Import browser code. Lint refuses `react`, `react-dom`, `@payasyouask/web`, `@nervosnetwork/fiber-js` and the
   browser wallet connectors (`@ckb-ccc/connector-react`, `@ckb-ccc/connector`, `@ckb-ccc/ccc`, `@joyid/ckb`).
-- Log preimages, private keys, L402 tokens, voucher codes, credit keys, prompts, model outputs or full invoices.
+- Log preimages, private keys, F402 tokens, voucher codes, credit keys, prompts, model outputs or full invoices.
 
 ## Contents
 
@@ -29,7 +29,7 @@ enforces free tries and daily budget caps.
 | `src/logger.ts`                          | JSON log lines with every secret value redacted                                              |
 | `src/node-probe.ts`                      | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                       |
 | `src/server.ts`                          | HTTP server: health, chat, image and tool routes, a request id per response                  |
-| `src/l402-gate.ts`                       | Issues the `402` challenge and serves a paid token once                                      |
+| `src/f402-gate.ts`                       | Issues the `402` challenge and serves a paid token once                                      |
 | `src/invoice-node.ts`                    | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel       |
 | `src/image-jobs.ts`                      | Image holds: watch, generate, settle on delivery, cancel otherwise                           |
 | `src/chat-provider.ts`                   | Chat provider interface, its error codes and the simulated provider                          |
@@ -59,7 +59,7 @@ enforces free tries and daily budget caps.
 | `src/tools.ts`                           | Paid tools for agents: input checks before the charge, the call once paid                    |
 | `src/safe-fetch.ts`                      | Fetches a public page only: every address checked, redirects followed by hand                |
 | `src/page-text.ts`                       | The readable text and title of a fetched page                                                |
-| `src/smoke/l402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                                    |
+| `src/smoke/f402-smoke.ts`                | Devnet test: one real payment unlocks exactly one request                                    |
 | `src/smoke/image-hold-smoke.ts`          | Real-node test: holds pinned to the hold channel; delivered, failed and stuck images         |
 | `src/smoke/chat-provider-smoke.ts`       | Manual test against the real provider: a streamed answer and a cut at a small cap            |
 | `src/smoke/video-provider-smoke.ts`      | Manual test: one real clip and what the provider billed                                      |
@@ -70,45 +70,45 @@ enforces free tries and daily budget caps.
 Read from the environment only, once at start. A missing or malformed value stops the process with a message that names
 the variable, never its value.
 
-| Variable                                                  | Required | What                                                                                                                        |
-| --------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                                                   |
-| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                                            |
-| `L402_ROOT_KEY`                                           | Yes      | Key that signs L402 tokens: lowercase hex, at least 32 bytes                                                                |
-| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                                      |
-| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models             |
-| `GEMINI_API_KEYS`                                         | No       | Google API keys, comma-separated: Gemini models are answered by Google first (Gemini direct)                                |
-| `PRICE_MARKUP_PERCENT`                                    | No       | Added to a provider model's cost at its caps to set its price, 0 to 300, default `20`                                       |
-| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                                   |
-| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                               |
-| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                                                |
-| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD`                             |
-| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                                                  |
-| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                                                       |
-| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                                             |
-| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`                                    |
-| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                                                          |
-| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`                                     |
-| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                                              |
-| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                                          |
-| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default the first offered chat model (`claude-haiku-5.5`, or `test-model` without a key) |
-| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                         |
-| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                              |
-| `VIDEO_DAILY_CAP`                                         | No       | Videos per video model per day unless `MODEL_DAILY_CAPS` names it, default `10`                                             |
-| `TOOL_DAILY_CAP`                                          | No       | Paid calls per tool per day, counted apart from chat and images (in memory), default `1000`; `0` takes the tools off sale   |
-| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                                  |
-| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                                                 |
-| `USED_TOKENS_FILE`                                        | No       | Where served tokens are saved until they expire, default `data/used-tokens.json`                                            |
-| `CREDIT_CAP_USD_CENTS`                                    | No       | Most credit one account may hold, 1 to 100000 US cents, default `1000` (placeholder for one large voucher)                  |
-| `CREDIT_FILE`                                             | No       | Where prepaid credit is saved, default `data/credit.json`; an unreadable file stops the start (`CREDIT_FILE_CORRUPT`)       |
-| `SHARE_DIR`                                               | No       | Where shared apps are kept, one JSON file each, default `data/shares`; each expires after 7 days                            |
-| `CREDIT_UNPAID_TOPUPS_PER_CLIENT`                         | No       | Unpaid top-ups one client address may hold at once, 1 or more, default `20`                                                 |
-| `CREDIT_UNPAID_TOPUPS_MAX`                                | No       | Unpaid top-ups held at once over all clients, 1 or more, default `10000`                                                    |
-| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                                        |
-| `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                                              |
-| `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For` or `Forwarded`; unset, the TCP peer          |
-| `MODERATION_PROVIDER`                                     | No       | Provider whose key checks each prompt before any charge, such as `openai`; unset, none is checked                           |
-| `MODERATION_BASE_URL`                                     | No       | `https` OpenAI-format base URL of that provider, default `https://api.openai.com/v1`                                        |
+| Variable                                                  | Required | What                                                                                                                                 |
+| --------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `FIBER_RPC_URL`                                           | Yes      | `http` or `https` URL of the service's own Fiber node RPC                                                                            |
+| `FIBER_CURRENCY`                                          | Yes      | Invoice currency of the node's network: `Fibb`, `Fibt` or `Fibd`                                                                     |
+| `F402_ROOT_KEY`                                           | Yes      | Key that signs F402 tokens: lowercase hex, at least 32 bytes. Its former name `L402_ROOT_KEY` is still read when this one is not set |
+| `FIBER_RPC_TOKEN`                                         | No       | Bearer token for the node RPC, needed only when it is not on localhost                                                               |
+| `PROVIDER_<NAME>_API_KEY`                                 | No       | API key of one model provider; any number of them. `PROVIDER_OPENROUTER_API_KEY` turns on the OpenRouter models                      |
+| `GEMINI_API_KEYS`                                         | No       | Google API keys, comma-separated: Gemini models are answered by Google first (Gemini direct)                                         |
+| `PRICE_MARKUP_PERCENT`                                    | No       | Added to a provider model's cost at its caps to set its price, 0 to 300, default `20`                                                |
+| `SERVICE_HOST`                                            | No       | Address to listen on, default `127.0.0.1`                                                                                            |
+| `SERVICE_PORT`                                            | No       | Port to listen on, an integer from 1 to 65535, default `8080`                                                                        |
+| `IMAGE_HOLD_LIMIT_SEC`                                    | No       | Longest an image payment is held, an integer from 180 to 3600, default `600`                                                         |
+| `RATE_SOURCE_URL`                                         | No       | `http` or `https` URL that answers JSON with the USD price of one CKB; with `RATE_SOURCE_FIELD`                                      |
+| `RATE_SOURCE_FIELD`                                       | With URL | Dotted path of that price in the answer, such as `ckb.usd`                                                                           |
+| `RATE_FALLBACK_SOURCE_URL` / `RATE_FALLBACK_SOURCE_FIELD` | No       | The same for a fallback, tried when the first gives no usable reading                                                                |
+| `RATE_STALE_AFTER_SEC`                                    | No       | A rate this old or older is refused, 10 to 86400, default `120`                                                                      |
+| `RATE_REFRESH_SEC`                                        | No       | How often the rate is read, 5 to 3600, default `30`, smaller than `RATE_STALE_AFTER_SEC`                                             |
+| `QUOTE_VALID_SEC`                                         | No       | How long a quote is valid, 5 to 3600, default `60`                                                                                   |
+| `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`                                              |
+| `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                                                       |
+| `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                                                   |
+| `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default the first offered chat model (`claude-haiku-5.5`, or `test-model` without a key)          |
+| `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                                  |
+| `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                                       |
+| `VIDEO_DAILY_CAP`                                         | No       | Videos per video model per day unless `MODEL_DAILY_CAPS` names it, default `10`                                                      |
+| `TOOL_DAILY_CAP`                                          | No       | Paid calls per tool per day, counted apart from chat and images (in memory), default `1000`; `0` takes the tools off sale            |
+| `GLOBAL_DAILY_CAP`                                        | No       | Uses per day over all models, default `1000` (placeholder)                                                                           |
+| `USAGE_FILE`                                              | No       | Where the usage counts are saved, default `data/usage.json`                                                                          |
+| `USED_TOKENS_FILE`                                        | No       | Where served tokens are saved until they expire, default `data/used-tokens.json`                                                     |
+| `CREDIT_CAP_USD_CENTS`                                    | No       | Most credit one account may hold, 1 to 100000 US cents, default `1000` (placeholder for one large voucher)                           |
+| `CREDIT_FILE`                                             | No       | Where prepaid credit is saved, default `data/credit.json`; an unreadable file stops the start (`CREDIT_FILE_CORRUPT`)                |
+| `SHARE_DIR`                                               | No       | Where shared apps are kept, one JSON file each, default `data/shares`; each expires after 7 days                                     |
+| `CREDIT_UNPAID_TOPUPS_PER_CLIENT`                         | No       | Unpaid top-ups one client address may hold at once, 1 or more, default `20`                                                          |
+| `CREDIT_UNPAID_TOPUPS_MAX`                                | No       | Unpaid top-ups held at once over all clients, 1 or more, default `10000`                                                             |
+| `OPERATOR_TOKEN`                                          | No       | At least 32 characters; without it the operator route does not exist                                                                 |
+| `UNPAID_CHALLENGES_PER_CLIENT`                            | No       | Unpaid challenges one client address may hold at once, 1 or more, default `10`                                                       |
+| `CLIENT_ADDRESS_HEADER`                                   | No       | Header a trusted proxy sets to the caller's address, such as `X-Forwarded-For` or `Forwarded`; unset, the TCP peer                   |
+| `MODERATION_PROVIDER`                                     | No       | Provider whose key checks each prompt before any charge, such as `openai`; unset, none is checked                                    |
+| `MODERATION_BASE_URL`                                     | No       | `https` OpenAI-format base URL of that provider, default `https://api.openai.com/v1`                                                 |
 
 `FIBER_RPC_URL` may not carry a username or password. When `FIBER_RPC_TOKEN` is set, it must use `https` unless its
 host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels in clear.
@@ -116,7 +116,7 @@ host is loopback (`localhost`, `127.x.x.x`, `[::1]`), so the token never travels
 Counts and caps are whole numbers from 0 to 1,000,000; `0` refuses everything for that cap. A cap counts uses (one chat
 message or one image), not money.
 
-`L402_ROOT_KEY`, `OPERATOR_TOKEN`, `FIBER_RPC_TOKEN` and every provider key are secrets: they are redacted from every log line.
+`F402_ROOT_KEY`, `OPERATOR_TOKEN`, `FIBER_RPC_TOKEN` and every provider key are secrets: they are redacted from every log line.
 
 Every response carries `X-Content-Type-Options: nosniff` and no CORS header: a browser page on another origin cannot
 read any answer, and a preflight (`OPTIONS`) gets `404`.
@@ -130,7 +130,7 @@ can't confirm yet).
 ## Moderation
 
 With `MODERATION_PROVIDER` set, every chat and image prompt is checked before any invoice, hold, free try or
-credit. A request paid with an L402 token is not checked again: its prompt was checked before its challenge.
+credit. A request paid with an F402 token is not checked again: its prompt was checked before its challenge.
 
 - Refused: `422` with `{"error":"CONTENT_REFUSED","category","message"}`. `category` is one of `sexual`, `hate`,
   `harassment`, `self-harm`, `violence`, `illicit` or `other`; the prompt is never repeated. Nothing is charged.
@@ -143,14 +143,15 @@ An image refused by its generator after payment has its hold cancelled (`not_cha
 
 Body: JSON `{"model": string, "prompt": string}`, at most 16 KiB.
 
-1. Without `Authorization`, the answer is `402` with `WWW-Authenticate: L402 token="<token>", invoice="<invoice>"` and
+1. Without `Authorization`, the answer is `402` with `WWW-Authenticate: F402 token="<token>", invoice="<invoice>"` and
    `{"error":"PAYMENT_REQUIRED","priceShannons","feeShannons","totalShannons","validUntilMs"}` (amounts as strings). The invoice is for exactly the quoted price, created with
    SHA-256 so that its preimage proves payment; the invoice expires after 600 s, the token after 3,600 s. Send an
    `Idempotency-Key` header (1 to 128 of `A-Z a-z 0-9 _ -`): the same key and body get the same challenge until the
    token expires, never a second invoice.
-2. Pay the invoice. Once the payment is `Success`, retry with `Authorization: L402 <token>:<preimage>` (64 lowercase
+2. Pay the invoice. Once the payment is `Success`, retry with `Authorization: F402 <token>:<preimage>` (64 lowercase
    hex, no `0x`). The service checks the token, `sha256(preimage)` against the payment hash, and that its node reports
-   the invoice `Paid`, then serves the request once.
+   the invoice `Paid`, then serves the request once. The scheme's former name, `L402`, is still accepted here, so a
+   client written before the rename keeps working.
 
 The answer streams back as JSON lines (`Content-Type: application/x-ndjson`): one `{"delta": "..."}` per piece of text,
 then `{"done": true, "model": "...", "finishReason": "stop" | "length"}`. `length` means the answer reached the model's
@@ -265,7 +266,7 @@ No live price source has been called from this repository's tests.
 | 429    | `TOO_MANY_UNPAID`         | This client holds too many unpaid challenges; no invoice, resumes at `resumesAt` |
 | 503    | `MODEL_CAP_REACHED`       | The model's daily cap is reached; no invoice, resumes at `resumesAt`             |
 | 503    | `DAILY_CAP_REACHED`       | The global daily cap is reached; no invoice, resumes at `resumesAt`              |
-| 401    | `TOKEN_MALFORMED`         | `Authorization` is not `L402 <token>:<preimage>`                                 |
+| 401    | `TOKEN_MALFORMED`         | `Authorization` is not `F402 <token>:<preimage>`                                 |
 | 401    | `TOKEN_SIGNATURE_INVALID` | The token was not issued by this service, or was changed                         |
 | 401    | `TOKEN_EXPIRED`           | The token has expired                                                            |
 | 401    | `PREIMAGE_MISMATCH`       | The preimage does not hash to the token's payment hash                           |
@@ -383,7 +384,7 @@ a **hold invoice**: the payment reaches the service's node but is not completed 
    `not_charged` (with `"reason"`) or `unconfirmed` (a settle or cancel reply was lost: we can't confirm yet, the
    service retries the same call; poll again). Unknown hash: `404 JOB_UNKNOWN`.
 4. On delivery the service settles: your payment becomes `Success` and `get_payment` returns the preimage. Fetch
-   `GET /v1/images/<paymentHash>/content` with `Authorization: L402 <token>:<preimage>`; it can be fetched again until
+   `GET /v1/images/<paymentHash>/content` with `Authorization: F402 <token>:<preimage>`; it can be fetched again until
    the token expires and is charged once.
 
 The service cancels the hold, so the payment becomes `Failed` and the amount stays in your channel, when generation
@@ -394,7 +395,7 @@ payments are in progress at once; beyond that `503 SERVICE_BUSY`.
 
 `POST /v1/images` also answers `503 MODEL_CAP_REACHED` or `503 DAILY_CAP_REACHED` before any hold invoice, as for chat.
 
-Content errors: `401` with the L402 codes above or `TOKEN_JOB_MISMATCH` (token for another image), `404 JOB_UNKNOWN`,
+Content errors: `401` with the F402 codes above or `TOKEN_JOB_MISMATCH` (token for another image), `404 JOB_UNKNOWN`,
 `409 IMAGE_NOT_DELIVERED`.
 
 An image token is refused on `/v1/chat` (`TOKEN_MODEL_MISMATCH`). Image models:
@@ -458,7 +459,7 @@ What is not guaranteed, beyond the image list above:
 
 ## Tools for agents: `/v1/tools`
 
-Small tools an AI agent pays for per call over L402, as it pays for a chat answer. Each tool is sold under its own name
+Small tools an AI agent pays for per call over F402, as it pays for a chat answer. Each tool is sold under its own name
 with its own gate: a tool's token never buys a chat use, nor a chat token a tool call (`TOKEN_MODEL_MISMATCH`).
 
 `GET /v1/tools` lists each tool: `name`, `description`, `inputSchema` (JSON Schema), and its quote as in
@@ -468,8 +469,8 @@ with its own gate: a tool's token never buys a chat use, nor a chat token a tool
 
 1. The input is checked first: `400 INPUT_INVALID`, `URL_INVALID`, `URL_NOT_ALLOWED` or `HOST_UNKNOWN`, each with a
    `message` ending "Not charged.", and no invoice. An unknown tool is `404 TOOL_UNKNOWN`.
-2. Without `Authorization`: `402` with the L402 challenge and the price, as for chat.
-3. With `Authorization: L402 <token>:<preimage>`: the call runs once, `200 {"tool", "paymentHash", "output"}`. A
+2. Without `Authorization`: `402` with the F402 challenge and the price, as for chat.
+3. With `Authorization: F402 <token>:<preimage>`: the call runs once, `200 {"tool", "paymentHash", "output"}`. A
    token is served once (`401 TOKEN_REUSED` after). If the call fails on the service's side, `503 TOOL_UNAVAILABLE`
    with `Retry-After`: the same `Authorization` is served on a retry and not charged twice.
 
@@ -623,7 +624,7 @@ it opens, changes and settles nothing else. With no ready channel it says so and
 
 ```sh
 FIBER_RPC_URL=http://127.0.0.1:<service port> PAYER_RPC_URL=http://127.0.0.1:<payer port> \
-  FIBER_CURRENCY=Fibd pnpm --filter @payasyouask/service smoke:l402
+  FIBER_CURRENCY=Fibd pnpm --filter @payasyouask/service smoke:f402
 ```
 
 It checks: `402` with an invoice for the quoted amount; a wrong preimage refused `PREIMAGE_MISMATCH`; after `Success`,

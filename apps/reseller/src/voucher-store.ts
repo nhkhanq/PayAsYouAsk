@@ -107,6 +107,8 @@ export type VoucherStore = {
   /** Only for a voucher still issued; resolves once the file holds the gift. */
   readonly addGift: (gift: NewGift) => Promise<void>;
   readonly getGift: (id: string) => GiftRecord | undefined;
+  /** A copy for reading, each gift with its id. */
+  readonly listGifts: () => readonly NewGift[];
 };
 
 export type VoucherFileWriter = (path: string, body: string) => Promise<void>;
@@ -515,5 +517,6 @@ export function createVoucherStore(options: {
       }
     },
     getGift: (id) => gifts.get(id),
+    listGifts: () => [...gifts].map(([id, gift]) => ({ id, ...gift })),
   };
 }

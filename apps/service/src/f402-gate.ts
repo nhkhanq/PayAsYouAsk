@@ -1,10 +1,10 @@
 import {
   checkInvoiceWithinQuote,
-  mintL402Token,
-  verifyL402Authorization,
-  L402_TOKEN_ID_BYTES,
-  type L402Grant,
-  type L402RefusalCode,
+  mintF402Token,
+  verifyF402Authorization,
+  F402_TOKEN_ID_BYTES,
+  type F402Grant,
+  type F402RefusalCode,
 } from "@payasyouask/core";
 import { isOutcomeUnknown, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import type { InvoiceNode } from "#src/invoice-node.ts";
@@ -38,7 +38,7 @@ export type ChallengeRefusalCode =
   | "INVOICE_ABOVE_QUOTE"
   | CapRefusalCode
   | UnpaidRefusalCode;
-export type AuthorizeRefusalCode = L402RefusalCode | "TOKEN_MODEL_MISMATCH" | "INVOICE_NOT_PAID";
+export type AuthorizeRefusalCode = F402RefusalCode | "TOKEN_MODEL_MISMATCH" | "INVOICE_NOT_PAID";
 /** We can't confirm yet: the client retries the same request or token, never asks for another. */
 export type WaitCode = "INVOICE_UNCONFIRMED" | "PAYMENT_UNCONFIRMED" | "SERVICE_BUSY";
 
@@ -48,11 +48,11 @@ export type ChallengeResult =
   | { readonly wait: WaitCode };
 
 export type AuthorizeResult<T> =
-  | { readonly ok: T; readonly grant: L402Grant }
+  | { readonly ok: T; readonly grant: F402Grant }
   | { readonly refuse: AuthorizeRefusalCode }
   | { readonly wait: WaitCode };
 
-export type L402Gate = {
+export type F402Gate = {
   readonly challenge: (request: {
     readonly model: string;
     readonly bodyHash: string;
@@ -63,7 +63,7 @@ export type L402Gate = {
   /** Serves once per token; if `serve` throws, the token stays retryable and the error rethrows. */
   readonly authorize: <T>(
     request: { readonly authorization: string; readonly model: string },
-    serve: (grant: L402Grant) => Promise<T>,
+    serve: (grant: F402Grant) => Promise<T>,
   ) => Promise<AuthorizeResult<T>>;
 };
 
@@ -95,8 +95,8 @@ const STATUS_DECISION: Readonly<Record<CkbInvoiceStatus, StatusDecision>> = {
   Expired: "INVOICE_NOT_PAID",
 };
 
-export function createL402Gate(options: {
-  readonly l402RootKey: Uint8Array;
+export function createF402Gate(options: {
+  readonly f402RootKey: Uint8Array;
   readonly node: InvoiceNode;
   readonly usedTokens: UsedTokenStore;
   readonly quotes: QuoteBook;
@@ -104,8 +104,8 @@ export function createL402Gate(options: {
   readonly randomBytes: (size: number) => Uint8Array;
   /** Caps: a unit is reserved before the invoice, so a paid request is never refused later. */
   readonly budget?: UsageBudget;
-}): L402Gate {
-  const { l402RootKey, node, usedTokens, quotes, now, randomBytes, budget } = options;
+}): F402Gate {
+  const { f402RootKey, node, usedTokens, quotes, now, randomBytes, budget } = options;
   const pending = createPendingChallenges<Pending>({ maxEntries: MAX_PENDING_CHALLENGES });
 
   async function issue(draft: Draft): Promise<ChallengeResult> {
@@ -139,9 +139,9 @@ export function createL402Gate(options: {
       draft.client,
     );
     if (held !== undefined && "refuse" in held) return held;
-    const token = mintL402Token({
+    const token = mintF402Token({
       tokenId,
-      l402RootKey,
+      f402RootKey,
       paymentHash: new Uint8Array(Buffer.from(invoice.paymentHashHex.slice(2), "hex")),
       model: quote.model,
       outputCapTokens: quote.outputCapTokens,
@@ -214,7 +214,7 @@ export function createL402Gate(options: {
       const draft: Draft = {
         quote: quoted.ok,
         preimage: randomBytes(PREIMAGE_BYTES),
-        tokenId: randomBytes(L402_TOKEN_ID_BYTES),
+        tokenId: randomBytes(F402_TOKEN_ID_BYTES),
         expiresAtMs: nowMs + TOKEN_LIFETIME_MS,
         client,
       };
@@ -241,9 +241,9 @@ export function createL402Gate(options: {
     },
 
     async authorize({ authorization, model }, serve) {
-      const check = verifyL402Authorization({
+      const check = verifyF402Authorization({
         authorization,
-        l402RootKey,
+        f402RootKey,
         nowMs: now(),
         isTokenUsed: usedTokens.isUsed,
       });

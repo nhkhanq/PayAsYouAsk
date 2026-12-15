@@ -25,7 +25,7 @@ import {
 import { createSimulatedImageGenerator } from "#src/image-generator.ts";
 import { createImageJobs, type ImageJobs } from "#src/image-jobs.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
-import { createL402Gate } from "#src/l402-gate.ts";
+import { createF402Gate } from "#src/f402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { createQuoteBook, type QuoteBook } from "#src/quote-book.ts";
 import {
@@ -191,7 +191,7 @@ async function main(): Promise<void> {
 
   const logger = createLogger({ secrets: [], write: () => undefined });
   const invoiceNode = createFiberInvoiceNode({ client: serviceClient, currency });
-  const l402RootKey = new Uint8Array(randomBytes(32));
+  const f402RootKey = new Uint8Array(randomBytes(32));
   const simulated = createSimulatedImageGenerator();
   const imageQuote = bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE).quote(MODEL);
   const imagePriceShannons = "ok" in imageQuote ? imageQuote.ok.priceShannons : 0n;
@@ -203,7 +203,7 @@ async function main(): Promise<void> {
       if (request.prompt === FAILING_PROMPT) throw new Error("simulated provider failure");
       return simulated(request, signal);
     },
-    l402RootKey,
+    f402RootKey,
     quotes: bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
     holdLimitMs: HOLD_LIMIT_MS,
     now: () => Date.now(),
@@ -223,7 +223,7 @@ async function main(): Promise<void> {
           { once: true },
         );
       }),
-    l402RootKey,
+    f402RootKey,
     quotes: bookFor(PLACEHOLDER_IMAGE_QUOTE_TABLE),
     holdLimitMs: SMOKE_STUCK_HOLD_LIMIT_MS,
     pollIntervalMs: PAYMENT_POLL_INTERVAL_MS,
@@ -234,8 +234,8 @@ async function main(): Promise<void> {
   const server = createServiceServer({
     logger,
     probeNode: () => Promise.resolve("reachable"),
-    gate: createL402Gate({
-      l402RootKey,
+    gate: createF402Gate({
+      f402RootKey,
       node: invoiceNode,
       usedTokens: createMemoryUsedTokenStore(),
       quotes: bookFor(PLACEHOLDER_QUOTE_TABLE),
@@ -268,7 +268,7 @@ async function main(): Promise<void> {
       body: JSON.stringify({ model: MODEL, prompt }),
     });
     const header = response.headers.get("www-authenticate") ?? "";
-    const match = /^L402 token="([0-9a-f]+)", invoice="([^"]+)"$/.exec(header);
+    const match = /^F402 token="([0-9a-f]+)", invoice="([^"]+)"$/.exec(header);
     const body = (await response.json()) as { paymentHash?: string };
     check(response.status === 402 && match !== null, `image request -> ${String(response.status)}`);
     return { token: match?.[1] ?? "", invoice: match?.[2] ?? "", hash: body.paymentHash ?? "" };
@@ -528,7 +528,7 @@ async function main(): Promise<void> {
         const view = await finalJob(images, delivered.hash);
         check(view === '{"status":"delivered","simulated":true}', `job ${view}`);
         const content = await fetch(`${base}/v1/images/${delivered.hash}/content`, {
-          headers: { authorization: `L402 ${delivered.token}:${preimageHex}` },
+          headers: { authorization: `F402 ${delivered.token}:${preimageHex}` },
         });
         const type = content.headers.get("content-type") ?? "";
         const status = String(content.status);

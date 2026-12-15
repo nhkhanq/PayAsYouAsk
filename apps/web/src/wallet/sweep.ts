@@ -9,7 +9,7 @@ import {
   type Script,
 } from "@payasyouask/fiber";
 import { isOpenUnlisted, type SetupRecord } from "#src/redeem/setup-record.ts";
-import { toCccScript } from "#src/wallet/withdraw-address.ts";
+import { toCccScript, toFiberScript } from "#src/wallet/withdraw-address.ts";
 
 export type SweepRefusalCode =
   "SWEEP_NOTHING_TO_SEND" | "SWEEP_TOO_SMALL" | "SWEEP_CHANNEL_OPENING" | "SWEEP_SETUP_OPENING";
@@ -117,6 +117,40 @@ export async function readOnChainShannons(client: ccc.Client, ckbKey: Uint8Array
   return client.getCellsCapacity({ script, scriptType: "lock", scriptSearchMode: "exact" });
 }
 
+/** The key's default lock, as Fiber takes a close script. */
+export async function onChainLockScript(client: ccc.Client, ckbKey: Uint8Array): Promise<Script> {
+  const { script } = await signerOf(client, ckbKey).getRecommendedAddressObj();
+  const lock = toFiberScript(script);
+  if (lock === undefined)
+    throw new RangeError("the key's lock has a hash type Fiber does not take");
+  return lock;
+}
+
+/**
+ * Signs a send of `amountShannons` from the key's plain cells to `to`, the change back to the key;
+ * nothing is sent. The hash is taken after signing, which adds cell deps and witnesses.
+ */
+export async function signSendFromKey(
+  client: ccc.Client,
+  ckbKey: Uint8Array,
+  to: Script,
+  amountShannons: bigint,
+): Promise<SignedSweep> {
+  const signer = signerOf(client, ckbKey);
+  const tx = ccc.Transaction.from({
+    outputs: [{ lock: toCccScript(to), capacity: amountShannons }],
+  });
+  await tx.completeInputsByCapacity(signer);
+  await tx.completeFeeBy(signer);
+  const signed = await signer.signTransaction(asTransactionLike(tx));
+  return { txHash: signed.hash(), signedTx: ccc.hexFrom(signed.toBytes()) };
+}
+
+/** Sends a transaction already signed, as it is: never prepared or signed again. */
+export function broadcastSigned(client: ccc.Client, signedTx: string): Promise<unknown> {
+  return client.sendTransaction(asTransactionLike(ccc.Transaction.fromBytes(signedTx)));
+}
+
 export function onChainAddress(client: ccc.Client, ckbKey: Uint8Array): Promise<string> {
   return signerOf(client, ckbKey).getRecommendedAddress();
 }
@@ -134,8 +168,7 @@ export function createCccSweepPort(client: ccc.Client, ckbKey: Uint8Array): Swee
       return { txHash: signed.hash(), signedTx: ccc.hexFrom(signed.toBytes()) };
     },
     // client.sendTransaction, not signer.sendTransaction, which would prepare and sign again.
-    broadcast: (signedTx) =>
-      client.sendTransaction(asTransactionLike(ccc.Transaction.fromBytes(signedTx))),
+    broadcast: (signedTx) => broadcastSigned(client, signedTx),
     readStatus: async (txHash) => (await client.getTransaction(txHash))?.status,
   };
 }

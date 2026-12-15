@@ -5,7 +5,7 @@ import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mintL402Token } from "@payasyouask/core";
+import { mintF402Token } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 
 const MAIN_PATH = new URL("main.ts", import.meta.url).pathname;
@@ -45,9 +45,9 @@ async function freePort(): Promise<number> {
 function paidToken(seed: number): { readonly tokenIdHex: string; readonly authorization: string } {
   const preimage = new Uint8Array(32).fill(seed);
   const tokenId = new Uint8Array(16).fill(seed);
-  const token = mintL402Token({
+  const token = mintF402Token({
     tokenId,
-    l402RootKey: new Uint8Array(Buffer.from(TEST_ROOT_KEY_HEX, "hex")),
+    f402RootKey: new Uint8Array(Buffer.from(TEST_ROOT_KEY_HEX, "hex")),
     paymentHash: new Uint8Array(createHash("sha256").update(preimage).digest()),
     model: "test-model",
     outputCapTokens: 1024,
@@ -57,7 +57,7 @@ function paidToken(seed: number): { readonly tokenIdHex: string; readonly author
   const preimageHex = Buffer.from(preimage).toString("hex");
   return {
     tokenIdHex: Buffer.from(tokenId).toString("hex"),
-    authorization: `L402 ${token}:${preimageHex}`,
+    authorization: `F402 ${token}:${preimageHex}`,
   };
 }
 
@@ -113,19 +113,19 @@ async function startPaidInvoiceNode(): Promise<{
 
 describe("service entry point", () => {
   it("exits with code 1 and names FIBER_RPC_URL when it is missing", async () => {
-    const run = await runMain({ L402_ROOT_KEY: TEST_ROOT_KEY_HEX });
+    const run = await runMain({ F402_ROOT_KEY: TEST_ROOT_KEY_HEX });
     expect(run.exitCode).toBe(1);
     expect(run.stderr).toContain("FIBER_RPC_URL");
     expect(run.stderr).not.toMatch(/\bat /);
   });
 
-  it("exits with code 1 naming a missing L402_ROOT_KEY, without echoing the token", async () => {
+  it("exits with code 1 naming a missing F402_ROOT_KEY, without echoing the token", async () => {
     const run = await runMain({
       FIBER_RPC_URL: "http://127.0.0.1:1",
       FIBER_RPC_TOKEN: TEST_RPC_TOKEN,
     });
     expect(run.exitCode).toBe(1);
-    expect(run.stderr).toContain("L402_ROOT_KEY");
+    expect(run.stderr).toContain("F402_ROOT_KEY");
     expect(run.stderr).not.toContain(TEST_RPC_TOKEN);
   });
 
@@ -138,7 +138,7 @@ describe("service entry point", () => {
       const run = await runMain({
         FIBER_RPC_URL: "http://127.0.0.1:1",
         FIBER_CURRENCY: "Fibd",
-        L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+        F402_ROOT_KEY: TEST_ROOT_KEY_HEX,
         SERVICE_PORT: String(address.port),
       });
       expect(run.exitCode).toBe(1);
@@ -161,7 +161,7 @@ describe("service entry point", () => {
         FIBER_RPC_URL: `http://127.0.0.1:${String(await freePort())}`,
         FIBER_RPC_TOKEN: TEST_RPC_TOKEN,
         FIBER_CURRENCY: "Fibd",
-        L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+        F402_ROOT_KEY: TEST_ROOT_KEY_HEX,
         SERVICE_PORT: String(port),
       },
       stdio: "pipe",
@@ -198,7 +198,7 @@ describe("service entry point", () => {
     const run = await runMain({
       FIBER_RPC_URL: "http://127.0.0.1:1",
       FIBER_CURRENCY: "Fibd",
-      L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+      F402_ROOT_KEY: TEST_ROOT_KEY_HEX,
       USAGE_FILE: join(dir, "usage.json"),
       USED_TOKENS_FILE: usedTokensFile,
     });
@@ -216,7 +216,7 @@ describe("service entry point", () => {
     const run = await runMain({
       FIBER_RPC_URL: "http://127.0.0.1:1",
       FIBER_CURRENCY: "Fibd",
-      L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+      F402_ROOT_KEY: TEST_ROOT_KEY_HEX,
       USAGE_FILE: join(dir, "usage.json"),
       USED_TOKENS_FILE: join(dir, "used-tokens.json"),
       CREDIT_FILE: creditFile,
@@ -243,7 +243,7 @@ describe("service entry point", () => {
       env: {
         FIBER_RPC_URL: node.url,
         FIBER_CURRENCY: "Fibd",
-        L402_ROOT_KEY: TEST_ROOT_KEY_HEX,
+        F402_ROOT_KEY: TEST_ROOT_KEY_HEX,
         SERVICE_PORT: String(port),
         USAGE_FILE: join(dir, "usage.json"),
         USED_TOKENS_FILE: usedTokensFile,

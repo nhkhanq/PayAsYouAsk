@@ -16,7 +16,7 @@ import {
 import { createChatGateway } from "#src/chat-gateway.ts";
 import { createSimulatedChatProvider } from "#src/chat-provider.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
-import { createL402Gate } from "#src/l402-gate.ts";
+import { createF402Gate } from "#src/f402-gate.ts";
 import { createLogger } from "#src/logger.ts";
 import { createQuoteBook, type QuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_QUOTE_TABLE, type QuoteTable } from "#src/quote.ts";
@@ -27,7 +27,7 @@ const CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];
 const MODEL = "test-model";
 const PAYMENT_POLL_INTERVAL_MS = 500;
 const PAYMENT_POLL_TIMEOUT_MS = 60_000;
-// Token layout (packages/core l402-token.ts): version (1 byte), token id (16), payment hash (32).
+// Token layout (packages/core f402-token.ts): version (1 byte), token id (16), payment hash (32).
 const TOKEN_PAYMENT_HASH_HEX = { start: 34, end: 98 };
 
 type Payment = { readonly status: PaymentStatus; readonly preimage: string | undefined };
@@ -101,8 +101,8 @@ async function main(): Promise<void> {
   const server = createServiceServer({
     logger: createLogger({ secrets: [], write: () => undefined }),
     probeNode: () => Promise.resolve("reachable"),
-    gate: createL402Gate({
-      l402RootKey: new Uint8Array(randomBytes(32)),
+    gate: createF402Gate({
+      f402RootKey: new Uint8Array(randomBytes(32)),
       node: createFiberInvoiceNode({ client: serviceClient, currency }),
       usedTokens: createMemoryUsedTokenStore(),
       quotes: bookFor(PLACEHOLDER_QUOTE_TABLE),
@@ -128,7 +128,7 @@ async function main(): Promise<void> {
   const challenge = async (idempotencyKey: string) => {
     const response = await post({ "idempotency-key": idempotencyKey });
     const header = response.headers.get("www-authenticate") ?? "";
-    const match = /^L402 token="([0-9a-f]+)", invoice="([^"]+)"$/.exec(header);
+    const match = /^F402 token="([0-9a-f]+)", invoice="([^"]+)"$/.exec(header);
     const token = match?.[1] ?? "";
     const { start, end } = TOKEN_PAYMENT_HASH_HEX;
     const paymentHash = `0x${token.slice(start, end)}`;
@@ -148,7 +148,7 @@ async function main(): Promise<void> {
       created.invoice.amount === quote.priceShannons,
       `invoice amount = quote ${String(quote.priceShannons)}`,
     );
-    const wrong = await refusalOf(`L402 ${first.token}:${randomBytes(32).toString("hex")}`);
+    const wrong = await refusalOf(`F402 ${first.token}:${randomBytes(32).toString("hex")}`);
     check(wrong === '401 {"error":"PREIMAGE_MISMATCH"}', `wrong preimage -> ${wrong}`);
 
     const channels = await payerClient.listChannels({ pubkey: serviceNode.pubkey });
@@ -190,7 +190,7 @@ async function main(): Promise<void> {
           `0x${hashOfPreimage.digest("hex")}` === first.paymentHash,
           "sha256(preimage from Success) = invoice payment hash",
         );
-        const authorization = `L402 ${first.token}:${preimageHex}`;
+        const authorization = `F402 ${first.token}:${preimageHex}`;
         const served = await post({ authorization });
         const lastLine = (await served.text()).trimEnd().split("\n").at(-1) ?? "";
         const isDone = (JSON.parse(lastLine === "" ? "{}" : lastLine) as { done?: unknown }).done;
@@ -208,7 +208,7 @@ async function main(): Promise<void> {
     const unpaid = await challenge(`devnet-${randomBytes(8).toString("hex")}`);
     const cancelled = await serviceClient.cancelInvoice(unpaid.paymentHash);
     console.log(`cancel_invoice payment_hash=${unpaid.paymentHash} status=${cancelled.status}`);
-    const guess = await refusalOf(`L402 ${unpaid.token}:${randomBytes(32).toString("hex")}`);
+    const guess = await refusalOf(`F402 ${unpaid.token}:${randomBytes(32).toString("hex")}`);
     check(guess === '401 {"error":"PREIMAGE_MISMATCH"}', `cancelled unpaid invoice -> ${guess}`);
   } finally {
     server.close();
@@ -218,6 +218,6 @@ async function main(): Promise<void> {
 main().catch((error: unknown) => {
   const code = error instanceof FiberRpcError ? error.code : "SMOKE_FAILED";
   const message = error instanceof Error ? error.message : "unknown error";
-  console.error(`smoke:l402 ${code}: ${message}`);
+  console.error(`smoke:f402 ${code}: ${message}`);
   process.exitCode = 1;
 });

@@ -1,6 +1,11 @@
 import { Button, Input, Modal, Typography } from "antd";
 import type { ccc } from "@ckb-ccc/core";
-import { formatCkb, ONE_WAY_CHANNEL_RESERVE_SHANNONS, SHANNONS_PER_CKB } from "@payasyouask/core";
+import {
+  formatCkb,
+  ONE_WAY_CHANNEL_RESERVE_SHANNONS,
+  parseCkb,
+  SHANNONS_PER_CKB,
+} from "@payasyouask/core";
 import type {
   Channel,
   NodeLockResult,
@@ -13,6 +18,7 @@ import type { JSX, ReactNode, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
 import { useBackupState, type BackupState } from "#src/components/backup-prompt.tsx";
 import { Icon } from "#src/components/icon.tsx";
+import { ckbParts } from "#src/format-ckb-short.ts";
 import { PasswordInput } from "#src/components/password-input.tsx";
 import { Sheet } from "#src/components/sheet.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
@@ -30,6 +36,13 @@ import {
 import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
 import { getPageChatSession } from "#src/chat/use-chat-session.ts";
 import { channelFunds } from "#src/images/image-session.ts";
+import {
+  shownBalance,
+  withdrawalOf,
+  type RedeemSetup,
+  type SetupState,
+} from "#src/redeem/redeem-setup.ts";
+import { getPageRedeemSetup, useRedeemSetupState } from "#src/redeem/use-redeem-setup.ts";
 import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
 import { pageResellerNode } from "#src/reseller-node.ts";
 import { routeHref } from "#src/routes.ts";
@@ -121,6 +134,8 @@ export type WalletServices = {
   /** Absent when the reseller's node is not configured: funding from JoyID is unavailable. */
   readonly funding?: FundFromJoyIdDeps;
   readonly sync?: SyncControls;
+  /** Runs a withdrawal of part of the channel; the page's redemption setup when absent. */
+  readonly setup?: RedeemSetup;
 };
 
 export type WalletIntervals = { readonly resumeDelayMs: number; readonly sweep: SweepIntervals };
@@ -253,6 +268,8 @@ function Result(props: {
   readonly tone: Tone;
   readonly "data-state": string;
   readonly "data-code"?: string;
+  /** The transaction the result is about, kept out of the text so the message stays short. */
+  readonly "data-tx"?: string;
   readonly children: ReactNode;
 }): JSX.Element {
   const isAlert = props.tone === "refused" || props.tone === "unknown";
@@ -261,11 +278,28 @@ function Result(props: {
       className={classNames(styles.result, TONE_CLASSES[props.tone])}
       data-state={props["data-state"]}
       data-code={props["data-code"]}
+      data-tx={props["data-tx"]}
       role={isAlert ? "alert" : "status"}
     >
       <p className={styles.resultText}>{props.children}</p>
     </div>
   );
+}
+
+// The amount as typed into the field: no grouping, no unit, no trailing zeros.
+function plainCkb(shannons: bigint): string {
+  const whole = (shannons / SHANNONS_PER_CKB).toString();
+  const fraction = (shannons % SHANNONS_PER_CKB).toString().padStart(8, "0").replace(/0+$/, "");
+  return fraction === "" ? whole : `${whole}.${fraction}`;
+}
+
+const ADDRESS_HEAD_CHARS = 8;
+const ADDRESS_TAIL_CHARS = 6;
+
+// Enough to recognise the address the user typed, short enough for one line.
+function shortAddress(address: string): string {
+  if (address.length <= ADDRESS_HEAD_CHARS + ADDRESS_TAIL_CHARS + 1) return address;
+  return `${address.slice(0, ADDRESS_HEAD_CHARS)}…${address.slice(-ADDRESS_TAIL_CHARS)}`;
 }
 
 type SheetId = "fund" | "withdraw" | "backup" | "restore" | "clear" | "limits" | "sync";
@@ -346,16 +380,17 @@ function SafetyRow(props: {
 }
 
 // The number large, its unit small, so a long balance still fits one line on a phone.
-function AmountParts({ text }: { readonly text: string }): JSX.Element {
-  const space = text.lastIndexOf(" ");
-  if (space < 0) return <>{text}</>;
+/** Whole CKB large, then the two decimals and the unit smaller; every shannon in the title. */
+function AmountParts({ shannons }: { readonly shannons: bigint }): JSX.Element {
+  const parts = ckbParts(shannons);
   return (
-    <>
-      <span key={text} className={styles.amountNumber}>
-        {text.slice(0, space)}
-      </span>{" "}
-      <span className={styles.amountUnit}>{text.slice(space + 1)}</span>
-    </>
+    <span title={parts.exact}>
+      <span key={parts.exact} className={styles.amountNumber}>
+        {parts.whole}
+      </span>
+      <span className={styles.amountFraction}>{parts.fraction}</span>
+      <span className={styles.amountUnit}>{parts.unit}</span>
+    </span>
   );
 }
 
@@ -368,10 +403,13 @@ export function WalletScreen({
   const backup = useBackupState(services.store, services.runtime.subscribe);
   const [sheet, setSheet] = useState<SheetId | undefined>(undefined);
   const channels = listedChannels(status);
-  const balance =
+  const setupState = useRedeemSetupState(services.setup ?? getPageRedeemSetup());
+  const balance = shownBalance(
     channels === undefined || channels.length === 0
       ? undefined
-      : channelFunds(channels).inChannelShannons;
+      : channelFunds(channels).inChannelShannons,
+    setupState,
+  );
   const nodeId = "phase" in status ? status.nodeId : undefined;
   const { node } = backup;
 
@@ -397,21 +435,28 @@ export function WalletScreen({
     <section className={styles.screen}>
       <PageHeader title={t("wallet.title")} />
       <div className={styles.card}>
-        <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
+        <div className={styles.cardHead}>
+          <p className={styles.cardLabel}>{t("wallet.balanceLabel")}</p>
+          {nodeId !== undefined && (
+            <p className={styles.cardId} translate="no" title={t("wallet.idHint")}>
+              {t("wallet.id", { id: nodeId.slice(0, NODE_ID_SHOWN_CHARS) })}
+            </p>
+          )}
+        </div>
         {balance === undefined ? (
           <>
             <p className={styles.cardEmpty}>{t("wallet.noBalance")}</p>
             <p className={styles.cardHint}>{t("wallet.noBalanceHint")}</p>
           </>
         ) : (
-          <p className={styles.cardAmount} data-wallet-balance="">
-            <AmountParts text={formatCkb(balance)} />
-          </p>
-        )}
-        {nodeId !== undefined && (
-          <p className={styles.cardId} translate="no">
-            {t("wallet.id", { id: nodeId.slice(0, NODE_ID_SHOWN_CHARS) })}
-          </p>
+          <>
+            <p className={styles.cardAmount} data-wallet-balance="">
+              <AmountParts shannons={balance} />
+            </p>
+            <p className={styles.cardDeposit} data-deposit-note="">
+              {t("wallet.depositNote")}
+            </p>
+          </>
         )}
       </div>
       <ul className={styles.actions} aria-label={t("wallet.actions")}>
@@ -969,7 +1014,10 @@ function BackupSection({ services }: { readonly services: WalletServices }): JSX
 
 type WithdrawState =
   | { readonly kind: "idle" | "closing" | "error" }
-  | { readonly kind: "refused"; readonly code: WithdrawRefusalCode | AddressRefusalCode }
+  | {
+      readonly kind: "refused";
+      readonly code: WithdrawRefusalCode | AddressRefusalCode | "AMOUNT_INVALID";
+    }
   | { readonly kind: "result"; readonly result: WithdrawalResult; readonly address: string };
 
 type SweepState =
@@ -1010,13 +1058,19 @@ function WithdrawSection(props: {
 }): JSX.Element {
   const { services, status } = props;
   const { t } = useI18n();
+  const setup = services.setup ?? getPageRedeemSetup();
+  const setupState = useRedeemSetupState(setup);
   const formRef = useRef<HTMLFormElement>(null);
+  // The amount field stays uncontrolled; Max fills it by mounting it again with the balance.
+  const [amountFill, setAmountFill] = useState({ key: 0, value: "" });
   const [withdraw, setWithdraw] = useState<WithdrawState>({ kind: "idle" });
   const [sweep, setSweep] = useState<SweepState>({ kind: "idle" });
-  // Asked before a channel is closed: a close cannot be undone, and it takes the whole balance.
+  // Asked before a channel is closed: a close cannot be undone. Without an amount it takes the
+  // whole balance; with one, the channel opens again with the rest.
   const [toConfirm, setToConfirm] = useState<{
     readonly script: Script;
     readonly address: string;
+    readonly partShannons?: bigint;
   }>();
   const inChannelShannons =
     "phase" in status && status.phase !== "starting" && status.channels.length > 0
@@ -1078,7 +1132,10 @@ function WithdrawSection(props: {
   const isPolling =
     (withdraw.kind === "result" && withdraw.result.outcome === "timeout") ||
     (sweep.kind === "outcome" && sweep.outcome.outcome === "timeout");
-  const isBusy = withdraw.kind === "closing" || sweep.kind === "sending" || isPolling;
+  // A partial withdrawal, a merge or a redemption moves the key's money: nothing else may now.
+  const isSetupRunning = setupState.kind === "working" || setupState.kind === "unknown";
+  const isBusy =
+    withdraw.kind === "closing" || sweep.kind === "sending" || isPolling || isSetupRunning;
   // Read by the confirm dialog's handler, which can outlive the render it was made in.
   const isBusyRef = useRef(isBusy);
   useEffect(() => {
@@ -1086,16 +1143,30 @@ function WithdrawSection(props: {
   }, [isBusy]);
   const canSweep = onChainShannons !== undefined && onChainShannons > 0n;
 
-  // The address is checked first; the channel is closed only once the user confirms.
+  // The address and the amount are checked first; the channel is closed only once the user
+  // confirms. No amount, or all of it, is a withdrawal of everything.
   async function askWithdraw(): Promise<void> {
     if (isBusy) return;
+    const amountText = formRef.current === null ? "" : formField(formRef.current, "amount").trim();
+    const partShannons = amountText === "" ? undefined : parseCkb(amountText);
+    if (amountText !== "" && (partShannons === undefined || partShannons === 0n)) {
+      setWithdraw({ kind: "refused", code: "AMOUNT_INVALID" });
+      return;
+    }
     const parsed = await readAddress();
     if ("refuse" in parsed) {
       setWithdraw({ kind: "refused", code: parsed.refuse });
       return;
     }
     setWithdraw({ kind: "idle" });
-    setToConfirm({ script: parsed.ok, address: parsed.address });
+    const isPart =
+      partShannons !== undefined &&
+      (inChannelShannons === undefined || partShannons < inChannelShannons);
+    setToConfirm({
+      script: parsed.ok,
+      address: parsed.address,
+      ...(isPart ? { partShannons } : {}),
+    });
   }
 
   async function startWithdraw(confirmed: {
@@ -1193,6 +1264,32 @@ function WithdrawSection(props: {
           translate="no"
           required
         />
+        <label className={styles.label} htmlFor="withdraw-amount">
+          {t("withdraw.amountLabel")}
+        </label>
+        <div className={styles.amountRow}>
+          <Input
+            key={amountFill.key}
+            id="withdraw-amount"
+            name="amount"
+            inputMode="decimal"
+            defaultValue={amountFill.value}
+            placeholder={t("withdraw.amountPlaceholder")}
+            autoComplete="off"
+            suffix={t("withdraw.amountUnit")}
+          />
+          <Button
+            data-action="withdraw-max"
+            disabled={inChannelShannons === undefined || isBusy}
+            onClick={() => {
+              if (inChannelShannons === undefined) return;
+              setAmountFill({ key: amountFill.key + 1, value: plainCkb(inChannelShannons) });
+            }}
+          >
+            {t("withdraw.max")}
+          </Button>
+        </div>
+        <p className={styles.note}>{t("withdraw.amountHint")}</p>
         <Button type="primary" htmlType="submit" disabled={isBusy}>
           {t("withdraw.submit")}
         </Button>
@@ -1213,11 +1310,20 @@ function WithdrawSection(props: {
         )}
       </form>
       <WithdrawResult state={withdraw} />
+      <PartResult state={setupState} setup={setup} />
       <SweepResult state={sweep} />
       <Modal
         open={toConfirm !== undefined}
-        title={t("withdraw.confirmTitle")}
-        okText={t("withdraw.confirmYes")}
+        title={
+          toConfirm?.partShannons === undefined
+            ? t("withdraw.confirmTitle")
+            : t("withdraw.partConfirmTitle", { amount: formatCkb(toConfirm.partShannons) })
+        }
+        okText={
+          toConfirm?.partShannons === undefined
+            ? t("withdraw.confirmYes")
+            : t("withdraw.partConfirmYes", { amount: formatCkb(toConfirm.partShannons) })
+        }
         cancelText={t("withdraw.confirmNo")}
         okButtonProps={WITHDRAW_CONFIRM_BUTTON}
         centered
@@ -1225,16 +1331,31 @@ function WithdrawSection(props: {
         onOk={() => {
           const confirmed = toConfirm;
           setToConfirm(undefined);
-          if (confirmed !== undefined) void startWithdraw(confirmed);
+          if (confirmed === undefined || isBusyRef.current) return;
+          const { partShannons, script, address } = confirmed;
+          if (partShannons === undefined) {
+            void startWithdraw(confirmed);
+            return;
+          }
+          setWithdraw({ kind: "idle" });
+          void setup.withdrawPart({ amountShannons: partShannons, to: script, address });
         }}
         onCancel={() => {
           setToConfirm(undefined);
         }}
       >
         <Typography.Paragraph>
-          {t("withdraw.confirmBody", {
-            amount: inChannelShannons === undefined ? "" : formatCkb(inChannelShannons),
-          })}
+          {toConfirm?.partShannons === undefined
+            ? t("withdraw.confirmBody", {
+                amount: inChannelShannons === undefined ? "" : formatCkb(inChannelShannons),
+              })
+            : t("withdraw.partConfirmBody", {
+                amount: formatCkb(toConfirm.partShannons),
+                left:
+                  inChannelShannons === undefined
+                    ? ""
+                    : formatCkb(inChannelShannons - toConfirm.partShannons),
+              })}
         </Typography.Paragraph>
         <Typography.Paragraph className={classNames(styles.address)} copyable>
           {toConfirm?.address ?? ""}
@@ -1251,6 +1372,62 @@ const WITHDRAW_TONES: Readonly<Record<WithdrawalResult["outcome"], Tone>> = {
   failed: "refused",
   timeout: "unknown",
 };
+
+// Where a withdrawal of part of the channel stands; nothing while no such withdrawal is shown.
+function PartResult(props: {
+  readonly state: SetupState;
+  readonly setup: RedeemSetup;
+}): JSX.Element | null {
+  const { state, setup } = props;
+  const { t } = useI18n();
+  const view = withdrawalOf(state);
+  if (view === undefined) return null;
+  const { amountShannons, address, phase, sendTxHash } = view;
+  const amount = formatCkb(amountShannons);
+  switch (state.kind) {
+    case "idle":
+    case "loading":
+      return null;
+    case "working":
+      return (
+        <Result tone="pending" data-state={`part-${phase}`}>
+          {t(`withdraw.part.${phase}`, { amount })}
+        </Result>
+      );
+    case "unknown":
+      return (
+        <Result tone="unknown" data-state="part-unknown">
+          {t("withdraw.part.unknown")}
+        </Result>
+      );
+    case "refused":
+      return (
+        <Result tone="refused" data-state="part-refused" data-code={state.code}>
+          {t(`redeem.${state.code}`)}
+          {state.next === "retry" && (
+            <Button
+              data-action="retry-part"
+              onClick={() => {
+                void setup.retry();
+              }}
+            >
+              {t("withdraw.part.retry")}
+            </Button>
+          )}
+        </Result>
+      );
+    case "ready":
+      return (
+        <Result
+          tone="paid"
+          data-state="part-done"
+          {...(sendTxHash === undefined ? {} : { "data-tx": sendTxHash })}
+        >
+          {t("withdraw.part.done", { amount, address: shortAddress(address) })}
+        </Result>
+      );
+  }
+}
 
 function WithdrawResult({ state }: { readonly state: WithdrawState }): JSX.Element | null {
   const { t } = useI18n();
@@ -1278,9 +1455,13 @@ function WithdrawResult({ state }: { readonly state: WithdrawState }): JSX.Eleme
     case "result": {
       const { result } = state;
       return (
-        <Result tone={WITHDRAW_TONES[result.outcome]} data-state={`withdraw-${result.outcome}`}>
+        <Result
+          tone={WITHDRAW_TONES[result.outcome]}
+          data-state={`withdraw-${result.outcome}`}
+          {...(result.outcome === "reached" ? { "data-tx": result.closingTxHash } : {})}
+        >
           {result.outcome === "reached"
-            ? t("withdraw.reached", { address: state.address, txHash: result.closingTxHash })
+            ? t("withdraw.reached", { address: shortAddress(state.address) })
             : t(`withdraw.${result.outcome}`)}
         </Result>
       );

@@ -114,11 +114,22 @@ describe("making a gift", () => {
     });
   });
 
-  it("lets the giver make a second link for a voucher still issued", async () => {
+  it("refuses a second link while the first has not expired, saying when it does", async () => {
+    const { store, issue, gift } = setup();
+    const code = await issue();
+    giftCodeOf(await gift(code));
+    expect(await gift(code, NOW_MS + GIFT_LINK_TTL_MS - 1)).toEqual({
+      refuse: "GIFT_ALREADY_MADE",
+      expiresAtMs: NOW_MS + GIFT_LINK_TTL_MS,
+    });
+    expect(store.listGifts()).toHaveLength(1);
+  });
+
+  it("makes a new link once the first one expired, and the voucher is still issued", async () => {
     const { issue, gift } = setup();
     const code = await issue();
     const first = giftCodeOf(await gift(code));
-    const second = giftCodeOf(await gift(code));
+    const second = giftCodeOf(await gift(code, NOW_MS + GIFT_LINK_TTL_MS));
     expect(second).not.toBe(first);
   });
 

@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
-import { mintL402Token, type L402Grant } from "@payasyouask/core";
+import { mintF402Token, type F402Grant } from "@payasyouask/core";
 import { FiberRpcError, type CkbInvoiceStatus } from "@payasyouask/fiber";
 import { describe, expect, it } from "vitest";
 import type { InvoiceNode } from "#src/invoice-node.ts";
 import {
-  createL402Gate,
+  createF402Gate,
   INVOICE_EXPIRY_SEC,
   TOKEN_LIFETIME_MS,
   type Challenge,
   type ChallengeResult,
-} from "#src/l402-gate.ts";
+} from "#src/f402-gate.ts";
 import { createQuoteBook } from "#src/quote-book.ts";
 import { PLACEHOLDER_QUOTE_TABLE } from "#src/quote.ts";
 import { createUsageLedger, type LedgerLimits } from "#src/usage-ledger.ts";
@@ -17,7 +17,7 @@ import { createMemoryUsedTokenStore } from "#src/used-tokens.ts";
 
 // Fake InvoiceNode: statuses as fnn 0.10.1 reports them (Open on creation, Paid once paid), payment
 // hash = sha256(preimage) as for a sha256 invoice (fixture NEW_INVOICE_SHA256).
-const L402_ROOT_KEY = new Uint8Array(32).fill(0x11);
+const F402_ROOT_KEY = new Uint8Array(32).fill(0x11);
 const START_MS = 1_800_000_000_000;
 const MODEL = "test-model";
 const PRICE_SHANNONS = 100_000_000n;
@@ -75,8 +75,8 @@ function setup() {
     validitySec: 60,
     isSimulated: true,
   });
-  const gate = createL402Gate({
-    l402RootKey: L402_ROOT_KEY,
+  const gate = createF402Gate({
+    f402RootKey: F402_ROOT_KEY,
     node,
     usedTokens: createMemoryUsedTokenStore(),
     quotes,
@@ -90,7 +90,7 @@ function setup() {
   };
   const pay = (challenge: Challenge): string => {
     statuses.set(challenge.paymentHashHex, "Paid");
-    return `L402 ${challenge.token}:${toHex(preimageOf(challenge))}`;
+    return `F402 ${challenge.token}:${toHex(preimageOf(challenge))}`;
   };
   return {
     gate,
@@ -116,15 +116,15 @@ function okChallenge(result: ChallengeResult): Challenge {
 const request = { model: MODEL, bodyHash: "body-1" };
 
 function serveCounter() {
-  const grants: L402Grant[] = [];
-  const serve = (grant: L402Grant): Promise<string> => {
+  const grants: F402Grant[] = [];
+  const serve = (grant: F402Grant): Promise<string> => {
     grants.push(grant);
     return Promise.resolve("served");
   };
   return { grants, serve };
 }
 
-describe("createL402Gate challenge", () => {
+describe("createF402Gate challenge", () => {
   it("prices a document use at its own cap and binds that cap, so a short use never buys a long one", async () => {
     const { gate, created, pay } = setup();
     const long = okChallenge(await gate.challenge({ model: "test-model:doc", bodyHash: "doc" }));
@@ -274,7 +274,7 @@ describe("createL402Gate challenge", () => {
   });
 });
 
-describe("createL402Gate authorize", () => {
+describe("createF402Gate authorize", () => {
   it("serves a paid token once and refuses it again with TOKEN_REUSED", async () => {
     const { gate, pay } = setup();
     const authorization = pay(okChallenge(await gate.challenge(request)));
@@ -323,7 +323,7 @@ describe("createL402Gate authorize", () => {
     const challenge = okChallenge(await gate.challenge(request));
     pay(challenge);
     const { grants, serve } = serveCounter();
-    const authorization = `L402 ${challenge.token}:${"ab".repeat(32)}`;
+    const authorization = `F402 ${challenge.token}:${"ab".repeat(32)}`;
     expect(await gate.authorize({ authorization, model: MODEL }, serve)).toEqual({
       refuse: "PREIMAGE_MISMATCH",
     });
@@ -339,7 +339,7 @@ describe("createL402Gate authorize", () => {
     const secondAuthorization = pay(second);
     const secondPreimageHex = secondAuthorization.split(":")[1] ?? "";
     const { grants, serve } = serveCounter();
-    const swapped = `L402 ${first.token}:${secondPreimageHex}`;
+    const swapped = `F402 ${first.token}:${secondPreimageHex}`;
     expect(await gate.authorize({ authorization: swapped, model: MODEL }, serve)).toEqual({
       refuse: "PREIMAGE_MISMATCH",
     });
@@ -357,9 +357,9 @@ describe("createL402Gate authorize", () => {
     const challenge = okChallenge(await gate.challenge(request));
     const authorization = pay(challenge);
     const preimageHex = authorization.split(":")[1] ?? "";
-    const forged = mintL402Token({
+    const forged = mintF402Token({
       tokenId: new Uint8Array(16).fill(9),
-      l402RootKey: new Uint8Array(32).fill(0x22),
+      f402RootKey: new Uint8Array(32).fill(0x22),
       paymentHash: new Uint8Array(Buffer.from(challenge.paymentHashHex.slice(2), "hex")),
       model: MODEL,
       outputCapTokens: 1024,
@@ -370,10 +370,10 @@ describe("createL402Gate authorize", () => {
     const flipped = `${challenge.token.slice(0, -2)}${lastByte}`;
     const cases: [string, string][] = [
       ["Bearer abc", "TOKEN_MALFORMED"],
-      [`L402 ${challenge.token}:zz`, "TOKEN_MALFORMED"],
-      [`L402 ${"a".repeat(600)}:${preimageHex}`, "TOKEN_MALFORMED"],
-      [`L402 ${forged}:${preimageHex}`, "TOKEN_SIGNATURE_INVALID"],
-      [`L402 ${flipped}:${preimageHex}`, "TOKEN_SIGNATURE_INVALID"],
+      [`F402 ${challenge.token}:zz`, "TOKEN_MALFORMED"],
+      [`F402 ${"a".repeat(600)}:${preimageHex}`, "TOKEN_MALFORMED"],
+      [`F402 ${forged}:${preimageHex}`, "TOKEN_SIGNATURE_INVALID"],
+      [`F402 ${flipped}:${preimageHex}`, "TOKEN_SIGNATURE_INVALID"],
     ];
     const { grants, serve } = serveCounter();
     for (const [header, code] of cases) {
@@ -415,7 +415,7 @@ describe("createL402Gate authorize", () => {
     statuses.set(challenge.paymentHashHex, "Expired");
     const { grants, serve } = serveCounter();
     for (const guess of ["00".repeat(32), "ff".repeat(32), "0123".repeat(16)]) {
-      const authorization = `L402 ${challenge.token}:${guess}`;
+      const authorization = `F402 ${challenge.token}:${guess}`;
       expect(await gate.authorize({ authorization, model: MODEL }, serve)).toEqual({
         refuse: "PREIMAGE_MISMATCH",
       });
@@ -480,8 +480,8 @@ describe("daily caps", () => {
 
   function capped(cap: number, ledger = createUsageLedger({ limits: capLimits(cap) })) {
     const base = setup();
-    const gate = createL402Gate({
-      l402RootKey: L402_ROOT_KEY,
+    const gate = createF402Gate({
+      f402RootKey: F402_ROOT_KEY,
       node: {
         createInvoice: (input) => {
           base.created.push(input);
@@ -530,7 +530,7 @@ describe("daily caps", () => {
     if (!("ok" in issued)) throw new Error("expected a challenge");
     // A fresh ledger already at the cap models a restart that forgot the reservation.
     for (let i = 0; i < 3; i += 1) ledger.commit(`other${String(i)}`, MODEL, clock.nowMs);
-    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    const authorization = `F402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
     const result = await gate.authorize({ authorization, model: MODEL }, () =>
       Promise.resolve("ok"),
     );
@@ -542,7 +542,7 @@ describe("daily caps", () => {
     const { gate, ledger, clock, preimageOf } = capped(2);
     const issued = await gate.challenge(request);
     if (!("ok" in issued)) throw new Error("expected a challenge");
-    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    const authorization = `F402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
     const before = ledger.snapshot(clock.nowMs, 1);
     await expect(
       gate.authorize({ authorization, model: MODEL }, () =>
@@ -591,7 +591,7 @@ describe("daily caps", () => {
     const issued = await gate.challenge(request);
     if (!("ok" in issued)) throw new Error("expected a challenge");
     clock.nowMs += Number(INVOICE_EXPIRY_SEC) * 1000;
-    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    const authorization = `F402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
     const served = await gate.authorize({ authorization, model: MODEL }, () =>
       Promise.resolve("ok"),
     );
@@ -640,7 +640,7 @@ describe("daily caps", () => {
     const issued = await gate.challenge(mine);
     if (!("ok" in issued)) throw new Error("expected a challenge");
     expect(await gate.challenge(mine)).toMatchObject({ refuse: "TOO_MANY_UNPAID" });
-    const authorization = `L402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
+    const authorization = `F402 ${issued.ok.token}:${toHex(preimageOf(issued.ok))}`;
     await expect(
       gate.authorize({ authorization, model: MODEL }, () =>
         Promise.reject(new Error("provider down")),

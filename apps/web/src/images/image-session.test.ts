@@ -1,4 +1,4 @@
-import { mintL402Token } from "@payasyouask/core";
+import { mintF402Token } from "@payasyouask/core";
 import type {
   LifecyclePayResult,
   PaymentOutcome,
@@ -23,9 +23,9 @@ const PRICE_SHANNONS = 6_000_000_000n;
 const FEE_SHANNONS = 120_000_000n;
 const PAID_FEE_SHANNONS = 6_000_000n;
 const BALANCE_SHANNONS = 100_000_000_000n;
-const TOKEN = mintL402Token({
+const TOKEN = mintF402Token({
   tokenId: new Uint8Array(16).fill(7),
-  l402RootKey: new Uint8Array(32).fill(1),
+  f402RootKey: new Uint8Array(32).fill(1),
   paymentHash: new Uint8Array(32).fill(0x12),
   model: "test-image-model",
   outputCapTokens: 0,
@@ -213,7 +213,7 @@ describe("image session", () => {
         paymentHash: HASH,
       },
     });
-    expect(calls.fetched).toEqual([`L402 ${TOKEN}:${"34".repeat(32)}`]);
+    expect(calls.fetched).toEqual([`F402 ${TOKEN}:${"34".repeat(32)}`]);
   });
 
   it("asks again for a paid image the service is still confirming, and shows it", async () => {

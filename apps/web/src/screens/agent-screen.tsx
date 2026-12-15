@@ -47,6 +47,7 @@ import { useNodeStatus } from "#src/node/use-node-status.ts";
 import styles from "#src/screens/agent-screen.module.css";
 import { inWorkspace, useWorkspaces } from "#src/workspace/page-workspaces.ts";
 import { hasHandoff, takeHandoff } from "#src/workspace/handoff.ts";
+import { StepIcon } from "#src/components/step-icon.tsx";
 
 const STATUS_KEYS: Readonly<Record<AgentStepStatus, MessageKey>> = {
   waiting: "agent.status.waiting",
@@ -477,6 +478,7 @@ function AgentProgress(props: {
           key: `${String(index)}-${step.title}`,
           title: step.title,
           status: STEP_STATUS[step.status],
+          icon: <StepIcon status={STEP_STATUS[step.status]} />,
           content: <StepDetail step={step} />,
         }))}
       />

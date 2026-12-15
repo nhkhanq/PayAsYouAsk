@@ -68,7 +68,7 @@ payment itself.
 | `apps/web`       | The user app                                                                                                                                               |
 | `apps/service`   | The service: prices each use, asks for payment, calls the model providers                                                                                  |
 | `apps/reseller`  | The reseller kit, run beside a reseller's Fiber node                                                                                                       |
-| `apps/agent-cli` | `payasyouask`: one paid question from a script or an AI agent, over L402, paid from its own Fiber node; `payasyouask-mcp`: the paid tools as an MCP server |
+| `apps/agent-cli` | `payasyouask`: one paid question from a script or an AI agent, over F402, paid from its own Fiber node; `payasyouask-mcp`: the paid tools as an MCP server |
 | `packages/core`  | Shared logic without I/O                                                                                                                                   |
 | `packages/fiber` | The Fiber adapter: a client for Fiber nodes and a wrapper for the in-page node                                                                             |
 | `docs/`          | [Architecture](docs/architecture.md) and [glossary](docs/glossary.md)                                                                                      |

@@ -30,33 +30,36 @@ channel to the service when float runs low, if the operator turns that on.
 
 ## Contents
 
-| Module                                | What                                                                       |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| `src/main.ts`                         | Reads the configuration, the key file and the voucher file, then serves    |
-| `src/config.ts`                       | Configuration from the environment; refuses any network but testnet        |
-| `src/key-file.ts`                     | Reads the voucher wallet's key file; refuses a file other users can read   |
-| `src/logger.ts`                       | JSON log lines; redacts secrets and anything shaped like a voucher code    |
-| `src/issue-vouchers.ts`               | Makes codes, stores only the SHA-256 of each code with its value           |
-| `src/voucher-store.ts`                | The voucher and gift records: single-use claim, atomic JSON file           |
-| `src/make-gift.ts`                    | Swaps an unredeemed voucher for a gift code that expires; stores its hash  |
-| `src/redeem-voucher.ts`               | Checks a code and an address, claims the code, pays it once, waits for CKB |
-| `src/redeem-credit.ts`                | Redeems a code to credit: pays the service's top-up invoice once, confirms |
-| `src/service-client.ts`               | Asks the service for a top-up invoice and confirms it, with a timeout      |
-| `src/voucher-wallet.ts`               | The wallet interface, CKB status to poll state, one transfer at a time     |
-| `src/ccc-voucher-wallet.ts`           | The wallet on CCC: address check, build, sign, broadcast, read status      |
-| `src/voucher-summary.ts`              | Voucher counts and values by state, for the dashboard                      |
-| `src/channel-summary.ts`              | User channels, takings locked and float from the node's channel list       |
-| `src/fee-ledger.ts`                   | Routing fees estimated from the rise on user channels, by UTC day and week |
-| `src/channel-monitor.ts`              | Reads the node's channels on an interval; keeps the last good read         |
-| `src/channel-recycler.ts`             | Closes spent user channels cooperatively; opens channels to the service    |
-| `src/dashboard.ts`                    | The dashboard's numbers and the low-float alert                            |
-| `src/dashboard-page.ts`               | The dashboard as one HTML page, no script, every value escaped             |
-| `src/voucher-sheet-page.ts`           | The printable voucher sheet: each new code once, with its value and a QR   |
-| `src/server.ts`                       | HTTP routes                                                                |
-| `src/fixtures/fake-voucher-wallet.ts` | A wallet for tests, with scripted statuses; never touches the network      |
-| `src/fixtures/fnn-list-channels.ts`   | `list_channels` replies in the fnn 0.10.1 shape, labelled constructed      |
-| `src/smoke/redeem-smoke.ts`           | Testnet: issues one voucher and redeems it to a given address              |
-| `src/package-manifest.test.ts`        | Checks that dependencies are exact and stay server-side                    |
+| Module                                | What                                                                              |
+| ------------------------------------- | --------------------------------------------------------------------------------- |
+| `src/main.ts`                         | Reads the configuration, the key file and the voucher file, then serves           |
+| `src/config.ts`                       | Configuration from the environment; refuses any network but testnet               |
+| `src/key-file.ts`                     | Reads the voucher wallet's key file; refuses a file other users can read          |
+| `src/logger.ts`                       | JSON log lines; redacts secrets and anything shaped like a voucher code           |
+| `src/issue-vouchers.ts`               | Makes codes, stores only the SHA-256 of each code with its value                  |
+| `src/voucher-store.ts`                | The voucher and gift records: single-use claim, atomic JSON file                  |
+| `src/make-gift.ts`                    | Swaps an unredeemed voucher for a gift code that expires; stores its hash         |
+| `src/gift-status.ts`                  | Where each gift link stands, for the app and as counts for the dashboard          |
+| `src/redeem-voucher.ts`               | Checks a code and an address, claims the code, pays it once, waits for CKB        |
+| `src/redeem-credit.ts`                | Redeems a code to credit: pays the service's top-up invoice once, confirms        |
+| `src/service-client.ts`               | Asks the service for a top-up invoice and confirms it, with a timeout             |
+| `src/voucher-wallet.ts`               | The wallet interface, CKB status to poll state, one transfer at a time            |
+| `src/ccc-voucher-wallet.ts`           | The wallet on CCC: address check, build, sign, broadcast, read status             |
+| `src/voucher-summary.ts`              | Voucher counts and values by state, for the dashboard                             |
+| `src/channel-summary.ts`              | User channels, takings locked and float from the node's channel list              |
+| `src/fee-ledger.ts`                   | Routing fees estimated from the rise on user channels, by UTC day and week        |
+| `src/channel-monitor.ts`              | Reads the node's channels on an interval; keeps the last good read                |
+| `src/channel-recycler.ts`             | Closes spent user channels cooperatively; opens channels to the service           |
+| `src/dashboard.ts`                    | The dashboard's numbers and the low-float alert                                   |
+| `src/dashboard-page.ts`               | The dashboard as one HTML page, no script, every value escaped                    |
+| `src/voucher-sheet-page.ts`           | The printable voucher sheet: each new code once, with its value and a QR          |
+| `src/operator-sessions.ts`            | Dashboard sign-in: sessions in memory, the cookie, a limit on wrong tokens        |
+| `src/voucher-batches.ts`              | Dashboard batches kept to open again, their codes sealed under the operator token |
+| `src/server.ts`                       | HTTP routes                                                                       |
+| `src/fixtures/fake-voucher-wallet.ts` | A wallet for tests, with scripted statuses; never touches the network             |
+| `src/fixtures/fnn-list-channels.ts`   | `list_channels` replies in the fnn 0.10.1 shape, labelled constructed             |
+| `src/smoke/redeem-smoke.ts`           | Testnet: issues one voucher and redeems it to a given address                     |
+| `src/package-manifest.test.ts`        | Checks that dependencies are exact and stay server-side                           |
 
 ## Configuration
 
@@ -68,7 +71,7 @@ channel to the service when float runs low, if the operator turns that on.
 | `VOUCHER_STORE_FILE`             | required            | The voucher records (JSON), outside the repository         |
 | `OPERATOR_TOKEN`                 | required            | Bearer token for issuing vouchers, 32 characters or more   |
 | `VOUCHER_CKB_RATE_...` (below)   | `100000`            | Price of one CKB in millionths of a US cent; simulated     |
-| `REDEEM_CONFIRM_WAIT_SEC`        | `90`                | How long a redemption waits for the commit (1 to 600)      |
+| `REDEEM_CONFIRM_WAIT_SEC`        | `45`                | How long a redemption waits for the commit (1 to 600)      |
 | `RESELLER_HOST`, `RESELLER_PORT` | `127.0.0.1`, `8090` | Where the kit listens                                      |
 | `APP_ORIGIN`                     | none                | The app's origin, sent CORS headers on the public routes   |
 | `FIBER_RPC_URL`                  | required            | The reseller's own Fiber node; keep it on localhost        |
@@ -109,10 +112,14 @@ readable by its owner only. The kit reads it once at start and never logs it.
 SHA-256 of each code's bytes, never the code.
 
 `POST /v1/redeem`: body `{ "code": "PAYA-...", "address": "ckt1..." }`, the address of the user's node. The kit pays
-the voucher's value converted to CKB (rounded up), plus the 100 CKB reserve a one-way channel keeps on the opener's side
-and returns at close, plus 62 CKB that the user's node keeps back as the change cell of its funding transaction (a cell
-holds at least 61 CKB; with less left over, the node cannot build that transaction). The change stays on the user's key
-and returns with the withdrawal. Amounts in answers are strings of shannons.
+the voucher's value converted to CKB (rounded up), and nothing more. Out of it the user's node keeps a deposit: the
+100 CKB reserve a one-way channel keeps on the opener's side, and 62 CKB left as the change cell of its funding
+transaction (a cell holds at least 61 CKB; with less left over, the node cannot build that transaction). Both are the
+user's and come back with the withdrawal, so the reseller adds neither: added, every voucher would hand out 162 CKB more
+than was paid for, which buying and withdrawing small vouchers would turn into a profit. A later voucher joins the user's channel (the app closes it to the node's own key and opens one with both), so only the first keeps back the deposit. A voucher worth less than five deposits (810 CKB at the rate) answers
+`422 VOUCHER_VALUE_TOO_SMALL` and sends nothing; the dashboard does not make vouchers below that value at the current
+rate, and `POST /v1/vouchers` refuses them with `400 VOUCHER_VALUE_TOO_SMALL` and `minValueUsdCents`. Amounts in answers
+are strings of shannons.
 
 | Status | Body                                                 | Meaning                                          |
 | ------ | ---------------------------------------------------- | ------------------------------------------------ |
@@ -144,6 +151,7 @@ SHA-256 of the gift code with the voucher it spends and its expiry, never the co
 | `404`  | `VOUCHER_UNKNOWN`                                    | Not issued by this kit                   |
 | `409`  | `VOUCHER_USED`                                       | Redeemed, or being redeemed              |
 | `409`  | `GIFT_NOT_REGIFTABLE`                                | A gift code, which cannot be given again |
+| `409`  | `GIFT_ALREADY_MADE`, `expiresAtMs`                   | The voucher has a link not yet expired   |
 
 A gift code is redeemed with `POST /v1/redeem` like any voucher code. It spends the voucher it was made from, so the
 voucher pays once whichever code is used: after the gift is redeemed the giver's code answers `VOUCHER_USED`, and the
@@ -152,7 +160,16 @@ it). After that the gift code answers `410 VOUCHER_EXPIRED` and the giver's own 
 lost and the giver can make a new link. A redemption that began before the expiry finishes after it: the same address
 retrying gets the same transaction. A redemption that sent nothing (`503 TRANSFER_UNAVAILABLE` or `RATE_UNAVAILABLE`)
 releases its claim, so a retry with the gift code after the expiry answers `410 VOUCHER_EXPIRED`; the giver's own code
-still redeems. A giver can make several links for one voucher; the first one redeemed wins.
+still redeems. A voucher has at most one link that has not expired: asking for another answers `409 GIFT_ALREADY_MADE`
+with that link's `expiresAtMs`, and a new link can be made once it expires. The kit cannot show the earlier link again,
+since it keeps only its hash; the app keeps the links it made on the giver's device.
+
+`POST /v1/gifts/status`: body `{ "codes": ["PAYA-...", ...] }`, 1 to 50 gift codes. Public, like making a gift: only
+someone holding a link knows its code. Answers `200` with `{ "gifts": [{ "state": "...", "expiresAtMs": ... }] }`, one
+entry per code in the order sent. `state` is `waiting` (not used, not expired), `redeeming`, `used` (its voucher was
+redeemed, by the link or by the giver's own code; the kit does not record which), `expired`, or `unknown` (not a gift
+code of this kit, with `expiresAtMs: null`). It reads only: nothing is claimed or changed. The dashboard shows the same
+states as counts, under Gift links.
 
 Gifts are kept in the voucher file under a `gifts` key, and the file version stays 1. A build of the kit from before
 gift links loads such a file but drops the `gifts` key at its next save, so rolling back to it ends every gift link
@@ -182,8 +199,10 @@ A retry after `202` never pays again: it asks the node about the saved payment h
 has no payment for it. The voucher file keeps such codes as `crediting` and then `credited`; the dashboard counts
 `credited` as redeemed (with no CKB sent on layer 1) and `crediting` as being redeemed.
 
-`GET /dashboard` (operator): the dashboard page. The browser asks for a user name and password; the password is the
-`OPERATOR_TOKEN`, the user name is ignored. `GET /v1/dashboard` (operator, `Authorization: Bearer <OPERATOR_TOKEN>`):
+`GET /dashboard` (operator): the dashboard page, or a sign-in page until the operator signs in. Signing in posts the
+`OPERATOR_TOKEN` once to `POST /dashboard/login`; the kit answers with a session cookie (`HttpOnly`, `Secure`,
+`SameSite=Strict`) that lasts 12 hours, kept in memory only, so a restart signs everyone out. After 10 wrong tokens in
+15 minutes from one address, sign-in answers `429` until the window passes. `POST /dashboard/logout` ends the session. `GET /v1/dashboard` (operator, `Authorization: Bearer <OPERATOR_TOKEN>`):
 the same numbers as JSON, amounts as strings of shannons or US cents:
 
 - `vouchers`: issued, redeemed, being redeemed and not yet redeemed, with their values, and the CKB sent for redeemed
@@ -200,14 +219,21 @@ the same numbers as JSON, amounts as strings of shannons or US cents:
   read, so the numbers may be old), and `readAtMs`, the time of the last good read.
 
 **Making vouchers from the dashboard.** The page has a form: how many (1 to 100) and the value of each in US dollars
-(up to $100.00). It posts to `POST /dashboard/vouchers` with the same Basic credentials and answers a printable sheet:
+(up to $100.00). It posts to `POST /dashboard/vouchers` within the session and shows the batch's printable sheet:
 one card per voucher with its value, its code and a QR code of `<APP_ORIGIN>/#/redeem/<code>`, which opens the app's
-redeem screen with the code filled in (the code stays after the `#`, so no request carries it). The sheet is the only
-place the codes appear; print it or save it as a PDF. Each form carries a one-time batch id, so a reload or a second
+redeem screen with the code filled in (the code stays after the `#`, so no request carries it). The sheet has a button
+to print it or save it as a PDF (its one script, allowed by a nonce).
+
+**Voucher batches.** Each batch made from the dashboard is kept in `<VOUCHER_STORE_FILE>.batches.json`: its time, value,
+voucher record ids and its codes sealed with AES-256-GCM under a key derived (HKDF-SHA-256) from `OPERATOR_TOKEN`. The
+dashboard lists the batches with how many codes are unused, used or being redeemed, and `GET /dashboard/batches/<id>`
+opens a batch's sheet again, each code marked with its state. Anyone who can open a sheet can already make vouchers, so
+keeping them adds no power; the file alone gives no code. A new `OPERATOR_TOKEN` cannot open the batches sealed before
+it. Vouchers issued through `POST /v1/vouchers` are not kept: their codes appear in that answer only. Each form carries a one-time batch id, so a reload or a second
 click answers "already made" (`409`) instead of making a second batch; a refused form (a bad count or value) makes
 nothing and may be sent again. The route accepts a post only from the dashboard itself (`Sec-Fetch-Site:
 same-origin`) or from a client that is not a browser (no `Sec-Fetch-Site` and no `Origin`), so another site cannot
-make vouchers with the credentials a browser keeps. Without `APP_ORIGIN` the cards carry no QR code.
+make vouchers with the session a browser keeps. Without `APP_ORIGIN` the cards carry no QR code.
 
 Neither route carries a user's key, address or transaction, a payment hash, a channel outpoint or a voucher id, and
 the kit never sees what anyone asks the AI. Neither gets CORS headers. The page sends no script and loads nothing from
@@ -339,6 +365,6 @@ Testnet check (spends testnet CKB from the voucher wallet; prints the voucher id
 ```sh
 CKB_NETWORK=testnet CKB_RPC_URL=https://testnet.ckb.dev/ \
 VOUCHER_WALLET_KEY_FILE=<key file> VOUCHER_STORE_FILE=<temp dir>/vouchers.json \
-SMOKE_TO_ADDRESS=<ckt1... address> SMOKE_VALUE_USD_CENTS=10 \
+SMOKE_TO_ADDRESS=<ckt1... address> SMOKE_VALUE_USD_CENTS=200 \
 pnpm --filter @payasyouask/reseller smoke:redeem
 ```

@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { formatVoucherCode, VOUCHER_BYTES } from "@payasyouask/core";
+import { formatVoucherCode, minimumVoucherUsdCents, VOUCHER_BYTES } from "@payasyouask/core";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RecycleReport, RecyclerState } from "#src/channel-recycler.ts";
 import { buildDashboard } from "#src/dashboard.ts";
@@ -25,10 +25,12 @@ import {
 } from "#src/fixtures/fake-voucher-wallet.ts";
 import { issueVouchers } from "#src/issue-vouchers.ts";
 import { createLogger } from "#src/logger.ts";
+import { checkGifts, summarizeGifts } from "#src/gift-status.ts";
 import { GIFT_LINK_TTL_MS, makeGift } from "#src/make-gift.ts";
 import type { RedeemCredit, RedeemCreditResult } from "#src/redeem-credit.ts";
 import { createRedeemVoucher } from "#src/redeem-voucher.ts";
 import { createResellerServer } from "#src/server.ts";
+import { createMemoryBatchStore } from "#src/voucher-batches.ts";
 import {
   createVoucherStore,
   type VoucherFileWriter,
@@ -122,13 +124,22 @@ async function startKit(
         nowMs: now(),
         store,
       }),
+    giftStatus: (codes) => checkGifts({ codes, store, nowMs: now() }),
+    minVoucherUsdCents: () => minimumVoucherUsdCents(100_000n),
     ...(redeemCredit === undefined ? {} : { redeemCredit }),
     operatorToken: OPERATOR_TOKEN,
     appOrigin: APP_ORIGIN,
     isRateSimulated: true,
+    batches: createMemoryBatchStore(),
+    voucherStateOf: (voucherId) => {
+      const state = store.get(voucherId)?.state;
+      if (state === undefined) return undefined;
+      return state === "issued" ? "unused" : state === "redeemed" ? "used" : "busy";
+    },
     dashboard: () =>
       buildDashboard({
         vouchers: store.list(),
+        gifts: summarizeGifts(store, Date.now()),
         monitor: { status: "fresh", channels, readAtMs: Date.now(), errorCode: undefined },
         fees: feeTotals(EMPTY_FEE_LEDGER, Date.now()),
         servicePubkey: FAKE_SERVICE_PUBKEY,
@@ -160,7 +171,7 @@ const post = (url: string, body: unknown, headers: Record<string, string> = {}) 
 async function issue(url: string, count: number): Promise<string[]> {
   const response = await post(
     `${url}/v1/vouchers`,
-    { count, valueUsdCents: "10" },
+    { count, valueUsdCents: "200" },
     { authorization: `Bearer ${OPERATOR_TOKEN}` },
   );
   expect(response.status).toBe(201);
@@ -197,7 +208,7 @@ describe("POST /v1/vouchers", () => {
     const { url } = await startKit();
     const response = await post(
       `${url}/v1/vouchers`,
-      { count: 101, valueUsdCents: "10" },
+      { count: 101, valueUsdCents: "200" },
       { authorization: `Bearer ${OPERATOR_TOKEN}` },
     );
     expect(response.status).toBe(400);
@@ -214,9 +225,9 @@ describe("POST /v1/redeem", () => {
     expect(await response.json()).toEqual({
       status: "confirmed",
       txHash: `0x${"01".repeat(32)}`,
-      amountShannons: "26200000000",
+      amountShannons: "200000000000",
       reserveShannons: "10000000000",
-      valueUsdCents: "10",
+      valueUsdCents: "200",
       rateSimulated: true,
     });
   });
@@ -289,8 +300,24 @@ describe("POST /v1/redeem", () => {
   });
 });
 
-const basic = (password: string) =>
-  `Basic ${Buffer.from(`reseller:${password}`).toString("base64")}`;
+/** Signs in through the dashboard's form; the session cookie, to send with each page. */
+async function signIn(url: string, token = OPERATOR_TOKEN): Promise<Response> {
+  return fetch(`${url}/dashboard/login`, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "sec-fetch-site": "same-origin",
+    },
+    body: new URLSearchParams({ token }).toString(),
+  });
+}
+
+async function sessionOf(url: string): Promise<{ readonly cookie: string }> {
+  const response = await signIn(url);
+  const cookie = (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  return { cookie };
+}
 
 describe("/v1/recycle", () => {
   it("starts a pass on POST and shows the last report on GET, for the operator only", async () => {
@@ -310,26 +337,58 @@ describe("/v1/recycle", () => {
 });
 
 describe("GET /dashboard and /v1/dashboard", () => {
-  it("asks for Basic credentials on the page and refuses a wrong password", async () => {
-    const { url } = await startKit();
-    const missing = await fetch(`${url}/dashboard`);
-    expect(missing.status).toBe(401);
-    expect(missing.headers.get("www-authenticate")).toBe('Basic realm="reseller"');
-    const wrong = await fetch(`${url}/dashboard`, {
-      headers: { authorization: basic(`${OPERATOR_TOKEN}x`) },
-    });
-    expect(wrong.status).toBe(401);
+  it("shows a sign-in page until the operator signs in, and refuses a wrong token", async () => {
+    const { url, lines } = await startKit();
+    const signedOut = await (await fetch(`${url}/dashboard`)).text();
+    expect(signedOut).toContain("Sign in");
+    expect(signedOut).not.toContain("Make vouchers");
     const bearer = await fetch(`${url}/dashboard`, {
       headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
     });
-    expect(bearer.status).toBe(401);
+    expect(await bearer.text()).not.toContain("Make vouchers");
+    const wrong = await signIn(url, `${OPERATOR_TOKEN}x`);
+    expect(wrong.status).toBe(401);
+    expect(await wrong.text()).toContain("not this kit&#39;s operator token");
+    const right = await signIn(url);
+    expect(right.status).toBe(303);
+    expect(right.headers.get("location")).toBe("../dashboard");
+    const cookie = right.headers.get("set-cookie") ?? "";
+    expect(cookie).toMatch(
+      /^paya_operator=[\w-]{43}; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=43200$/,
+    );
+    const page = await fetch(`${url}/dashboard`, {
+      headers: { cookie: cookie.split(";")[0] ?? "" },
+    });
+    expect(await page.text()).toContain("Make vouchers");
+    expect(lines.join("\n")).not.toContain(OPERATOR_TOKEN);
+  });
+
+  it("signs out, and the old cookie opens nothing", async () => {
+    const { url } = await startKit();
+    const { cookie } = await sessionOf(url);
+    const out = await fetch(`${url}/dashboard/logout`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie, "sec-fetch-site": "same-origin" },
+    });
+    expect(out.status).toBe(303);
+    expect(out.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(await (await fetch(`${url}/dashboard`, { headers: { cookie } })).text()).toContain(
+      "Sign in",
+    );
+  });
+
+  it("makes a client wait after too many wrong tokens", async () => {
+    const { url } = await startKit();
+    for (let tries = 0; tries < 10; tries += 1) await signIn(url, "wrong-token");
+    const blocked = await signIn(url);
+    expect(blocked.status).toBe(429);
   });
 
   it("serves the operator the page as HTML with a strict CSP, no caching, no framing", async () => {
     const { url } = await startKit();
-    const response = await fetch(`${url}/dashboard`, {
-      headers: { authorization: basic(OPERATOR_TOKEN) },
-    });
+    const { cookie } = await sessionOf(url);
+    const response = await fetch(`${url}/dashboard`, { headers: { cookie } });
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
@@ -364,7 +423,7 @@ describe("GET /dashboard and /v1/dashboard", () => {
 
   it("answers 405 to a POST on either route", async () => {
     const { url } = await startKit();
-    const page = await post(`${url}/dashboard`, {}, { authorization: basic(OPERATOR_TOKEN) });
+    const page = await post(`${url}/dashboard`, {}, await sessionOf(url));
     const json = await post(
       `${url}/v1/dashboard`,
       {},
@@ -393,7 +452,7 @@ describe("GET /dashboard and /v1/dashboard", () => {
     const { url, store, lines } = await startKit(() => Promise.resolve());
     const issued = await post(
       `${url}/v1/vouchers`,
-      { count: 1, valueUsdCents: "10" },
+      { count: 1, valueUsdCents: "200" },
       { authorization: `Bearer ${OPERATOR_TOKEN}` },
     );
     const { vouchers } = (await issued.json()) as {
@@ -403,9 +462,7 @@ describe("GET /dashboard and /v1/dashboard", () => {
     await post(`${url}/v1/redeem`, { code: voucher?.code, address: ADDRESS_A });
     const [record] = store.list();
     expect(record?.state).toBe("redeemed");
-    const html = await (
-      await fetch(`${url}/dashboard`, { headers: { authorization: basic(OPERATOR_TOKEN) } })
-    ).text();
+    const html = await (await fetch(`${url}/dashboard`, { headers: await sessionOf(url) })).text();
     const json = await (
       await fetch(`${url}/v1/dashboard`, {
         headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
@@ -433,26 +490,34 @@ describe("GET /dashboard and /v1/dashboard", () => {
   });
 });
 
+// The dashboard's own logic, not the voucher file: written in memory, which also keeps these tests
+// off a disk that refuses fsync (Windows).
+const IN_MEMORY: VoucherFileWriter = () => Promise.resolve();
+
 describe("POST /dashboard/vouchers", () => {
   const BATCH = "0123456789abcdef0123456789abcdef";
-  const mint = (url: string, form: Record<string, string>, headers: Record<string, string> = {}) =>
-    fetch(`${url}/dashboard/vouchers`, {
+  const mint = async (
+    url: string,
+    form: Record<string, string>,
+    headers: Record<string, string> = {},
+  ) => {
+    const { cookie } = await sessionOf(url);
+    return fetch(`${url}/dashboard/vouchers`, {
       method: "POST",
       headers: {
         "content-type": "application/x-www-form-urlencoded",
         "sec-fetch-site": "same-origin",
-        authorization: basic(OPERATOR_TOKEN),
+        cookie,
         ...headers,
       },
       body: new URLSearchParams(form).toString(),
     });
+  };
 
   it("puts a one-time batch id in the dashboard's form", async () => {
-    const { url } = await startKit();
-    const page = async () =>
-      (
-        await fetch(`${url}/dashboard`, { headers: { authorization: basic(OPERATOR_TOKEN) } })
-      ).text();
+    const { url } = await startKit(IN_MEMORY);
+    const { cookie } = await sessionOf(url);
+    const page = async () => (await fetch(`${url}/dashboard`, { headers: { cookie } })).text();
     const [first, second] = [await page(), await page()];
     const batchOf = (html: string) => /name="batch" value="([0-9a-f]{32})"/.exec(html)?.[1];
     expect(batchOf(first)).toBeDefined();
@@ -460,7 +525,7 @@ describe("POST /dashboard/vouchers", () => {
   });
 
   it("makes the vouchers and shows each code once, with a QR code of its redeem link", async () => {
-    const { url, store, lines } = await startKit();
+    const { url, store, lines } = await startKit(IN_MEMORY);
     const response = await mint(url, { batch: BATCH, count: "3", valueUsd: "2.5" });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -468,14 +533,39 @@ describe("POST /dashboard/vouchers", () => {
     const html = await response.text();
     const codes = html.match(/PAYA(?:-[0-9A-Z]+)+/g) ?? [];
     expect(new Set(codes).size).toBe(3);
-    expect(html.match(/<svg/g)).toHaveLength(3);
+    expect(html.match(/<div class="qr"[^>]*><svg/g)).toHaveLength(3);
     expect(html).toContain("$2.50");
     expect(store.list().map((record) => record.valueUsdCents)).toEqual([250n, 250n, 250n]);
     for (const code of codes) expect(lines.join("\n")).not.toContain(code);
   });
 
+  it("keeps the batch sealed, lists it, and opens its sheet again with each code's state", async () => {
+    const { url } = await startKit(IN_MEMORY);
+    const response = await mint(url, { batch: BATCH, count: "2", valueUsd: "3" });
+    expect(response.url).toContain(`/dashboard/batches/${BATCH}`);
+    const sheet = await response.text();
+    const codes = sheet.match(/PAYA(?:-[0-9A-Z]+)+/g) ?? [];
+    expect(new Set(codes).size).toBe(2);
+    expect(sheet).toContain("Unused");
+    expect(sheet).toContain("Print or save as PDF");
+    expect(response.headers.get("content-security-policy")).toMatch(/script-src 'nonce-[^']+'/);
+    const [first = ""] = codes;
+    await post(`${url}/v1/redeem`, { code: first, address: ADDRESS_A });
+    const { cookie } = await sessionOf(url);
+    const dashboard = await (await fetch(`${url}/dashboard`, { headers: { cookie } })).text();
+    expect(dashboard).toContain("Voucher batches");
+    expect(dashboard).toContain("1 unused");
+    const again = await (
+      await fetch(`${url}/dashboard/batches/${BATCH}`, { headers: { cookie } })
+    ).text();
+    expect(again.match(/PAYA(?:-[0-9A-Z]+)+/g)).toEqual(codes);
+    expect(again).toMatch(/Used|Being redeemed/);
+    const signedOut = await fetch(`${url}/dashboard/batches/${BATCH}`);
+    expect(await signedOut.text()).not.toContain(first);
+  });
+
   it("makes nothing when the same form is sent again", async () => {
-    const { url, store } = await startKit();
+    const { url, store } = await startKit(IN_MEMORY);
     expect((await mint(url, { batch: BATCH, count: "2", valueUsd: "1" })).status).toBe(200);
     const again = await mint(url, { batch: BATCH, count: "2", valueUsd: "1" });
     expect(again.status).toBe(409);
@@ -484,14 +574,37 @@ describe("POST /dashboard/vouchers", () => {
   });
 
   it("refuses a post from another site, a wrong password and a bad value; makes nothing", async () => {
-    const { url, store } = await startKit();
+    const { url, store } = await startKit(IN_MEMORY);
     const form = { batch: BATCH, count: "1", valueUsd: "1" };
     expect((await mint(url, form, { "sec-fetch-site": "cross-site" })).status).toBe(403);
-    expect((await mint(url, form, { authorization: basic("wrong") })).status).toBe(401);
+    expect((await mint(url, form, { cookie: "paya_operator=not-a-session" })).status).toBe(401);
     expect((await mint(url, { ...form, valueUsd: "1.234" })).status).toBe(400);
     expect((await mint(url, { ...form, valueUsd: "100.01" })).status).toBe(400);
     expect((await mint(url, { ...form, count: "101" })).status).toBe(400);
     expect(store.list()).toHaveLength(0);
+  });
+
+  it("refuses vouchers worth less than the smallest that redeems at the rate, and says it", async () => {
+    const { url, store } = await startKit(IN_MEMORY);
+    const response = await mint(url, { batch: BATCH, count: "1", valueUsd: "0.80" });
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("at least $0.81");
+    expect(store.list()).toHaveLength(0);
+    expect(
+      (
+        await post(
+          `${url}/v1/vouchers`,
+          { count: 1, valueUsdCents: "80" },
+          { authorization: `Bearer ${OPERATOR_TOKEN}` },
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  it("names the smallest voucher on the form", async () => {
+    const { url } = await startKit(IN_MEMORY);
+    const html = await (await fetch(`${url}/dashboard`, { headers: await sessionOf(url) })).text();
+    expect(html).toContain("At least $0.81 each");
   });
 });
 
@@ -607,6 +720,7 @@ describe("POST /v1/gifts", () => {
     const cases: readonly (readonly [unknown, number, string])[] = [
       [{ code: used }, 409, "VOUCHER_USED"],
       [{ code: giftCode }, 409, "GIFT_NOT_REGIFTABLE"],
+      [{ code: fresh }, 409, "GIFT_ALREADY_MADE"],
       [{ code: formatVoucherCode(new Uint8Array(VOUCHER_BYTES)) }, 404, "VOUCHER_UNKNOWN"],
       [{ code: mistype(fresh) }, 400, "VOUCHER_CHECKSUM_INVALID"],
       [{ code: "PAYA-1234" }, 400, "VOUCHER_FORMAT_INVALID"],
@@ -626,6 +740,60 @@ describe("POST /v1/gifts", () => {
   it("answers 405 to anything but POST", async () => {
     const { url } = await startGiftKit();
     expect((await fetch(`${url}/v1/gifts`)).status).toBe(405);
+    expect((await fetch(`${url}/v1/gifts/status`)).status).toBe(405);
+  });
+
+  it("refuses a second link while the first is live, says until when, and makes one after", async () => {
+    const { url, setNow, madeAtMs } = await startGiftKit();
+    const [code = ""] = await issue(url, 1);
+    await makeGiftCode(url, code);
+    const again = await post(`${url}/v1/gifts`, { code });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({
+      error: "GIFT_ALREADY_MADE",
+      message:
+        "This voucher already has a gift link that has not expired. Use that link, or make a new one after it expires.",
+      expiresAtMs: madeAtMs + GIFT_LINK_TTL_MS,
+    });
+    setNow(madeAtMs + GIFT_LINK_TTL_MS);
+    expect((await post(`${url}/v1/gifts`, { code })).status).toBe(201);
+  });
+
+  it("answers each gift link's state in order, without operator token", async () => {
+    const { url, madeAtMs } = await startGiftKit();
+    const [first = "", second = ""] = await issue(url, 2);
+    const waiting = await makeGiftCode(url, first);
+    const used = await makeGiftCode(url, second);
+    await post(`${url}/v1/redeem`, { code: used, address: ADDRESS_A });
+    const response = await post(`${url}/v1/gifts/status`, { codes: [waiting, used, first] });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      gifts: [
+        { state: "waiting", expiresAtMs: madeAtMs + GIFT_LINK_TTL_MS },
+        { state: "used", expiresAtMs: madeAtMs + GIFT_LINK_TTL_MS },
+        { state: "unknown", expiresAtMs: null },
+      ],
+    });
+  });
+
+  it("refuses a status request without a list of 1 to 50 codes", async () => {
+    const { url } = await startGiftKit();
+    const bodies: readonly unknown[] = [
+      {},
+      { codes: [] },
+      { codes: "PAYA" },
+      { codes: [1] },
+      { codes: ["x".repeat(101)] },
+      { codes: Array.from({ length: 51 }, () => "PAYA") },
+    ];
+    for (const body of bodies) {
+      const response = await post(`${url}/v1/gifts/status`, body);
+      expect([response.status, ((await response.json()) as { error: string }).error]).toEqual([
+        400,
+        "BODY_INVALID",
+      ]);
+    }
   });
 
   it("redeems a gift code once and refuses it after with 409", async () => {
@@ -656,11 +824,14 @@ describe("POST /v1/gifts", () => {
 
   it("sends CORS headers to the app's origin only", async () => {
     const { url } = await startGiftKit();
-    const preflight = (origin: string) =>
-      fetch(`${url}/v1/gifts`, { method: "OPTIONS", headers: { origin } });
+    const preflight = (origin: string, path = "/v1/gifts") =>
+      fetch(`${url}${path}`, { method: "OPTIONS", headers: { origin } });
     expect((await preflight(APP_ORIGIN)).headers.get("access-control-allow-origin")).toBe(
       APP_ORIGIN,
     );
+    expect(
+      (await preflight(APP_ORIGIN, "/v1/gifts/status")).headers.get("access-control-allow-origin"),
+    ).toBe(APP_ORIGIN);
     expect(
       (await preflight("https://elsewhere.example")).headers.get("access-control-allow-origin"),
     ).toBeNull();
@@ -671,6 +842,7 @@ describe("POST /v1/gifts", () => {
     const [code = ""] = await issue(url, 1);
     const giftCode = await makeGiftCode(url, code);
     await post(`${url}/v1/gifts`, { code: giftCode });
+    await post(`${url}/v1/gifts/status`, { codes: [giftCode] });
     await post(`${url}/v1/redeem`, { code: giftCode, address: ADDRESS_A });
     const logged = lines.join("\n");
     expect(logged).toContain('"path":"/v1/gifts"');

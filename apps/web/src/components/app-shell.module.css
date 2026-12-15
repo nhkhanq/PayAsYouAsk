@@ -113,6 +113,17 @@
   animation: global(tick) 620ms var(--ease-spring);
 }
 
+.amountFraction {
+  font-size: 0.72em;
+  opacity: 0.65;
+}
+
+.amountUnit {
+  margin-left: 0.3em;
+  font-size: 0.72em;
+  opacity: 0.8;
+}
+
 .balanceLabel {
   position: absolute;
   width: 1px;

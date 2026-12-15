@@ -1393,19 +1393,20 @@
   }
 }
 
+/* On a phone the label, the arrow and its note sit centred under the card above them. */
 .link {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
-  padding: var(--space-3) 0 var(--space-3) var(--space-6);
+  padding: var(--space-3) 0;
+  text-align: center;
 }
 
 .arrow {
   position: relative;
   width: 2px;
   height: 36px;
-  margin-left: 4px;
   background: linear-gradient(hsl(196 90% 55% / 0.3), hsl(170 85% 60%));
 }
 

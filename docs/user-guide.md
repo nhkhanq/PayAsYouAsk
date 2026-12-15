@@ -59,6 +59,12 @@ On Android you can install the app from the browser menu (**Add to Home screen**
 
 You can leave the screen during setup. Progress is saved, and it continues when you come back.
 
+Up to 162 CKB of a voucher is a deposit, not a fee: 100 CKB that your channel keeps and 62 CKB that your wallet keeps
+for transaction fees. Both are yours and come back when you withdraw. The first voucher pays it once. A later voucher
+joins your channel: the app closes the channel you have and opens one holding both, so you keep a single deposit and
+the new voucher adds its full value. Joining takes a few minutes, during which chat waits. A voucher must be worth at
+least five deposits to open a channel.
+
 ### Receive a gift link
 
 Someone can turn an unused voucher into a gift link. Open the link and choose **Redeem now**. A gift link works once
@@ -225,6 +231,12 @@ you choose (`ckt1…` on testnet). The app checks the address, shows what the wi
 closes the channel.
 
 Closing a channel cannot be undone. To use the app again afterwards, redeem a voucher or top up.
+
+To take out **only part** of your balance, enter an amount. Fiber cannot take money out of an open channel, so the app
+closes the channel to your wallet's own keys, sends the amount to the address, and opens a channel again with the
+rest. It takes a few minutes, and chat waits until the new channel is ready. You pay small network fees for the
+close, the send and the new channel. At least about 61 CKB can be sent (the smallest amount an address can hold), and at
+least 10 CKB must stay; otherwise withdraw everything.
 
 ### Restore from a backup
 

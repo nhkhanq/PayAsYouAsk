@@ -10,6 +10,7 @@ import { getPageSpendingStore } from "#src/chat/spending-store.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import type { NodeStatus } from "#src/node/node-runtime.ts";
 import { WalletScreen, type WalletServices } from "#src/screens/wallet-screen.tsx";
+import type { RedeemSetup, SetupState, WithdrawPartInput } from "#src/redeem/redeem-setup.ts";
 import type { SetupRecord } from "#src/redeem/setup-record.ts";
 import type { BackupMark } from "#src/wallet/backup-mark.ts";
 import type { FundFromJoyIdDeps } from "#src/wallet/fund-from-joyid.ts";
@@ -224,11 +225,12 @@ describe("wallet screen: links", () => {
     expect(container.querySelector("a[href='#/gift']")).not.toBeNull();
   });
 
-  it("shows a short wallet id, never the whole node id", async () => {
+  it("shows a short node id, never the whole one, and never calls it an address", async () => {
     const nodeId = `02${"ab".repeat(32)}`;
     const { services } = fakeServices({ status: { phase: "ready", channels: [], nodeId } });
     await show(services);
-    expect(container.textContent).toContain(`Wallet ${nodeId.slice(0, 10)}`);
+    expect(container.textContent).toContain(`ID ${nodeId.slice(0, 10)}`);
+    expect(container.querySelector(`[title*="not an address"]`)).not.toBeNull();
     expect(container.textContent).not.toContain(nodeId);
   });
 });
@@ -310,6 +312,137 @@ describe("wallet screen: remove this node", () => {
   });
 });
 
+function fixedSetup(state: SetupState) {
+  const asked: WithdrawPartInput[] = [];
+  const calls: string[] = [];
+  const setup: RedeemSetup = {
+    getState: () => state,
+    subscribe: () => () => undefined,
+    resume: () => Promise.resolve(),
+    start: () => Promise.resolve(),
+    retry: () => {
+      calls.push("retry");
+      return Promise.resolve();
+    },
+    discard: () => Promise.resolve(),
+    withdrawPart: (input) => {
+      asked.push(input);
+      return Promise.resolve();
+    },
+    stop: () => undefined,
+  };
+  return { setup, asked, calls };
+}
+
+async function withdrawPartTo(address: string, amount: string): Promise<void> {
+  const field = container.querySelector<HTMLInputElement>("#withdraw-amount");
+  if (field === null) throw new Error("no amount field");
+  field.value = amount;
+  await withdrawTo(address);
+}
+
+describe("wallet screen: withdraw part of the channel", () => {
+  const ready: NodeStatus = { phase: "ready", channels: [channelIn("ChannelReady")] };
+  const SEND_TX = `0x${"5d".repeat(32)}`;
+  const view = { amountShannons: 10_000_000_000n, address: ADDRESS };
+
+  it("asks to confirm the amount, then hands it to the setup, closing nothing itself", async () => {
+    const fixed = fixedSetup({ kind: "idle" });
+    const { services, calls } = fakeServices({ status: ready });
+    await show({ ...services, setup: fixed.setup });
+    await withdrawPartTo(ADDRESS, "100");
+    expect(fixed.asked).toEqual([
+      { amountShannons: 10_000_000_000n, to: expect.anything() as unknown, address: ADDRESS },
+    ]);
+    expect(calls).not.toContain("closeChannel");
+  });
+
+  it("takes an amount of the whole balance or more as a withdrawal of everything", async () => {
+    const fixed = fixedSetup({ kind: "idle" });
+    const { services, calls } = fakeServices({ status: ready });
+    await show({ ...services, setup: fixed.setup });
+    await withdrawPartTo(ADDRESS, "100000");
+    expect(fixed.asked).toEqual([]);
+    expect(calls).toContain("closeChannel");
+  });
+
+  it("fills the whole balance with Max, which withdraws everything", async () => {
+    const fixed = fixedSetup({ kind: "idle" });
+    const { services, calls } = fakeServices({ status: ready });
+    await show({ ...services, setup: fixed.setup });
+    await settle(() => {
+      container.querySelector<HTMLButtonElement>("button[data-action=withdraw-max]")?.click();
+    });
+    const field = container.querySelector<HTMLInputElement>("#withdraw-amount");
+    expect(field?.value).toBe("396.7");
+    await withdrawTo(ADDRESS);
+    expect(fixed.asked).toEqual([]);
+    expect(calls).toContain("closeChannel");
+  });
+
+  it("refuses an amount that is not one, sending nothing", async () => {
+    const fixed = fixedSetup({ kind: "idle" });
+    const { services, calls } = fakeServices({ status: ready });
+    await show({ ...services, setup: fixed.setup });
+    await withdrawPartTo(ADDRESS, "abc");
+    expect(resultOf("refused")?.getAttribute("data-code")).toBe("AMOUNT_INVALID");
+    expect(confirmWithdrawButton()).toBeNull();
+    expect(fixed.asked).toEqual([]);
+    expect(calls).not.toContain("closeChannel");
+  });
+
+  it("shows each step of a withdrawal under way and allows nothing else meanwhile", async () => {
+    const fixed = fixedSetup({
+      kind: "working",
+      step: "channel",
+      isWaitingForNode: false,
+      withdrawal: { ...view, phase: "sending", sendTxHash: SEND_TX },
+    });
+    const { services } = fakeServices({ status: ready });
+    await show({ ...services, setup: fixed.setup });
+    expect(resultOf("part-sending")?.textContent).toContain("Sending 100 CKB");
+    const submit = container
+      .querySelector("#withdraw-address")
+      ?.closest("form")
+      ?.querySelector<HTMLButtonElement>("button[type=submit]");
+    expect(submit?.disabled).toBe(true);
+  });
+
+  it("shows the send's transaction once the channel is open again", async () => {
+    const fixed = fixedSetup({
+      kind: "ready",
+      channelId: CHANNEL_ID,
+      transfer: { amountShannons: 1n, isRateSimulated: false },
+      withdrawal: { ...view, phase: "opening", sendTxHash: SEND_TX },
+    });
+    const { services } = fakeServices({ status: ready });
+    await show({ ...services, setup: fixed.setup });
+    const done = resultOf("part-done");
+    expect(done?.textContent).toBe(
+      `Withdrew 100 CKB to ${ADDRESS.slice(0, 8)}…${ADDRESS.slice(-6)}. Your channel is open again.`,
+    );
+    expect(done?.getAttribute("data-tx")).toBe(SEND_TX);
+  });
+
+  it("offers to try a refused send again", async () => {
+    const fixed = fixedSetup({
+      kind: "refused",
+      step: "channel",
+      code: "WITHDRAW_SEND_REJECTED",
+      next: "retry",
+      canDiscard: true,
+      withdrawal: { ...view, phase: "sending" },
+    });
+    const { services } = fakeServices({ status: ready });
+    await show({ ...services, setup: fixed.setup });
+    expect(resultOf("part-refused")?.textContent).toContain("nothing left");
+    await settle(() => {
+      container.querySelector<HTMLButtonElement>("button[data-action=retry-part]")?.click();
+    });
+    expect(fixed.calls).toEqual(["retry"]);
+  });
+});
+
 describe("wallet screen: withdraw", () => {
   const ready: NodeStatus = { phase: "ready", channels: [channelIn("ChannelReady")] };
 
@@ -322,8 +455,10 @@ describe("wallet screen: withdraw", () => {
     await show(services);
     await withdrawTo(ADDRESS);
     const reached = resultOf("withdraw-reached");
-    expect(reached?.textContent).toContain(CLOSING_TX);
-    expect(reached?.textContent).toContain(ADDRESS);
+    expect(reached?.getAttribute("data-tx")).toBe(CLOSING_TX);
+    expect(reached?.textContent).toBe(
+      `Withdrew everything to ${ADDRESS.slice(0, 8)}…${ADDRESS.slice(-6)}.`,
+    );
   });
 
   it("withdraws with every spending limit reached", async () => {
@@ -344,7 +479,7 @@ describe("wallet screen: withdraw", () => {
     await show(services);
     await withdrawTo(ADDRESS);
     expect(calls).toContain("closeChannel");
-    expect(resultOf("withdraw-reached")?.textContent).toContain(CLOSING_TX);
+    expect(resultOf("withdraw-reached")?.getAttribute("data-tx")).toBe(CLOSING_TX);
     window.localStorage.clear();
   });
 
@@ -381,7 +516,7 @@ describe("wallet screen: withdraw", () => {
     });
     await show(services);
     await withdrawTo(ADDRESS);
-    expect(resultOf("withdraw-reached")?.textContent).toContain(CLOSING_TX);
+    expect(resultOf("withdraw-reached")?.getAttribute("data-tx")).toBe(CLOSING_TX);
     expect(calls).toEqual(["listChannels", "closeChannel"]);
   });
 

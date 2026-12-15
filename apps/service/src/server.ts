@@ -3,12 +3,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import {
   CREDIT_HELD_BY,
   creditAccountId,
-  formatL402Challenge,
+  formatF402Challenge,
   isPromptWithinCap,
   parseCreditKey,
   PROMPT_MAX_BYTES,
   syncIdOfToken,
-  type L402Grant,
+  type F402Grant,
 } from "@payasyouask/core";
 import {
   ChatAnswerError,
@@ -32,7 +32,7 @@ import {
   type ImageGenerator,
 } from "#src/image-generator.ts";
 import type { ImageContentRefusal, ImageJobs } from "#src/image-jobs.ts";
-import type { AuthorizeResult, ChallengeResult, L402Gate, WaitCode } from "#src/l402-gate.ts";
+import type { AuthorizeResult, ChallengeResult, F402Gate, WaitCode } from "#src/f402-gate.ts";
 import type { Logger } from "#src/logger.ts";
 import { ModerationUnavailableError, type Moderation } from "#src/moderation.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
@@ -53,7 +53,7 @@ import {
 
 export type ChatRequest = { readonly model: string; readonly prompt: string };
 export type ServeUse = (
-  grant: L402Grant,
+  grant: F402Grant,
   request: ChatRequest,
   sink: AnswerSink,
   signal: AbortSignal,
@@ -99,7 +99,7 @@ export type CreditOptions = {
 export type ServiceServerOptions = {
   readonly logger: Logger;
   readonly probeNode: NodeProbe;
-  readonly gate: L402Gate;
+  readonly gate: F402Gate;
   readonly serveUse: ServeUse;
   readonly images?: ImageJobs;
   /**
@@ -148,7 +148,7 @@ export type SyncOptions = { readonly store: SyncStore; readonly maxBytes: number
 
 /** Paid tools for agents: a gate and a quote book of their own, priced by tool name. */
 export type ToolsOptions = {
-  readonly gate: L402Gate;
+  readonly gate: F402Gate;
   readonly book: QuoteBook;
   readonly list: readonly Tool[];
   /** The longest a paid call may run before it is answered as not served yet. */
@@ -632,7 +632,7 @@ function challengeReply(
       validUntilMs: result.ok.validUntilMs,
       ...(hasHash ? { paymentHash } : {}),
     },
-    headers: { "www-authenticate": formatL402Challenge({ token, invoice: invoiceAddress }) },
+    headers: { "www-authenticate": formatF402Challenge({ token, invoice: invoiceAddress }) },
   };
 }
 

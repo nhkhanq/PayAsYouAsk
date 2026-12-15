@@ -125,14 +125,14 @@ export const en = {
     "Call every model from your own code or AI agent. Each request is paid from your own Fiber node, a few cents at a time.",
   "api.base": "Base URL",
   "api.noKey":
-    "No account and no API key: the payment is the key (L402). Testnet only: your node pays in testnet CKB.",
+    "No account and no API key: the payment is the key (F402). Testnet only: your node pays in testnet CKB.",
   "api.quickstart": "Quickstart",
   "api.quickstartLead":
     "One paid request takes four calls: two to the service, two to your own Fiber node.",
   "api.language": "Language",
   "api.step.ask.title": "Ask for the price",
   "api.step.ask.body":
-    "POST your prompt. The service answers 402 with the price and an L402 challenge: a token and a Fiber invoice.",
+    "POST your prompt. The service answers 402 with the price and an F402 challenge: a token and a Fiber invoice.",
   "api.step.pay.title": "Pay from your own node",
   "api.step.pay.body":
     "Pay the invoice with send_payment. Allow a fee of up to 150 per thousand: the reseller's routing fee is its commission.",
@@ -141,7 +141,7 @@ export const en = {
     "Fiber pushes no events, so poll get_payment. On Success its preimage is your proof of payment.",
   "api.step.read.title": "Send it again with the proof",
   "api.step.read.body":
-    "Repeat the same request with Authorization: L402 <token>:<preimage>. The answer streams as JSON lines.",
+    "Repeat the same request with Authorization: F402 <token>:<preimage>. The answer streams as JSON lines.",
   "api.unknownRule":
     "A payment you can't confirm yet is not a failure: keep the token and check the same payment again. Never pay a second invoice for the same request.",
   "api.response": "Response",
@@ -315,6 +315,8 @@ export const en = {
   "chat.state.alreadyAnswered": "Paid. This answer was already delivered once.",
   "chat.state.answerRefused": "Paid, but the service refused to answer ({code}).",
   "chat.balance": "{amount} in your channel",
+  "chat.withdrawing":
+    "A withdrawal is under way: chat resumes once your channel reopens, in a few minutes.",
   "chat.simulatedAnswer": "Simulated answer",
   "chat.limit.DAILY_LIMIT_REACHED": "Not sent: over your daily limit. Nothing was paid.",
   "chat.limit.MODEL_LIMIT_REACHED":
@@ -378,9 +380,12 @@ export const en = {
   "images.saveVideo": "Save video",
   "wallet.title": "Wallet",
   "wallet.balanceLabel": "In your channel",
+  "wallet.depositNote": "Plus a 162 CKB deposit, returned when you withdraw.",
   "wallet.noBalance": "No balance yet",
   "wallet.noBalanceHint": "Redeem a voucher to start. The first setup takes about two minutes.",
-  "wallet.id": "Wallet {id}",
+  "wallet.id": "ID {id}",
+  "wallet.idHint":
+    "This device's ID on the Fiber network. It is not an address: never send CKB to it.",
   "wallet.actions": "Quick actions",
   "wallet.action.redeem": "Redeem",
   "wallet.action.gift": "Gift",
@@ -437,12 +442,31 @@ export const en = {
   "restore.done": "Keys restored. Reloading to start your wallet…",
   "restore.channelNote": "Money left in a channel can't be recovered from keys alone.",
   "withdraw.title": "Withdraw",
-  "withdraw.lead": "Close your channel and send what's left to an address you choose.",
+  "withdraw.lead": "Send money from your channel to an address you choose.",
   "withdraw.address": "Send to address",
   "withdraw.addressPlaceholder": "ckt1…",
   "withdraw.submit": "Withdraw",
-  "withdraw.amount":
-    "You receive everything in your channel, {amount}, minus a small closing fee. A channel is closed whole: Fiber cannot take out only part of it. To keep using AI afterwards, add funds again.",
+  "withdraw.amount": "In your channel: {amount}.",
+  "withdraw.amountLabel": "Amount",
+  "withdraw.amountPlaceholder": "Everything",
+  "withdraw.amountUnit": "CKB",
+  "withdraw.max": "Max",
+  "withdraw.amountHint":
+    "Leave empty to withdraw everything, deposit included. For part of it, your channel closes " +
+    "and reopens with the rest: chat pauses for a few minutes.",
+  "withdraw.AMOUNT_INVALID": "Enter an amount in CKB, like 500 or 12.5.",
+  "withdraw.partConfirmTitle": "Withdraw {amount}?",
+  "withdraw.partConfirmBody":
+    "{amount} goes to this address. Your channel closes and reopens with the rest, about " +
+    "{left}, minus small network fees. Chat pauses until it's ready. This cannot be undone.",
+  "withdraw.partConfirmYes": "Withdraw {amount}",
+  "withdraw.part.closing": "Closing your channel…",
+  "withdraw.part.sending": "Sending {amount} to the address…",
+  "withdraw.part.opening": "Reopening your channel with the rest…",
+  "withdraw.part.unknown":
+    "We can't confirm this step yet. Keep this page open: it's checked again, never done twice.",
+  "withdraw.part.done": "Withdrew {amount} to {address}. Your channel is open again.",
+  "withdraw.part.retry": "Try again",
   "withdraw.confirmTitle": "Close your channel and withdraw?",
   "withdraw.confirmBody":
     "{amount} in your channel goes to this address, minus a small closing fee. This cannot be undone.",
@@ -453,7 +477,7 @@ export const en = {
   "withdraw.ADDRESS_NETWORK_MISMATCH": "Wrong network: use a testnet address (starts with ckt1).",
   "withdraw.WITHDRAW_NO_CHANNEL": "You have no open channel to withdraw.",
   "withdraw.WITHDRAW_PAYMENT_IN_FLIGHT": "A payment is still being confirmed. Try once it's done.",
-  "withdraw.reached": "Withdrawn to {address} in transaction {txHash}.",
+  "withdraw.reached": "Withdrew everything to {address}.",
   "withdraw.failed":
     "Your channel was force-closed, so the money didn't go to this address. It stays with this " +
     "device's keys.",
@@ -560,6 +584,26 @@ export const en = {
   "gift.give.VOUCHER_UNKNOWN": "This reseller didn't issue this code.",
   "gift.give.VOUCHER_USED": "This voucher is already redeemed (or being redeemed).",
   "gift.give.GIFT_NOT_REGIFTABLE": "This is a gift code. Redeem it; it can't be gifted again.",
+  "gift.give.GIFT_ALREADY_MADE":
+    "This voucher already has a gift link, valid until {date}. If you made it here, it's under Gift links you made. You can make a new one after it expires.",
+  "gift.give.GIFT_ALREADY_MADE.noDate":
+    "This voucher already has a gift link that hasn't expired. If you made it here, it's under Gift links you made.",
+  "gift.links.title": "Gift links you made",
+  "gift.links.lead":
+    "Kept on this device only. The reseller keeps no copy of a link, so a removed link can't be shown again.",
+  "gift.links.check": "Check again",
+  "gift.links.checking": "Checking…",
+  "gift.links.unavailable":
+    "The reseller didn't answer, so these states aren't checked. Try again soon.",
+  "gift.links.from": "From voucher …{ending}",
+  "gift.links.dates": "Made {made} · Expires {expires}",
+  "gift.links.forget": "Remove from this device",
+  "gift.links.state.waiting": "Waiting to be received",
+  "gift.links.state.redeeming": "Being redeemed",
+  "gift.links.state.used": "Used, by this link or your own code",
+  "gift.links.state.expired": "Expired; your voucher still works",
+  "gift.links.state.unknown": "Not found at this reseller",
+  "gift.links.state.unchecked": "Not checked yet",
   "gift.give.notConfigured": "No reseller is connected yet, so no gift links. Nothing was sent.",
   "gift.give.unavailable": "The reseller didn't answer. Your voucher still works; retry soon.",
   "redeem.title": "Redeem a voucher",
@@ -598,7 +642,8 @@ export const en = {
   "redeem.paused": "Paused while this tab is in the background. Come back to continue.",
   "redeem.ready": "Redeemed! {amount} is in your channel.",
   "redeem.readyNoAmount": "Redeemed! Your balance is in your channel.",
-  "redeem.rateSimulated": "The CKB price for this voucher is simulated on testnet.",
+  "redeem.depositNote": "Plus a 162 CKB deposit, returned when you withdraw.",
+  "redeem.rateSimulated": "Testnet: the CKB price is simulated.",
   "redeem.chatLink": "Keep using free tries in chat meanwhile",
   "redeem.retry": "Try again",
   "redeem.goOnWithStopped": "Continue the stopped setup",
@@ -611,6 +656,8 @@ export const en = {
   "redeem.VOUCHER_UNKNOWN": "This reseller didn't issue this code. Check it, or ask your reseller.",
   "redeem.VOUCHER_USED": "Already redeemed. If it wasn't you, ask your reseller.",
   "redeem.VOUCHER_EXPIRED": "This gift has expired. Ask the sender for a new one.",
+  "redeem.VOUCHER_VALUE_TOO_SMALL":
+    "This voucher is worth too little to open a channel at today's rate. Nothing was sent; your code still works.",
   "redeem.ADDRESS_INVALID":
     "The reseller couldn't read your wallet's address. Nothing was sent and your code still " +
     "works: try again.",
@@ -657,6 +704,16 @@ export const en = {
   "redeem.OPEN_NOT_ONE_WAY":
     "The channel that opened isn't the right kind, so it isn't used. The money stays with your " +
     "keys; contact your reseller.",
+  "redeem.WITHDRAW_BUSY":
+    "A voucher is still being added to your channel. Withdraw once it's done.",
+  "redeem.WITHDRAW_NO_CHANNEL": "You have no open channel to withdraw from.",
+  "redeem.WITHDRAW_PAYMENT_IN_FLIGHT": "A payment is still being confirmed. Try once it's done.",
+  "redeem.WITHDRAW_PART_TOO_SMALL":
+    "That's less than an address can receive (about 61 CKB). Send more, or withdraw everything.",
+  "redeem.WITHDRAW_PART_TOO_LARGE":
+    "That leaves too little to reopen your channel. Leave at least 10 CKB, or withdraw everything.",
+  "redeem.WITHDRAW_SEND_REJECTED": "The network refused the send, so nothing left. Try again.",
+  "redeem.withdrawing": "A withdrawal is under way. Redeem once your channel has reopened.",
   "redeem.OPEN_BELOW_MINIMUM":
     "This voucher is too small to open a channel. The money stays with your keys; contact your " +
     "reseller.",
@@ -1105,13 +1162,10 @@ export const en = {
   "workspace.skills": "Skills",
   "skill.webSearch": "Search the web",
   "skill.webSearchHint":
-    "Searches the web for your question and attaches an answer with its sources before you send. Paid per search; the price is shown first.",
+    "When on, each question is searched on the web first, and the answer uses what was found, with its sources. Each search is paid at the price shown.",
   "skill.summarizePage": "Summarize a page",
   "skill.summarizePageHint":
-    "Summarizes the link in your message and attaches the summary. Paid per page; the price is shown first.",
-  "skill.ckbPrice": "CKB price",
-  "skill.ckbPriceHint":
-    "Attaches the CKB to US dollar rate read now. Paid per reading; the price is shown first.",
+    "When on, the link in your question, or the top search result, is read and summarized first, and the answer uses it. Each page is paid at the price shown.",
   "skill.charts": "Charts",
   "skill.chartsHint":
     "Answers draw a bar or line chart when numbers are compared or change over time. Free: the chart is drawn on this device.",
@@ -1120,6 +1174,8 @@ export const en = {
   "chat.yourModes": "Your workspaces",
   "chat.skills": "Skills of this workspace",
   "chat.skillMissing": "The service does not offer this skill right now.",
+  "chat.research.searching": "Searching the web for your question…",
+  "chat.research.reading": "Reading {host}…",
   "tools.search.title": "Search the web",
   "tools.search.hint":
     "The service searches the web for your question and writes a short answer with the pages it used. You can read it, then attach it to your message.",

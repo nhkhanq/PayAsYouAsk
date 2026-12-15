@@ -2,10 +2,10 @@
 import {
   APP_PROMPT_MAX_BYTES,
   checkSpendingLimits,
-  formatL402Authorization,
+  formatF402Authorization,
   hasSpendingLimit,
   PROMPT_MAX_BYTES,
-  readL402TokenPaymentHash,
+  readF402TokenPaymentHash,
   spentTodayShannons,
   type SpendingLimitRefusalCode,
 } from "@payasyouask/core";
@@ -352,7 +352,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
 
   async function answer(record: PendingChat): Promise<void> {
     if (record.preimageHex === undefined) return;
-    const authorization = formatL402Authorization({
+    const authorization = formatF402Authorization({
       token: record.token,
       preimageHex: record.preimageHex,
     });
@@ -374,7 +374,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
         return finish(record.messageId, { status: "answer-refused", refusal: "TOKEN_MALFORMED" });
       }
       // Paid and not answered, or cut off: the service released the token, so the same payment
-      // asks again (apps/service/src/l402-gate.ts releases it on both).
+      // asks again (apps/service/src/f402-gate.ts releases it on both).
       updateMessage(record.messageId, { status: "answer-again" });
       if (attempt >= intervals.answerAttempts) return;
       await ports.sleep(intervals.answerRetryMs);
@@ -630,7 +630,7 @@ export function createChatSession(ports: ChatSessionPorts): ChatSession {
       return;
     }
     const { challenge } = reply;
-    const paymentHash = readL402TokenPaymentHash(challenge.token);
+    const paymentHash = readF402TokenPaymentHash(challenge.token);
     if (paymentHash === undefined) {
       updateMessage(id, { status: "refused", refusal: "TOKEN_MALFORMED" });
       setState({ ...state, hasPending: false });

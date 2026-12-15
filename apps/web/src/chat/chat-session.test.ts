@@ -5,7 +5,7 @@ import type {
   PayInput,
 } from "@payasyouask/fiber";
 import {
-  mintL402Token,
+  mintF402Token,
   NO_SPENDING_LIMITS,
   PROMPT_MAX_BYTES,
   promptByteLength,
@@ -31,9 +31,9 @@ const SERVICE_PUBKEY = `02${"bb".repeat(32)}`;
 const INVOICE = "fibt1example0invoice";
 const HASH = `0x${"12".repeat(32)}`;
 const PREIMAGE = `0x${"34".repeat(32)}`;
-const TOKEN = mintL402Token({
+const TOKEN = mintF402Token({
   tokenId: new Uint8Array(16).fill(7),
-  l402RootKey: new Uint8Array(32).fill(1),
+  f402RootKey: new Uint8Array(32).fill(1),
   paymentHash: new Uint8Array(32).fill(0x12),
   model: "fast-chat",
   outputCapTokens: 1000,
@@ -58,7 +58,7 @@ const CHALLENGE: ChatChallenge = {
 };
 const PAID_FEE_SHANNONS = 1_500_000n;
 const BALANCE_SHANNONS = 100_000_000_000n;
-const AUTHORIZATION = `L402 ${TOKEN}:${"34".repeat(32)}`;
+const AUTHORIZATION = `F402 ${TOKEN}:${"34".repeat(32)}`;
 
 const payment = (status: PaymentResult["status"]): PaymentResult => ({
   payment_hash: HASH,

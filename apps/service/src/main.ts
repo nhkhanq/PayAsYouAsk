@@ -33,7 +33,7 @@ import { IMAGE_MODELS, imageQuoteTable, offeredImageModels } from "#src/image-mo
 import { createOpenRouterVideoGenerator } from "#src/openrouter-video-generator.ts";
 import { offeredVideoModels, VIDEO_MODELS, videoQuoteTable } from "#src/video-models.ts";
 import { createFiberInvoiceNode } from "#src/invoice-node.ts";
-import { createL402Gate } from "#src/l402-gate.ts";
+import { createF402Gate } from "#src/f402-gate.ts";
 import { createPageFetcher } from "#src/safe-fetch.ts";
 import { createTools, toolQuoteTable, type Summarizer } from "#src/tools.ts";
 import { createSyncFiles, createSyncStore, DEFAULT_SYNC_LIMITS } from "#src/sync-store.ts";
@@ -196,7 +196,7 @@ const WEB_SEARCH_MODEL_ID = "anthropic/claude-haiku-5.5";
 // that bound chat and image spending. Their counts are kept in memory only.
 function toolsFor(options: {
   readonly config: ServiceConfig;
-  readonly gateOptions: Omit<Parameters<typeof createL402Gate>[0], "quotes" | "budget">;
+  readonly gateOptions: Omit<Parameters<typeof createF402Gate>[0], "quotes" | "budget">;
   readonly bookFor: (prices: QuoteTable) => ReturnType<typeof createQuoteBook>;
   readonly rate: () => RateReading | undefined;
   readonly isRateSimulated: boolean;
@@ -223,7 +223,7 @@ function toolsFor(options: {
     },
     pausedUntil: options.pausedUntil,
   });
-  return { gate: createL402Gate({ ...options.gateOptions, quotes: book, budget }), book, list };
+  return { gate: createF402Gate({ ...options.gateOptions, quotes: book, budget }), book, list };
 }
 
 function readConfig(): ServiceConfig | undefined {
@@ -696,8 +696,8 @@ function main(): void {
   };
   const imagePrices = tables.imagePrices;
   const chatGateway = createChatGateway({ routes: tables.chatRoutes });
-  const gate = createL402Gate({
-    l402RootKey: config.l402RootKey,
+  const gate = createF402Gate({
+    f402RootKey: config.f402RootKey,
     node: invoiceNode,
     usedTokens,
     quotes: bookFor(chatPrices),
@@ -708,7 +708,7 @@ function main(): void {
   const tools = toolsFor({
     config,
     gateOptions: {
-      l402RootKey: config.l402RootKey,
+      f402RootKey: config.f402RootKey,
       node: invoiceNode,
       usedTokens,
       now: () => Date.now(),
@@ -737,7 +737,7 @@ function main(): void {
   const images = createImageJobs({
     node: invoiceNode,
     generator: imageGenerator,
-    l402RootKey: config.l402RootKey,
+    f402RootKey: config.f402RootKey,
     quotes: bookFor(imagePrices),
     holdLimitMs: config.imageHoldLimitMs,
     budget: ledger,
@@ -793,7 +793,7 @@ function main(): void {
     ...(tools === undefined ? {} : { tools }),
     freeTries: {
       ledger,
-      deviceKey: config.l402RootKey,
+      deviceKey: config.f402RootKey,
       serve: serveFreeTryFrom(chatGateway, chatPrices),
     },
     ...(config.clientAddressHeader === undefined

@@ -10,6 +10,7 @@ import styles from "#src/components/tool-dialog.module.css";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { toolAttachment } from "#src/tools/tool-attachment.ts";
+import { QUERY_MAX_CHARS, queryIn, urlIn } from "#src/tools/tool-query.ts";
 import type { ToolName, ToolQuote } from "#src/tools/tool-client.ts";
 import { useToolRunState } from "#src/tools/page-tools.ts";
 import type { ToolRunner, ToolStatus } from "#src/tools/tool-run.ts";
@@ -54,16 +55,8 @@ const TONES: Readonly<
 };
 
 const NEEDS_URL: ReadonlySet<ToolName> = new Set<ToolName>(["fetch-page", "summarize-page"]);
-const QUERY_MAX_CHARS = 500;
-const URL_IN_TEXT = /https?:\/\/[^\s<>()"']+/i;
 
-/** The first link in a message, for a tool that reads a page. */
-export const urlIn = (text: string): string => URL_IN_TEXT.exec(text)?.[0] ?? "";
-
-/** A message as a search: without its links. */
-export function queryIn(text: string): string {
-  return text.replace(URL_IN_TEXT, "").replace(/\s+/g, " ").trim().slice(0, QUERY_MAX_CHARS);
-}
+export { queryIn, urlIn };
 
 export function ToolDialog(props: {
   readonly runner: ToolRunner;
@@ -72,6 +65,8 @@ export function ToolDialog(props: {
   readonly initialText?: string;
   readonly onAttach: (file: { readonly name: string; readonly content: string }) => void;
   readonly onClose: () => void;
+  /** While the chat researches a question itself: its uses show in the chat, not here. */
+  readonly isHidden?: boolean;
 }): JSX.Element {
   const { t } = useI18n();
   const state = useToolRunState(props.runner);
@@ -112,7 +107,7 @@ export function ToolDialog(props: {
   };
   return (
     <Modal
-      open={quote !== undefined || state.status !== "idle"}
+      open={props.isHidden !== true && (quote !== undefined || state.status !== "idle")}
       title={keys === undefined ? "" : t(keys.title)}
       footer={null}
       centered

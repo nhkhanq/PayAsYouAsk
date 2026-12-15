@@ -14,7 +14,7 @@ export const STARTER_MAX_CHARS = 200;
 export const CONTEXT_MAX_BYTES = PROMPT_MAX_BYTES / 2;
 
 /** What an agent can do besides answering: run a paid web tool first, or draw charts in its answers. */
-export const SKILLS = ["web-search", "summarize-page", "ckb-price", "charts"] as const;
+export const SKILLS = ["web-search", "summarize-page", "charts"] as const;
 export type SkillId = (typeof SKILLS)[number];
 
 /** How an answer asks for a chart; the app draws a ```chart block it can read and shows any other. */

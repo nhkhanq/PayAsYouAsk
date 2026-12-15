@@ -1,10 +1,10 @@
-// One paid use over L402, whatever is bought: ask, check the price against the caller's ceiling,
+// One paid use over F402, whatever is bought: ask, check the price against the caller's ceiling,
 // pay the invoice from the caller's own Fiber node, then ask again with the proof and read what was
 // bought. A payment that cannot be confirmed is never paid again: the caller resumes with its token.
 import {
-  formatL402Authorization,
-  parseL402Challenge,
-  readL402TokenPaymentHash,
+  formatF402Authorization,
+  parseF402Challenge,
+  readF402TokenPaymentHash,
 } from "@payasyouask/core";
 
 export type PayOutcome =
@@ -80,7 +80,7 @@ export async function payPerUse<T>(
       const message = typeof json.message === "string" ? json.message : "Not paid.";
       return { refused: code, message };
     }
-    const parsed = parseL402Challenge(challenge.headers.get("www-authenticate"));
+    const parsed = parseF402Challenge(challenge.headers.get("www-authenticate"));
     const price = amountOf(json.priceShannons);
     const fee = amountOf(json.feeShannons);
     if (parsed === undefined || price === undefined || fee === undefined) {
@@ -105,7 +105,7 @@ export async function payPerUse<T>(
     }
     token = parsed.token;
     priceShannons = price;
-    const paymentHash = readL402TokenPaymentHash(token);
+    const paymentHash = readF402TokenPaymentHash(token);
     if (paymentHash === undefined) {
       return {
         refused: "TOKEN_MALFORMED",
@@ -120,7 +120,7 @@ export async function payPerUse<T>(
     return serveWith(token, outcome.paid.preimageHex, outcome.paid.feeShannons);
   }
 
-  const paymentHash = readL402TokenPaymentHash(token);
+  const paymentHash = readF402TokenPaymentHash(token);
   if (paymentHash === undefined) {
     return {
       refused: "TOKEN_MALFORMED",
@@ -139,8 +139,8 @@ export async function payPerUse<T>(
     preimageHex: string,
     feeShannons: bigint,
   ): Promise<UseResult<T>> {
-    const hash = readL402TokenPaymentHash(proof) ?? "";
-    const authorization = formatL402Authorization({ token: proof, preimageHex });
+    const hash = readF402TokenPaymentHash(proof) ?? "";
+    const authorization = formatF402Authorization({ token: proof, preimageHex });
     for (let attempt = 1; attempt <= SERVE_ATTEMPTS; attempt += 1) {
       const response = await fetch(url, {
         method: "POST",

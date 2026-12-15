@@ -56,7 +56,7 @@ describe("the smoke run's voucher store", () => {
 
     const issued = await issueVouchers({
       count: 1,
-      valueUsdCents: 10n,
+      valueUsdCents: 200n,
       randomBytes: (size) => new Uint8Array(randomBytes(size)),
       nowMs: 2000,
       store,

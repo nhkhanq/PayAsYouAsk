@@ -942,7 +942,42 @@
   font-size: var(--text-xs);
 }
 
+.skillOn {
+  border-color: var(--aqua-400);
+  background: var(--brand-tint);
+  color: var(--brand-tint-text);
+}
+
 .skillPrice {
   margin-left: 6px;
   color: var(--text-subtle);
+}
+
+.researching {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.researchDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--aqua-400);
+  animation: research-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes research-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .researchDot {
+    animation: none;
+  }
 }

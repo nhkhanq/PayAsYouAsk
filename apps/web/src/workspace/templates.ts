@@ -28,15 +28,15 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
       instructions:
         "You explain crypto markets, tokens and DeFi protocols in plain words, with the risks " +
         "first. Separate facts from opinion and say how old your information may be. When a page " +
-        "or a live price was attached, rely on it and name it. " +
+        "was attached, rely on it and name it. " +
         NOT_ADVICE_INSTRUCTION,
       notes: "Coins I follow:\nMy experience level:\nWhat I will never do:",
       agents: [
         agent({
           name: "Market Analyst",
-          skills: ["web-search", "ckb-price", "charts"],
+          skills: ["web-search", "charts"],
           role:
-            "Read the attached price and pages and describe what moved and the likely reasons, " +
+            "Read the attached pages and describe what moved and the likely reasons, " +
             "with the uncertainty stated. Never forecast a price.",
           model: "claude-sonnet-5.5",
         }),
@@ -58,7 +58,7 @@ export const WORKSPACE_TEMPLATES: readonly WorkspaceTemplate[] = [
         }),
       ],
       starters: [
-        "@Market Analyst What moved CKB today? I attached the price.",
+        "@Market Analyst What moved CKB today?",
         "@DeFi Explainer How does a liquidity pool earn fees?",
         "@Risk Checker What should I check before using a new DeFi app?",
         "Explain what a payment channel is, like I'm new to crypto.",

@@ -3,10 +3,10 @@
 import { createHash } from "node:crypto";
 import {
   checkInvoiceWithinQuote,
-  mintL402Token,
-  verifyL402Authorization,
-  L402_TOKEN_ID_BYTES,
-  type L402RefusalCode,
+  mintF402Token,
+  verifyF402Authorization,
+  F402_TOKEN_ID_BYTES,
+  type F402RefusalCode,
 } from "@payasyouask/core";
 import {
   FiberRpcError,
@@ -23,7 +23,7 @@ import {
   type ImageRequest,
 } from "#src/image-generator.ts";
 import type { HoldInvoiceNode } from "#src/invoice-node.ts";
-import { TOKEN_LIFETIME_MS, type ChallengeResult } from "#src/l402-gate.ts";
+import { TOKEN_LIFETIME_MS, type ChallengeResult } from "#src/f402-gate.ts";
 import { createPendingChallenges } from "#src/pending-challenges.ts";
 import type { QuoteBook } from "#src/quote-book.ts";
 import type { Quote } from "#src/quote.ts";
@@ -57,7 +57,7 @@ export type ImageJobStatusView = {
   readonly simulated?: true;
 };
 export type ImageContentRefusal =
-  L402RefusalCode | "TOKEN_JOB_MISMATCH" | "JOB_UNKNOWN" | "IMAGE_NOT_DELIVERED";
+  F402RefusalCode | "TOKEN_JOB_MISMATCH" | "JOB_UNKNOWN" | "IMAGE_NOT_DELIVERED";
 export type ImageContentResult =
   | { readonly ok: GeneratedImage; readonly simulated?: true }
   | { readonly refuse: ImageContentRefusal };
@@ -131,7 +131,7 @@ const isValidImage = (image: GeneratedImage): boolean =>
 export function createImageJobs(options: {
   readonly node: HoldInvoiceNode;
   readonly generator: ImageGenerator;
-  readonly l402RootKey: Uint8Array;
+  readonly f402RootKey: Uint8Array;
   readonly quotes: QuoteBook;
   readonly holdLimitMs: number;
   readonly now: () => number;
@@ -141,7 +141,7 @@ export function createImageJobs(options: {
   /** Caps: a unit is reserved before the hold invoice, committed on delivery, released otherwise. */
   readonly budget?: UsageBudget;
 }): ImageJobs {
-  const { node, generator, l402RootKey, quotes, holdLimitMs, now, randomBytes, onError, budget } =
+  const { node, generator, f402RootKey, quotes, holdLimitMs, now, randomBytes, onError, budget } =
     options;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const jobs = new Map<string, Job>();
@@ -342,9 +342,9 @@ export function createImageJobs(options: {
     if (held !== undefined && "refuse" in held) return held;
     const deadlineAtMs = issuedAtMs + holdLimitMs;
     const tokenExpiresAtMs = deadlineAtMs + TOKEN_LIFETIME_MS;
-    const token = mintL402Token({
+    const token = mintF402Token({
       tokenId: draft.tokenId,
-      l402RootKey,
+      f402RootKey,
       paymentHash,
       model: quote.model,
       outputCapTokens: quote.outputCapTokens,
@@ -440,7 +440,7 @@ export function createImageJobs(options: {
         quote: quoted.ok,
         request: { model, prompt, ...(aspectRatio === undefined ? {} : { aspectRatio }) },
         preimage: randomBytes(PREIMAGE_BYTES),
-        tokenId: randomBytes(L402_TOKEN_ID_BYTES),
+        tokenId: randomBytes(F402_TOKEN_ID_BYTES),
         client,
       };
       // Before any hold invoice: a refused request costs nothing and never meets a payment.
@@ -482,9 +482,9 @@ export function createImageJobs(options: {
       const job = jobs.get(hexKey(paymentHashHex));
       if (job === undefined) return { refuse: "JOB_UNKNOWN" };
       // Downloads are repeatable: the preimage proves the hold was settled, so no token is used up.
-      const check = verifyL402Authorization({
+      const check = verifyF402Authorization({
         authorization,
-        l402RootKey,
+        f402RootKey,
         nowMs: now(),
         isTokenUsed: () => false,
       });

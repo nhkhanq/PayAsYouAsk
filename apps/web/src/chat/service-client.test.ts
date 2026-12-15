@@ -41,7 +41,7 @@ describe("requestChat", () => {
           }),
           {
             status: 402,
-            headers: { "www-authenticate": `L402 token="${TOKEN}", invoice="${INVOICE}"` },
+            headers: { "www-authenticate": `F402 token="${TOKEN}", invoice="${INVOICE}"` },
           },
         ),
       );
@@ -66,7 +66,7 @@ describe("requestChat", () => {
   it("reads a 503 ANSWER_UNAVAILABLE as unavailable with that code", async () => {
     const body = JSON.stringify({ error: "ANSWER_UNAVAILABLE" });
     const fetchFn: FetchFn = () => Promise.resolve(new Response(body, { status: 503 }));
-    expect(await requestChat(fetchFn, "/service", { ...REQUEST, authorization: "L402 x" })).toEqual(
+    expect(await requestChat(fetchFn, "/service", { ...REQUEST, authorization: "F402 x" })).toEqual(
       { unavailable: "ANSWER_UNAVAILABLE" },
     );
   });

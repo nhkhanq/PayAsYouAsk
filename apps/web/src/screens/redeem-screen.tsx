@@ -3,17 +3,19 @@ import { formatCkb } from "@payasyouask/core";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { JSX, ReactNode, SubmitEvent } from "react";
 import { classNames } from "#src/class-names.ts";
+import { formatCkbShort } from "#src/format-ckb-short.ts";
 import { Icon } from "#src/components/icon.tsx";
 import { BRAND_NAME } from "#src/i18n/brand.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { getNodeRuntime, type NodeRuntime } from "#src/node/node-runtime.ts";
 import { pendingVoucher, type PendingVoucher } from "#src/pending-voucher.ts";
-import type {
-  RedeemSetup,
-  SetupRefusalCode,
-  SetupState,
-  SetupStepId,
+import {
+  withdrawalOf,
+  type RedeemSetup,
+  type SetupRefusalCode,
+  type SetupState,
+  type SetupStepId,
 } from "#src/redeem/redeem-setup.ts";
 import { getPageRedeemSetup, useRedeemSetupState } from "#src/redeem/use-redeem-setup.ts";
 import { routeHref } from "#src/routes.ts";
@@ -108,12 +110,19 @@ function Result(props: {
   );
 }
 
+const IDLE: SetupState = { kind: "idle" };
+
 export function RedeemScreen({
   services = pageServices(),
 }: { readonly services?: RedeemServices } = {}): JSX.Element {
   const { t } = useI18n();
   const { setup, runtime, pending } = services;
-  const state = useRedeemSetupState(setup);
+  const setupState = useRedeemSetupState(setup);
+  // A withdrawal of part of the channel runs through the same setup; it is shown in the wallet.
+  const isWithdrawal = withdrawalOf(setupState) !== undefined;
+  const isWithdrawing =
+    isWithdrawal && (setupState.kind === "working" || setupState.kind === "unknown");
+  const state: SetupState = isWithdrawal ? IDLE : setupState;
   const status = useSyncExternalStore(runtime.subscribe, runtime.getStatus, runtime.getStatus);
   const codeInput = useRef<HTMLInputElement | null>(null);
   const prefill = useRef<string | undefined>(undefined);
@@ -140,7 +149,7 @@ export function RedeemScreen({
   }, [setup]);
 
   const isFormShown =
-    state.kind === "idle" ||
+    (state.kind === "idle" && !isWithdrawing) ||
     state.kind === "ready" ||
     (state.kind === "refused" && (state.next === "form" || STOPPED_PENDING.has(state.code)));
   const isSetupShown = state.kind !== "idle" && state.kind !== "loading";
@@ -150,6 +159,11 @@ export function RedeemScreen({
   return (
     <section className={styles.screen}>
       <PageHeader title={t("redeem.title")} lead={t("redeem.lead")} hasBackToWallet />
+      {isWithdrawing && (
+        <Result tone="pending" data-state="withdrawing">
+          <p className={styles.resultText}>{t("redeem.withdrawing")}</p>
+        </Result>
+      )}
       {isSetupShown && <Steps state={state} />}
       <SetupResult state={state} setup={setup} />
       {isPaused && (
@@ -336,7 +350,10 @@ function SetupResult(props: {
           <p className={styles.resultText} data-amount="in-your-channel">
             {state.balanceShannons === undefined
               ? t("redeem.readyNoAmount")
-              : t("redeem.ready", { amount: formatCkb(state.balanceShannons) })}
+              : t("redeem.ready", { amount: formatCkbShort(state.balanceShannons) })}
+          </p>
+          <p className={styles.note} data-deposit-note="">
+            {t("redeem.depositNote")}
           </p>
           {simulated}
         </Result>

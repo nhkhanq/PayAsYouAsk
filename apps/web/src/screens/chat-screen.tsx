@@ -56,6 +56,9 @@ import styles from "#src/screens/chat-screen.module.css";
 import { MentionList, mentionOptions, withMention } from "#src/components/mention-list.tsx";
 import { ToolDialog, TOOL_KEYS } from "#src/components/tool-dialog.tsx";
 import { getPageToolRunner, useToolQuotes } from "#src/tools/page-tools.ts";
+import { withdrawalOf } from "#src/redeem/redeem-setup.ts";
+import { getPageRedeemSetup, useRedeemSetupState } from "#src/redeem/use-redeem-setup.ts";
+import { research, type ResearchSkill, type ResearchStep } from "#src/tools/auto-research.ts";
 import type { ToolName, ToolQuote } from "#src/tools/tool-client.ts";
 import { isToolBusy, type ToolRunner, type ToolRunState } from "#src/tools/tool-run.ts";
 import { handOff } from "#src/workspace/handoff.ts";
@@ -67,7 +70,6 @@ import {
   mentionedAgent,
   PERSONAL_ID,
   skillsOf,
-  type SkillId,
   workspaceContext,
   type Workspace,
   type WorkspaceAgent,
@@ -596,16 +598,28 @@ function Hero({
   );
 }
 
+const hostOfUrl = (url: string): string => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    // Converted to an outcome: shown as "the page" when the link does not parse.
+    return "the page";
+  }
+};
+
+/** The skills a question can be researched with before it is sent; each is switched on or off. */
 function SkillBar({
   skills,
   quotes,
+  isOn,
   isDisabled,
-  onRun,
+  onToggle,
 }: {
-  readonly skills: readonly Exclude<SkillId, "charts">[];
+  readonly skills: readonly ResearchSkill[];
   readonly quotes: readonly ToolQuote[] | undefined;
+  readonly isOn: (skill: ResearchSkill) => boolean;
   readonly isDisabled: boolean;
-  readonly onRun: (skill: ToolName) => void;
+  readonly onToggle: (skill: ResearchSkill) => void;
 }): JSX.Element {
   const { t } = useI18n();
   return (
@@ -618,14 +632,16 @@ function SkillBar({
             <Button
               size="small"
               shape="round"
-              className={classNames(styles.skillButton)}
+              className={classNames(styles.skillButton, isOn(skill) && styles.skillOn)}
               data-skill={skill}
+              aria-pressed={isOn(skill)}
               disabled={isDisabled || isMissing}
               title={t(isMissing ? "chat.skillMissing" : SKILL_KEYS[skill].hint)}
               onClick={() => {
-                onRun(skill);
+                onToggle(skill);
               }}
             >
+              {isOn(skill) ? <Icon name="check" size={14} /> : null}
               {t(SKILL_KEYS[skill].label)}
               {listed === undefined ? null : (
                 <span className={styles.skillPrice}>
@@ -753,39 +769,42 @@ export function ChatScreen({
   };
   const own = workspaces.list.filter((listed) => !isPersonal(listed));
   const toolSkills = skillsOf(opened, mention).filter(
-    (skill): skill is Exclude<SkillId, "charts"> => skill !== "charts",
+    (skill): skill is ResearchSkill => skill !== "charts",
   );
+  const [researchOn, setResearchOn] = useState<ReadonlySet<ResearchSkill>>(new Set());
+  const [researching, setResearching] = useState<
+    { readonly step: ResearchStep | "start"; readonly url?: string } | undefined
+  >(undefined);
+  const isResearchOn = (skill: ResearchSkill): boolean =>
+    researchOn.has(skill) && toolSkills.includes(skill);
+  const toggleResearch = (skill: ResearchSkill): void => {
+    const next = new Set(researchOn);
+    if (next.has(skill)) next.delete(skill);
+    else next.add(skill);
+    setResearchOn(next);
+  };
   const hasSkillBar =
     !isPersonal(opened) && !isHandedOff && toolSkills.length > 0 && services.tools !== undefined;
   const [isToolsWanted, setIsToolsWanted] = useState(false);
   const toolQuotes = useToolQuotes((isToolsWanted || hasSkillBar) && services.tools !== undefined);
   const menuTools = (toolQuotes ?? []).filter((listed) => MENU_TOOLS.has(listed.name));
   const [pickedTool, setPickedTool] = useState<ToolQuote>();
-  const [pendingSkill, setPendingSkill] = useState<ToolName>();
-  if (pendingSkill !== undefined && toolQuotes !== undefined) {
-    setPendingSkill(undefined);
-    const found = toolQuotes.find((listed) => listed.name === pendingSkill);
-    if (found !== undefined) setPickedTool(found);
-  }
-  const runSkill = (skill: ToolName): void => {
-    const found = toolQuotes?.find((listed) => listed.name === skill);
-    if (found === undefined) {
-      setPendingSkill(skill);
-      setIsToolsWanted(true);
-      return;
-    }
-    setPickedTool(found);
-  };
   const toolText =
     mention === undefined
       ? prompt
       : prompt.replace(new RegExp(`@${escapeRegExp(mention.name)}`, "i"), "");
   const toolState = useToolState(services.tools);
-  const isToolPaying = isToolBusy(toolState);
+  const isToolPaying = isToolBusy(toolState) || researching !== undefined;
+  // While part of the channel is withdrawn, no channel can pay: the send waits for the new one.
+  const setupState = useRedeemSetupState(getPageRedeemSetup());
+  const isWithdrawing =
+    withdrawalOf(setupState) !== undefined &&
+    (setupState.kind === "working" || setupState.kind === "unknown");
   const canSend =
     quote.kind === "ready" &&
     !state.hasPending &&
     !isToolPaying &&
+    !isWithdrawing &&
     outgoing.trim() !== "" &&
     !isTooLong;
   const canHandOff = isHandedOff && !state.hasPending && !isToolPaying && prompt.trim() !== "";
@@ -832,12 +851,54 @@ export function ChatScreen({
     setFiles([]);
     setAttachRefusal(undefined);
     const agent = mention === undefined ? {} : { agent: mention };
-    if (!isDocumentMode) {
-      void session.send(outgoing, agent);
+    const isLong = isDocumentMode && documentQuoteOf(quote) !== undefined;
+    const deliver = (text: string): void => {
+      void (isDocumentMode
+        ? session.send(documentPrompt(text, isLong), { isDocument: true, ...agent })
+        : session.send(text, agent));
+    };
+    const skills = new Set(toolSkills.filter(isResearchOn));
+    if (skills.size === 0 || services.tools === undefined || toolQuotes === undefined) {
+      deliver(outgoing);
       return;
     }
-    const isLong = documentQuoteOf(quote) !== undefined;
-    void session.send(documentPrompt(outgoing, isLong), { isDocument: true, ...agent });
+    void researchThenSend(services.tools, toolQuotes, skills, deliver);
+  };
+
+  // Each use is paid and attached as a file, as one picked by hand; the question goes after.
+  // A use that does not end done keeps the question in the box, and the tool window shows that
+  // use: a payment not confirmed yet is checked again there, never paid twice.
+  const researchThenSend = async (
+    runner: ToolRunner,
+    quotes: readonly ToolQuote[],
+    skills: ReadonlySet<ResearchSkill>,
+    deliver: (text: string) => void,
+  ): Promise<void> => {
+    const asked = { prompt, files, outgoing };
+    setResearching({ step: "start" });
+    const result = await research({
+      runner,
+      text: toolText,
+      skills,
+      quotes,
+      onStep: (step, url) => {
+        setResearching({ step, ...(url === undefined ? {} : { url }) });
+      },
+    });
+    setResearching(undefined);
+    if ("stopped" in result) {
+      setPrompt(asked.prompt);
+      setFiles(asked.files);
+      return;
+    }
+    // The question always goes; the findings go as far as the message's size allows.
+    let found = [...result.files];
+    const withFound = (): string =>
+      found.reduce((text, file) => withAttachedFile(text, file.name, file.content), asked.outgoing);
+    const context = isHandedOff ? "" : workspaceContext(opened, mention);
+    while (found.length > 0 && !isPromptWithinCap(context + withFound()))
+      found = found.slice(0, -1);
+    deliver(withFound());
   };
 
   const sendAgain = (message: ChatMessage): void => {
@@ -943,10 +1004,19 @@ export function ChatScreen({
           <SkillBar
             skills={toolSkills}
             quotes={toolQuotes}
+            isOn={isResearchOn}
             isDisabled={state.hasPending || isToolPaying}
-            onRun={runSkill}
+            onToggle={toggleResearch}
           />
         ) : null}
+        {researching === undefined ? null : (
+          <p className={styles.researching} role="status" data-researching={researching.step}>
+            <span className={styles.researchDot} aria-hidden="true" />
+            {researching.step === "read"
+              ? t("chat.research.reading", { host: hostOfUrl(researching.url ?? "") })
+              : t("chat.research.searching")}
+          </p>
+        )}
         {files.length === 0 ? null : (
           <ul className={styles.attachments} aria-label={t("chat.attachedFiles")}>
             {files.map((file) => (
@@ -1054,6 +1124,7 @@ export function ChatScreen({
           <ToolDialog
             key={pickedTool?.name ?? "closed"}
             runner={services.tools}
+            isHidden={researching !== undefined}
             quote={pickedTool}
             initialText={toolText}
             onAttach={(file) => {
@@ -1091,6 +1162,11 @@ export function ChatScreen({
             {t("composer.tooLong", {
               over: String(promptByteLength(counted) - PROMPT_MAX_BYTES),
             })}
+          </p>
+        ) : null}
+        {isWithdrawing ? (
+          <p className={styles.hint} role="status" data-withdrawing="">
+            {t("chat.withdrawing")}
           </p>
         ) : null}
         {state.balanceShannons === undefined ? null : (

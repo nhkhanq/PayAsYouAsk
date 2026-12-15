@@ -1,6 +1,12 @@
 import { formatVoucherCode, VOUCHER_BYTES } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
-import { createGift, redeemToCredit, redeemVoucher, type FetchFn } from "#src/reseller-client.ts";
+import {
+  checkGifts,
+  createGift,
+  redeemToCredit,
+  redeemVoucher,
+  type FetchFn,
+} from "#src/reseller-client.ts";
 
 const RESELLER_URL = "https://reseller.example/";
 const CODE = formatVoucherCode(Uint8Array.from({ length: VOUCHER_BYTES }, (_, index) => index));
@@ -69,6 +75,47 @@ describe("createGift", () => {
   it("answers unavailable when the request fails", async () => {
     const fetchFn: FetchFn = () => Promise.reject(new TypeError("Failed to fetch"));
     expect(await createGift(fetchFn, RESELLER_URL, CODE)).toEqual({
+      unavailable: "RESELLER_UNAVAILABLE",
+    });
+  });
+
+  it("passes on when the voucher's live gift link expires", async () => {
+    const { fetchFn } = answering(409, { error: "GIFT_ALREADY_MADE", expiresAtMs: 9 });
+    expect(await createGift(fetchFn, RESELLER_URL, CODE)).toEqual({
+      refuse: "GIFT_ALREADY_MADE",
+      expiresAtMs: 9,
+    });
+  });
+});
+
+describe("checkGifts", () => {
+  it("posts the codes in the body only and reads each state in order", async () => {
+    const { fetchFn, calls } = answering(200, {
+      gifts: [
+        { state: "waiting", expiresAtMs: 7 },
+        { state: "unknown", expiresAtMs: null },
+      ],
+    });
+    expect(await checkGifts(fetchFn, RESELLER_URL, [GIFT_CODE, CODE])).toEqual({
+      ok: [{ state: "waiting", expiresAtMs: 7 }, { state: "unknown" }],
+    });
+    const [call] = calls;
+    expect(call?.url).toBe("https://reseller.example/v1/gifts/status");
+    expect(call?.url).not.toContain(GIFT_CODE.slice(5));
+    expect(call?.init).toMatchObject({ method: "POST", credentials: "omit", cache: "no-store" });
+    expect(JSON.parse(typeof call?.init.body === "string" ? call.init.body : "")).toEqual({
+      codes: [GIFT_CODE, CODE],
+    });
+  });
+
+  it.each([
+    ["a 500", 500, { error: "INTERNAL_ERROR" }],
+    ["a count that does not match", 200, { gifts: [] }],
+    ["a state it does not know", 200, { gifts: [{ state: "lost", expiresAtMs: 1 }] }],
+    ["a known state with no expiry", 200, { gifts: [{ state: "used", expiresAtMs: null }] }],
+  ])("answers unavailable to %s", async (_case, status, body) => {
+    const { fetchFn } = answering(status, body);
+    expect(await checkGifts(fetchFn, RESELLER_URL, [GIFT_CODE])).toEqual({
       unavailable: "RESELLER_UNAVAILABLE",
     });
   });

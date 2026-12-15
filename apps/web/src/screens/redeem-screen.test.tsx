@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { formatCkbShort } from "#src/format-ckb-short.ts";
 import { I18nProvider } from "#src/i18n/i18n-context.tsx";
 import { en } from "#src/i18n/messages/en.ts";
 import type { NodeStatus } from "#src/node/node-runtime.ts";
@@ -49,6 +50,10 @@ function fixedSetup(state: SetupState) {
     },
     discard: () => {
       calls.push("discard");
+      return Promise.resolve();
+    },
+    withdrawPart: () => {
+      calls.push("withdrawPart");
       return Promise.resolve();
     },
     stop: () => undefined,
@@ -252,7 +257,7 @@ describe("redeem screen: steps", () => {
     const ready = resultOf("ready");
     expect(ready?.getAttribute("role")).toBe("status");
     expect(ready?.textContent).toContain(
-      `${formatCkb(149n * SHANNONS_PER_CKB)} is in your channel`,
+      `${formatCkbShort(149n * SHANNONS_PER_CKB)} is in your channel`,
     );
     expect(container.textContent).not.toContain("on its way.");
     expect(
@@ -476,6 +481,38 @@ describe("redeem screen: each failure has its own message", () => {
   });
 });
 
+describe("redeem screen: a withdrawal of part of the channel", () => {
+  const withdrawal = { amountShannons: 1n, address: "ckt1q", phase: "closing" } as const;
+
+  it("says a withdrawal is under way instead of showing its steps or the form", async () => {
+    const { setup } = fixedSetup({
+      kind: "working",
+      step: "channel",
+      isWaitingForNode: false,
+      transfer: TRANSFER,
+      withdrawal,
+    });
+    await show(servicesFor(setup));
+    expect(container.querySelector("[data-state=withdrawing]")?.textContent).toBe(
+      en["redeem.withdrawing"],
+    );
+    expect(container.querySelector("[data-step]")).toBeNull();
+    expect(container.querySelector("#redeem-voucher-code")).toBeNull();
+  });
+
+  it("shows the form once the withdrawal is done, never calling it a redemption", async () => {
+    const { setup } = fixedSetup({
+      kind: "ready",
+      channelId: CHANNEL_ID,
+      transfer: TRANSFER,
+      withdrawal,
+    });
+    await show(servicesFor(setup));
+    expect(container.querySelector("#redeem-voucher-code")).not.toBeNull();
+    expect(container.textContent).not.toContain("Redeemed");
+  });
+});
+
 describe("redeem screen: reopened during setup", () => {
   it("shows the saved step on mount, without the form", async () => {
     const record: SetupRecord = {
@@ -506,6 +543,9 @@ describe("redeem screen: reopened during setup", () => {
       chain: {
         address: unused,
         onChainShannons: unused,
+        lockScript: unused,
+        signSend: unused,
+        broadcast: unused,
         // Never answers, so the screen stays at the transfer step.
         readTxStatus: () => new Promise(() => undefined),
       },

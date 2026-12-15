@@ -11,6 +11,7 @@ export const GIFT_REPLY_REFUSAL_CODES = [
   "VOUCHER_UNKNOWN",
   "VOUCHER_USED",
   "GIFT_NOT_REGIFTABLE",
+  "GIFT_ALREADY_MADE",
 ] as const;
 export type GiftReplyRefusalCode = (typeof GIFT_REPLY_REFUSAL_CODES)[number];
 
@@ -18,9 +19,22 @@ export type MadeGift = { readonly giftCode: string; readonly expiresAtMs: number
 
 export type CreateGiftResult =
   | { readonly ok: MadeGift }
-  | { readonly refuse: GiftReplyRefusalCode }
+  /** `expiresAtMs` with GIFT_ALREADY_MADE: when the voucher's live link expires. */
+  | { readonly refuse: GiftReplyRefusalCode; readonly expiresAtMs?: number }
   /** No answer, or one the app cannot read: the voucher may or may not have a gift now. */
   | { readonly unavailable: "RESELLER_UNAVAILABLE" };
+
+export const GIFT_STATES = ["waiting", "redeeming", "used", "expired"] as const;
+/** `used`: its voucher was redeemed, by the link or by the giver's own code. */
+export type GiftState = (typeof GIFT_STATES)[number];
+
+export type GiftStatus =
+  | { readonly state: GiftState; readonly expiresAtMs: number }
+  /** Not a gift code the reseller knows. */
+  | { readonly state: "unknown" };
+
+export type CheckGiftsResult =
+  { readonly ok: readonly GiftStatus[] } | { readonly unavailable: "RESELLER_UNAVAILABLE" };
 
 export type FetchFn = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -67,8 +81,51 @@ export async function createGift(
     const made = readMadeGift(body);
     return made === undefined ? UNAVAILABLE : { ok: made };
   }
-  if (isRecord(body) && isRefusalCode(body.error)) return { refuse: body.error };
+  if (isRecord(body) && isRefusalCode(body.error)) {
+    const { expiresAtMs } = body;
+    return Number.isSafeInteger(expiresAtMs)
+      ? { refuse: body.error, expiresAtMs: expiresAtMs as number }
+      : { refuse: body.error };
+  }
   return UNAVAILABLE;
+}
+
+function readGiftStatus(value: unknown): GiftStatus | undefined {
+  if (!isRecord(value)) return undefined;
+  const { state, expiresAtMs } = value;
+  if (state === "unknown") return { state };
+  if (!(GIFT_STATES as readonly unknown[]).includes(state)) return undefined;
+  if (typeof expiresAtMs !== "number" || !Number.isSafeInteger(expiresAtMs)) return undefined;
+  return { state: state as GiftState, expiresAtMs };
+}
+
+/** Where each gift link stands, in the order given; the codes go in the body only. */
+export async function checkGifts(
+  fetchFn: FetchFn,
+  resellerUrl: string,
+  codes: readonly string[],
+): Promise<CheckGiftsResult> {
+  let response: Response;
+  let body: unknown;
+  try {
+    response = await fetchFn(`${resellerUrl.replace(/\/+$/, "")}/v1/gifts/status`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ codes }),
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+    body = await response.json();
+  } catch {
+    // Converted to an outcome: no answer, or an answer that is not JSON.
+    return UNAVAILABLE;
+  }
+  if (response.status !== 200 || !isRecord(body) || !Array.isArray(body.gifts)) return UNAVAILABLE;
+  if (body.gifts.length !== codes.length) return UNAVAILABLE;
+  const statuses = body.gifts.map(readGiftStatus);
+  if (statuses.some((status) => status === undefined)) return UNAVAILABLE;
+  return { ok: statuses as GiftStatus[] };
 }
 
 export const REDEEM_UNAVAILABLE_CODES = ["RATE_UNAVAILABLE", "TRANSFER_UNAVAILABLE"] as const;
