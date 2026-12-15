@@ -1129,9 +1129,6 @@ export const en = {
   "skill.summarizePage": "Summarize a page",
   "skill.summarizePageHint":
     "Summarizes the link in your message and attaches the summary. Paid per page; the price is shown first.",
-  "skill.ckbPrice": "CKB price",
-  "skill.ckbPriceHint":
-    "Attaches the CKB to US dollar rate read now. Paid per reading; the price is shown first.",
   "skill.charts": "Charts",
   "skill.chartsHint":
     "Answers draw a bar or line chart when numbers are compared or change over time. Free: the chart is drawn on this device.",
