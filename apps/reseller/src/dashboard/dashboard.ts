@@ -25,6 +25,7 @@ export type DashboardView = {
   readonly lowFloatThresholdShannons: bigint;
   /** Undefined unless the latest read succeeded: an old value never says float is low or fine. */
   readonly isFloatLow: boolean | undefined;
+  readonly walletAddress?: string;
 };
 
 export function buildDashboard(input: {
@@ -35,6 +36,7 @@ export function buildDashboard(input: {
   readonly servicePubkey: string;
   readonly lowFloatThresholdShannons: bigint;
   readonly isRateSimulated: boolean;
+  readonly walletAddress?: string;
   readonly nowMs: number;
 }): DashboardView {
   const { monitor } = input;
@@ -55,6 +57,7 @@ export function buildDashboard(input: {
       monitor.status === "fresh" && channels !== undefined
         ? isFloatLow(channels.floatShannons, input.lowFloatThresholdShannons)
         : undefined,
+    ...(input.walletAddress === undefined ? {} : { walletAddress: input.walletAddress }),
   };
 }
 

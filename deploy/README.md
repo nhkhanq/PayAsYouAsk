@@ -22,7 +22,8 @@ env/fnn.env                FIBER_SECRET_KEY_PASSWORD
 env/service.env            the service's settings (apps/service/README.md)
 env/reseller.env           the reseller kit's settings (apps/reseller/README.md)
 env/web.env                WEB_PORT, WEB_DIST, CKB_RPC_URL, SERVICE_URL, RESELLER_URL,
-                           CKB_RATE_LIMIT (default 300) per CKB_RATE_WINDOW_SEC (default 60)
+                           CKB_RATE_LIMIT (default 300) per CKB_RATE_WINDOW_SEC (default 60),
+                           APP_RATE_LIMIT (default 600) per APP_RATE_WINDOW_SEC (default 60)
 wallets/voucher-a.key      the reseller's voucher wallet key
 data/                      usage, served tokens, credit, vouchers, fee ledger;
                            data/shares holds shared apps (SHARE_DIR), one file each, 7 days
@@ -33,7 +34,8 @@ Both nodes keep their RPC on `127.0.0.1`. Their P2P port accepts plain TCP and W
 Every page is sent with `Document-Isolation-Policy: isolate-and-require-corp`, a content security policy, and never
 `Cross-Origin-Opener-Policy`, which would cut the JoyID pop-up off from the page. The policy allows what fiber-js needs:
 a worker made from a blob, WebAssembly, and `wss` peers on any host. `/ckb` answers `429` with `Retry-After` to a client
-that passes `CKB_RATE_LIMIT` requests in one window.
+that passes `CKB_RATE_LIMIT` requests in one window, and `/service` and `/reseller` each to one that passes
+`APP_RATE_LIMIT`. A client is told apart by `CF-Connecting-IP`, else its socket address.
 
 `/preview.html` is the one page sent without `Document-Isolation-Policy`: the app builder runs the apps it writes there,
 in a frame sandboxed without `allow-same-origin`, and its own policy (`sandbox` plus `frame-ancestors 'self'`) lets
