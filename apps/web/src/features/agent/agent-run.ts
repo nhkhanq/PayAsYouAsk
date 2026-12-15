@@ -122,7 +122,7 @@ export function planPrompt(
     return (
       `${agentLabelLine(goal)}You plan a written document. The user asked: ${goal}\n\n` +
       `List at most ${String(count)} sections or questions the document could cover, in ` +
-      "reading order. Reply with the titles only, in the user's language, one per line, " +
+      "reading order. Reply with the titles only, in the language the user asked in, one per line, " +
       "numbered 1., 2., 3."
     );
   }
@@ -162,7 +162,7 @@ export function stepPrompt(
       resultsOf(done),
       `\n\nWrite only the section "${title}" in Markdown: start with "## ${title}", then ` +
         "paragraphs, lists or one table where they help. Write as much as the section needs to be " +
-        "complete and useful, usually 300 to 700 words, in the user's language, without " +
+        "complete and useful, usually 300 to 700 words, in the language the user asked in, without " +
         `repeating earlier sections. ${STEP_RULES}`,
     );
   }
@@ -184,7 +184,7 @@ export function reportPrompt(
       `${agentLabelLine(goal)}The user asked for this document: ${goal}\n\nIts sections:\n`,
       resultsOf(done),
       '\n\nWrite the document\'s title on the first line, starting with "# ", then a short ' +
-        "introduction of at most 120 words in Markdown, in the user's language. Do not repeat " +
+        "introduction of at most 120 words in Markdown, in the language the user asked in. Do not repeat " +
         `the sections. ${STEP_RULES}`,
     );
   }
