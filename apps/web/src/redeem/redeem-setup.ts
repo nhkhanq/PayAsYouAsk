@@ -68,8 +68,12 @@ export type SetupState =
       readonly kind: "working";
       readonly step: SetupStepId;
       readonly isWaitingForNode: boolean;
-      /** An earlier channel is being closed so this voucher joins it in one new channel. */
+      /**
+       * Earlier channels were closed so this voucher joins them in one new channel; until it is
+       * ready, the balance is on its way to it. `carriedShannons`: what they held, when known.
+       */
       readonly isMerging?: boolean;
+      readonly carriedShannons?: bigint;
       readonly transfer?: SetupTransfer;
     }
   /** "We can't confirm yet": the same transaction or channel is polled again, never redone. */
@@ -169,6 +173,29 @@ export type RedeemSetup = {
 };
 
 type ReadyState = Extract<SetupState, { readonly kind: "ready" }>;
+
+/**
+ * While a merge moves the balance into a new channel, what to show for it: the balance is in no
+ * ready channel then, and reads as zero. Undefined when no merge is under way.
+ */
+/**
+ * The balance to show: while a merge moves it into a new channel it is in no ready channel, so
+ * the channels read zero; what the closed channels held is shown instead, the same funds, never
+ * added to a channel still listed.
+ */
+export function shownBalance(
+  channelsShannons: bigint | undefined,
+  state: SetupState,
+): bigint | undefined {
+  const carried = mergeView(state)?.carriedShannons;
+  if (carried === undefined) return channelsShannons;
+  return channelsShannons !== undefined && channelsShannons > carried ? channelsShannons : carried;
+}
+
+export function mergeView(state: SetupState): { readonly carriedShannons?: bigint } | undefined {
+  if (state.kind !== "working" || state.isMerging !== true) return undefined;
+  return state.carriedShannons === undefined ? {} : { carriedShannons: state.carriedShannons };
+}
 type ChannelOps = Pick<
   UserChannelOps,
   "openOneWayChannel" | "listChannels" | "closeChannel" | "waitForClose"
@@ -305,8 +332,11 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
   let hasResumed = false;
   // Set by stop(): a run that ends then does not start the background check again.
   let isHalted = false;
+  // A merge under way in this run: kept on every working state until the setup ends.
+  let merge: { readonly carriedShannons?: bigint } | undefined;
 
   function setState(next: SetupState): void {
+    if (next.kind !== "working" && next.kind !== "unknown") merge = undefined;
     state = next;
     for (const listener of listeners) listener();
   }
@@ -335,6 +365,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
       kind: "working",
       step,
       isWaitingForNode,
+      ...(merge === undefined ? {} : { isMerging: true, ...merge }),
       ...(transfer === undefined ? {} : { transfer }),
     });
   }
@@ -520,6 +551,8 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
 
   async function channelStep(record: SetupRecord, signal: AbortSignal): Promise<void> {
     const transfer = transferOf(record);
+    // Going on after a reload: earlier channels were closed, and what they held is not known.
+    merge = record.mergedChannelIds === undefined ? undefined : {};
     working("channel", false, transfer);
     if (!(await waitForNode("channel", signal, transfer))) return;
     working("channel", false, transfer);
@@ -656,13 +689,12 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
     };
     await saveRecoverable(merging);
     const transfer = transferOf(record);
-    setState({
-      kind: "working",
-      step: "channel",
-      isWaitingForNode: false,
-      isMerging: true,
-      transfer,
-    });
+    const carriedShannons = earlier.reduce(
+      (total, channel) => total + channel.local_balance + channel.offered_tlc_balance,
+      0n,
+    );
+    merge = carriedShannons === 0n && merge !== undefined ? merge : { carriedShannons };
+    working("channel", false, transfer);
     const before = await ports.chain.onChainShannons(ckbKey);
     const closeScript = await ports.chain.lockScript(ckbKey);
     let isCommitted = false;

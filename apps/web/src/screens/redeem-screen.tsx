@@ -238,7 +238,6 @@ function Steps({ state }: { readonly state: SetupState }): JSX.Element {
 
 function workingMessage(state: Extract<SetupState, { kind: "working" }>): MessageKey {
   if (state.isWaitingForNode) return "redeem.waitingForNode";
-  if (state.isMerging === true) return "redeem.working.merging";
   switch (state.step) {
     case "code":
       return "redeem.working.code";

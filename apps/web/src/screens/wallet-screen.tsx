@@ -30,6 +30,8 @@ import {
 import { getPageSpendingStore, type SpendingStore } from "#src/chat/spending-store.ts";
 import { getPageChatSession } from "#src/chat/use-chat-session.ts";
 import { channelFunds } from "#src/images/image-session.ts";
+import { shownBalance } from "#src/redeem/redeem-setup.ts";
+import { getPageRedeemSetup, useRedeemSetupState } from "#src/redeem/use-redeem-setup.ts";
 import { SpendingLimitsSection } from "#src/screens/spending-limits.tsx";
 import { pageResellerNode } from "#src/reseller-node.ts";
 import { routeHref } from "#src/routes.ts";
@@ -368,10 +370,13 @@ export function WalletScreen({
   const backup = useBackupState(services.store, services.runtime.subscribe);
   const [sheet, setSheet] = useState<SheetId | undefined>(undefined);
   const channels = listedChannels(status);
-  const balance =
+  const setupState = useRedeemSetupState(getPageRedeemSetup());
+  const balance = shownBalance(
     channels === undefined || channels.length === 0
       ? undefined
-      : channelFunds(channels).inChannelShannons;
+      : channelFunds(channels).inChannelShannons,
+    setupState,
+  );
   const nodeId = "phase" in status ? status.nodeId : undefined;
   const { node } = backup;
 

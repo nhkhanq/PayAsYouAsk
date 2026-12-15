@@ -10,6 +10,8 @@ import type { NodeStatus } from "#src/node/node-runtime.ts";
 import {
   createRedeemSetup,
   FUNDING_FEE_HEADROOM_SHANNONS,
+  mergeView,
+  shownBalance,
   type RedeemSetup,
   type RedeemSetupPorts,
   type SetupState,
@@ -537,6 +539,28 @@ describe("the transfer step", () => {
   });
 });
 
+describe("the balance shown while a merge moves it", () => {
+  const WORKING: SetupState = { kind: "working", step: "channel", isWaitingForNode: false };
+  const moved = 1900n * SHANNONS_PER_CKB;
+
+  it("shows what the closed channels held while no channel is ready", () => {
+    const merging: SetupState = { ...WORKING, isMerging: true, carriedShannons: moved };
+    expect(shownBalance(undefined, merging)).toBe(moved);
+    expect(shownBalance(0n, merging)).toBe(moved);
+  });
+
+  it("never counts the same funds twice while the old channel is still listed ready", () => {
+    const merging: SetupState = { ...WORKING, isMerging: true, carriedShannons: moved };
+    expect(shownBalance(moved, merging)).toBe(moved);
+  });
+
+  it("shows the channels' balance as it is outside a merge, or when the amount is not known", () => {
+    expect(shownBalance(42n, WORKING)).toBe(42n);
+    expect(shownBalance(undefined, { ...WORKING, isMerging: true })).toBeUndefined();
+    expect(shownBalance(42n, { kind: "idle" })).toBe(42n);
+  });
+});
+
 describe("the channel step", () => {
   const CHANNEL_RECORD: SetupRecord = { ...RECORD, step: "channel" };
 
@@ -778,16 +802,33 @@ describe("resuming after the app was reopened", () => {
     expect(setup.getState()).toMatchObject({ kind: "ready", channelId: CHANNEL_ID });
   });
 
-  it("shows the merge while the older channel closes", async () => {
+  it("shows the merge and the balance it moves, from the close until the new channel is ready", async () => {
+    const moved = 1900n * SHANNONS_PER_CKB;
     const fake = fakePorts({
       record: { ...RECORD, step: "channel" },
-      listings: [[channel(OLD_CHANNEL_ID, "ChannelReady")]],
+      listings: [[channel(OLD_CHANNEL_ID, "ChannelReady", { local_balance: moved })]],
     });
     const setup = createRedeemSetup(fake.ports);
-    const seen: unknown[] = [];
+    const seen: SetupState[] = [];
     setup.subscribe(() => seen.push(setup.getState()));
     await setup.resume();
-    expect(seen).toContainEqual(expect.objectContaining({ kind: "working", isMerging: true }));
+    const merging = seen.filter((state) => mergeView(state) !== undefined);
+    expect(merging.length).toBeGreaterThan(1);
+    expect(merging.map(mergeView)).toEqual(merging.map(() => ({ carriedShannons: moved })));
+    expect(seen.at(-1)).toMatchObject({ kind: "ready" });
+    expect(mergeView(setup.getState())).toBeUndefined();
+  });
+
+  it("still shows a merge it goes on with after a reload, without the moved amount", async () => {
+    const fake = fakePorts({
+      record: { ...RECORD, step: "channel", mergedChannelIds: [OLD_CHANNEL_ID] },
+      listings: [[channel(OLD_CHANNEL_ID, "Closed")]],
+    });
+    const setup = createRedeemSetup(fake.ports);
+    const seen: SetupState[] = [];
+    setup.subscribe(() => seen.push(setup.getState()));
+    await setup.resume();
+    expect(seen.map(mergeView)).toContainEqual({});
   });
 
   it("opens with what is on the key when the older channel's close is not confirmed in time", async () => {

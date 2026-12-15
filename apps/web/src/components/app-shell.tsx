@@ -14,6 +14,8 @@ import { formatCkbShort } from "#src/format-ckb-short.ts";
 import { useI18n } from "#src/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/i18n/messages.ts";
 import { channelFunds } from "#src/images/image-session.ts";
+import { shownBalance } from "#src/redeem/redeem-setup.ts";
+import { getPageRedeemSetup, useRedeemSetupState } from "#src/redeem/use-redeem-setup.ts";
 import type { NodeStatus as Status } from "#src/node/node-runtime.ts";
 import { useNodeStatus } from "#src/node/use-node-status.ts";
 import { NAV_ROUTES, routeHref } from "#src/routes.ts";
@@ -127,7 +129,8 @@ function BalancePill({
   readonly isCompact?: boolean;
 }): JSX.Element | null {
   const { t } = useI18n();
-  const shannons = balanceOf(status);
+  // A voucher joining the user's channel moves the balance in the background: it stays shown.
+  const shannons = shownBalance(balanceOf(status), useRedeemSetupState(getPageRedeemSetup()));
   if (shannons === undefined) return null;
   return (
     <a
