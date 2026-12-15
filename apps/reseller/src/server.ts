@@ -8,7 +8,12 @@ import {
   voucherRecordId,
 } from "@payasyouask/core";
 import { dashboardJson, type DashboardView } from "#src/dashboard.ts";
-import { renderDashboardPage, renderLoginPage, type BatchRow } from "#src/dashboard-page.ts";
+import {
+  formatUsdCents,
+  renderDashboardPage,
+  renderLoginPage,
+  type BatchRow,
+} from "#src/dashboard-page.ts";
 import {
   cookieValue,
   createLoginThrottle,
@@ -36,6 +41,11 @@ export type ResellerServerOptions = {
   readonly gift: (input: { code: string }) => Promise<MakeGiftResult>;
   /** Where each gift link stands; public, since only a holder of the link knows its code. */
   readonly giftStatus: (codes: readonly string[]) => readonly GiftStatus[];
+  /**
+   * The smallest value a voucher may be made with, in US cents, at the current rate: below it a
+   * voucher cannot pay its own channel deposit. Without it, or with no rate, any value is made.
+   */
+  readonly minVoucherUsdCents?: () => bigint | undefined;
   /** Without it, `/v1/redeem-credit` does not exist. */
   readonly redeemCredit?: RedeemCredit;
   readonly operatorToken: string;
@@ -103,6 +113,7 @@ const REFUSAL_STATUS: Readonly<Record<VoucherRedeemRefusalCode, number>> = {
   VOUCHER_UNKNOWN: 404,
   VOUCHER_USED: 409,
   VOUCHER_EXPIRED: 410,
+  VOUCHER_VALUE_TOO_SMALL: 422,
 };
 
 const REFUSAL_MESSAGE: Readonly<Record<VoucherRedeemRefusalCode, string>> = {
@@ -113,6 +124,8 @@ const REFUSAL_MESSAGE: Readonly<Record<VoucherRedeemRefusalCode, string>> = {
   VOUCHER_UNKNOWN: "This code was not issued by this reseller.",
   VOUCHER_USED: "This code was already used.",
   VOUCHER_EXPIRED: "This gift link has expired. Ask the person who sent it for a new one.",
+  VOUCHER_VALUE_TOO_SMALL:
+    "This voucher is worth too little to open a channel at today's rate. Nothing was sent; the code still works.",
 };
 
 const CREDIT_REFUSAL_STATUS: Readonly<Record<RedeemCreditRefusalCode, number>> = {
@@ -378,6 +391,15 @@ export function createResellerServer(options: ResellerServerOptions): Server {
         "The form was not filled in right. No voucher was made.",
       );
     }
+    const smallest = options.minVoucherUsdCents?.();
+    if (smallest !== undefined && value < smallest) {
+      return mintPage(
+        400,
+        "Nothing made",
+        `Each voucher must be worth at least ${formatUsdCents(smallest)} at the current rate, so it ` +
+          "can pay the user's 162 CKB channel deposit out of its own value. No voucher was made.",
+      );
+    }
     if (madeBatches.has(batch)) {
       return mintPage(
         409,
@@ -529,6 +551,13 @@ export function createResellerServer(options: ResellerServerOptions): Server {
       (typeof valueUsdCents === "string" || typeof valueUsdCents === "number") &&
       VALUE_PATTERN.test(value);
     if (typeof count !== "number" || !isValueShaped) return error(400, "BODY_INVALID");
+    const smallest = options.minVoucherUsdCents?.();
+    if (smallest !== undefined && BigInt(value) < smallest) {
+      return {
+        status: 400,
+        body: { error: "VOUCHER_VALUE_TOO_SMALL", minValueUsdCents: smallest.toString() },
+      };
+    }
     const result = await options.issue({ count, valueUsdCents: BigInt(value) });
     if ("refuse" in result) return error(400, result.refuse);
     logger.info("vouchers issued", {
@@ -606,12 +635,16 @@ export function createResellerServer(options: ResellerServerOptions): Server {
     if (path === "/dashboard") {
       if (method !== "GET") return error(405, "METHOD_NOT_ALLOWED");
       if (!isSignedIn(request)) return loginPage(200);
+      const minVoucher = options.minVoucherUsdCents?.();
       return {
         status: 200,
         body: undefined,
         html: renderDashboardPage(
           options.dashboard(),
-          { batchId: randomUUID().replaceAll("-", "") },
+          {
+            batchId: randomUUID().replaceAll("-", ""),
+            ...(minVoucher === undefined ? {} : { minValueUsdCents: minVoucher }),
+          },
           batchRows(),
         ),
         headers: PAGE_HEADERS,

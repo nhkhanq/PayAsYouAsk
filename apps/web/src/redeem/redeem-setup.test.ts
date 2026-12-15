@@ -505,12 +505,36 @@ describe("the transfer step", () => {
 describe("the channel step", () => {
   const CHANNEL_RECORD: SetupRecord = { ...RECORD, step: "channel" };
 
-  it("funds the channel with the transfer minus the fee headroom, never more", async () => {
-    const fake = fakePorts({ record: CHANNEL_RECORD, onChainShannons: 10_000n * SHANNONS_PER_CKB });
+  it("funds a first channel with the transfer minus the change cell it must leave", async () => {
+    const fake = fakePorts({ record: CHANNEL_RECORD, onChainShannons: AMOUNT_SHANNONS });
     await createRedeemSetup(fake.ports).resume();
     expect(fake.opens).toEqual([
       { fundingShannons: AMOUNT_SHANNONS - FUNDING_FEE_HEADROOM_SHANNONS },
     ]);
+  });
+
+  it("uses a change cell left by an earlier channel, so a later voucher funds in full", async () => {
+    const fake = fakePorts({
+      record: CHANNEL_RECORD,
+      onChainShannons: AMOUNT_SHANNONS + FUNDING_FEE_HEADROOM_SHANNONS,
+    });
+    await createRedeemSetup(fake.ports).resume();
+    expect(fake.opens).toEqual([{ fundingShannons: AMOUNT_SHANNONS }]);
+  });
+
+  it("uses part of a smaller leftover, always leaving one change cell", async () => {
+    const leftover = 30n * SHANNONS_PER_CKB;
+    const fake = fakePorts({ record: CHANNEL_RECORD, onChainShannons: AMOUNT_SHANNONS + leftover });
+    await createRedeemSetup(fake.ports).resume();
+    expect(fake.opens).toEqual([
+      { fundingShannons: AMOUNT_SHANNONS + leftover - FUNDING_FEE_HEADROOM_SHANNONS },
+    ]);
+  });
+
+  it("never funds more than the transfer, whatever else the node's key holds", async () => {
+    const fake = fakePorts({ record: CHANNEL_RECORD, onChainShannons: 10_000n * SHANNONS_PER_CKB });
+    await createRedeemSetup(fake.ports).resume();
+    expect(fake.opens).toEqual([{ fundingShannons: AMOUNT_SHANNONS }]);
   });
 
   it("refuses to open before the money is on the node's key", async () => {

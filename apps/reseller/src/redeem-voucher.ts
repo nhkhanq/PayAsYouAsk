@@ -171,6 +171,7 @@ export function createRedeemVoucher(options: RedeemVoucherOptions): RedeemVouche
     });
     if ("refuse" in amount) {
       store.release(id);
+      if (amount.refuse === "VOUCHER_VALUE_TOO_SMALL") return { refuse: amount.refuse };
       log.warn("no rate for a redemption", { refusal: amount.refuse });
       return { unavailable: "RATE_UNAVAILABLE" };
     }

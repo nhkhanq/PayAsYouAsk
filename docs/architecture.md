@@ -22,7 +22,8 @@ User node ── one-way channel (private, funded by the user's node) ──► 
 
 1. The user enters a single-use voucher code bought from a reseller.
 2. The app starts its in-page Fiber node and sends the node's CKB address to the reseller.
-3. The reseller sends the voucher's value, plus the channel reserve, to that address on CKB.
+3. The reseller sends the voucher's value to that address on CKB. The channel's 100 CKB reserve and a 62 CKB change cell
+   come out of that value as a deposit, returned when the user withdraws.
 4. The user's node opens a one-way channel to the reseller's node with that money. Money in a one-way channel can flow
    only from the user to the reseller, and whatever is not spent returns to the user when the channel closes.
 
@@ -122,13 +123,13 @@ through the user's only channel, the one to its reseller.
 
 ## Limits
 
-| Limit                                       | Why                                                                                            | What PayAsYouAsk does                              |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| iPhone browsers cannot run the in-page node | They lack the browser isolation the node needs                                                 | Vouchers become prepaid credit held by the service |
-| The first setup takes about two minutes     | Two confirmations on CKB: the voucher transfer, then the channel                               | The app can be tried meanwhile                     |
-| Each payment takes about two seconds        | A payment crosses one routing hop                                                              | The price and progress are shown                   |
-| A channel holds a 100 CKB reserve           | It pays for closing the channel                                                                | Included in every voucher and returned on close    |
-| The balance lives on the device             | The node's keys are in the browser                                                             | Key backup; small vouchers; withdraw by closing    |
-| The reseller and the service must be online | They take part in every payment                                                                | Several channels and monitoring                    |
-| Prices move with the CKB rate               | Prices are set in money and converted at quote time                                            | Each use shows its price before it is paid         |
-| Not offered everywhere                      | Paying for services with crypto is unlawful in some countries, including Vietnam and Indonesia | PayAsYouAsk is not offered there                   |
+| Limit                                       | Why                                                                                            | What PayAsYouAsk does                                  |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| iPhone browsers cannot run the in-page node | They lack the browser isolation the node needs                                                 | Vouchers become prepaid credit held by the service     |
+| The first setup takes about two minutes     | Two confirmations on CKB: the voucher transfer, then the channel                               | The app can be tried meanwhile                         |
+| Each payment takes about two seconds        | A payment crosses one routing hop                                                              | The price and progress are shown                       |
+| A channel holds a 100 CKB reserve           | It pays for closing the channel                                                                | Taken from the voucher as a deposit, returned on close |
+| The balance lives on the device             | The node's keys are in the browser                                                             | Key backup; small vouchers; withdraw by closing        |
+| The reseller and the service must be online | They take part in every payment                                                                | Several channels and monitoring                        |
+| Prices move with the CKB rate               | Prices are set in money and converted at quote time                                            | Each use shows its price before it is paid             |
+| Not offered everywhere                      | Paying for services with crypto is unlawful in some countries, including Vietnam and Indonesia | PayAsYouAsk is not offered there                       |

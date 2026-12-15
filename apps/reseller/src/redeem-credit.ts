@@ -32,7 +32,10 @@ const MAX_FEE_RATE_PER_THOUSAND = 1n;
 const PAYMENT_NOT_FOUND_PATTERN = /not found/i;
 
 export type RedeemCreditRefusalCode =
-  | Exclude<VoucherRedeemRefusalCode, "ADDRESS_INVALID" | "ADDRESS_NETWORK_MISMATCH">
+  | Exclude<
+      VoucherRedeemRefusalCode,
+      "ADDRESS_INVALID" | "ADDRESS_NETWORK_MISMATCH" | "VOUCHER_VALUE_TOO_SMALL"
+    >
   | "ACCOUNT_INVALID"
   | "CREDIT_CAP_REACHED"
   | "CREDIT_VALUE_INVALID"

@@ -378,6 +378,8 @@ export const en = {
   "images.saveVideo": "Save video",
   "wallet.title": "Wallet",
   "wallet.balanceLabel": "In your channel",
+  "wallet.depositNote":
+    "Your channel keeps a 100 CKB deposit and your wallet 62 CKB for fees. Both come back when you withdraw.",
   "wallet.noBalance": "No balance yet",
   "wallet.noBalanceHint": "Redeem a voucher to start. The first setup takes about two minutes.",
   "wallet.id": "Wallet {id}",
@@ -442,7 +444,7 @@ export const en = {
   "withdraw.addressPlaceholder": "ckt1…",
   "withdraw.submit": "Withdraw",
   "withdraw.amount":
-    "You receive everything in your channel, {amount}, minus a small closing fee. A channel is closed whole: Fiber cannot take out only part of it. To keep using AI afterwards, add funds again.",
+    "You receive everything in your channel, {amount}, deposit included, minus a small closing fee. A channel is closed whole: Fiber cannot take out only part of it. To keep using AI afterwards, add funds again.",
   "withdraw.confirmTitle": "Close your channel and withdraw?",
   "withdraw.confirmBody":
     "{amount} in your channel goes to this address, minus a small closing fee. This cannot be undone.",
@@ -618,6 +620,8 @@ export const en = {
   "redeem.paused": "Paused while this tab is in the background. Come back to continue.",
   "redeem.ready": "Redeemed! {amount} is in your channel.",
   "redeem.readyNoAmount": "Redeemed! Your balance is in your channel.",
+  "redeem.depositNote":
+    "Up to 162 CKB of a voucher is a deposit, not a fee: 100 CKB your channel keeps and 62 CKB your wallet keeps for fees. Both are yours and come back when you withdraw.",
   "redeem.rateSimulated": "The CKB price for this voucher is simulated on testnet.",
   "redeem.chatLink": "Keep using free tries in chat meanwhile",
   "redeem.retry": "Try again",
@@ -631,6 +635,8 @@ export const en = {
   "redeem.VOUCHER_UNKNOWN": "This reseller didn't issue this code. Check it, or ask your reseller.",
   "redeem.VOUCHER_USED": "Already redeemed. If it wasn't you, ask your reseller.",
   "redeem.VOUCHER_EXPIRED": "This gift has expired. Ask the sender for a new one.",
+  "redeem.VOUCHER_VALUE_TOO_SMALL":
+    "This voucher is worth too little to open a channel at today's rate. Nothing was sent; your code still works.",
   "redeem.ADDRESS_INVALID":
     "The reseller couldn't read your wallet's address. Nothing was sent and your code still " +
     "works: try again.",

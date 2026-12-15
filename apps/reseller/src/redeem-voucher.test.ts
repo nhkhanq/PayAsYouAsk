@@ -32,8 +32,8 @@ const ADDRESS_A = "ckt1qyqaddressa";
 const ADDRESS_B = "ckt1qyqaddressb";
 const MAINNET_ADDRESS = "ckb1qyqaddressa";
 const SIMULATED_RATE = 100_000n;
-// 10 cents at the simulated rate (100 CKB), the 100 CKB reserve and the 62 CKB change cell.
-const TEN_CENTS_SHANNONS = 26_200_000_000n;
+// Two dollars at the simulated rate: 2000 CKB, the deposit included, nothing added.
+const TWO_DOLLARS_SHANNONS = 200_000_000_000n;
 
 type Setup = {
   readonly wallet: FakeVoucherWallet;
@@ -81,7 +81,7 @@ function setup(
     pollIntervalMs: 1,
     now: options.now ?? (() => 5000),
   });
-  const issue = async (valueUsdCents = 10n): Promise<string> => {
+  const issue = async (valueUsdCents = 200n): Promise<string> => {
     const code = formatVoucherCode(new Uint8Array(randomBytes(VOUCHER_BYTES)));
     await store.add([{ id: idOf(code), valueUsdCents, issuedAtMs: 1000 }]);
     return code;
@@ -109,12 +109,14 @@ describe("redeeming a voucher", () => {
     expect(result).toEqual({
       confirmed: {
         txHash: `0x${"01".repeat(32)}`,
-        amountShannons: TEN_CENTS_SHANNONS,
+        amountShannons: TWO_DOLLARS_SHANNONS,
         reserveShannons: 10_000_000_000n,
-        valueUsdCents: 10n,
+        valueUsdCents: 200n,
       },
     });
-    expect(wallet.prepared).toEqual([{ toAddress: ADDRESS_A, amountShannons: TEN_CENTS_SHANNONS }]);
+    expect(wallet.prepared).toEqual([
+      { toAddress: ADDRESS_A, amountShannons: TWO_DOLLARS_SHANNONS },
+    ]);
     expect(wallet.broadcasts).toHaveLength(1);
     expect(store.get(idOf(code))?.state).toBe("redeemed");
   });
@@ -357,6 +359,16 @@ describe("a transfer that was never sent", () => {
     expect(wallet.prepared).toHaveLength(0);
     expect(store.get(idOf(code))?.state).toBe("issued");
   });
+
+  it("refuses a voucher worth less than five deposits, sending nothing; the code stays", async () => {
+    const { wallet, store, redeem, issue } = setup();
+    const code = await issue(80n);
+    expect(await redeem({ code, address: ADDRESS_A })).toEqual({
+      refuse: "VOUCHER_VALUE_TOO_SMALL",
+    });
+    expect(wallet.prepared).toHaveLength(0);
+    expect(store.get(idOf(code))?.state).toBe("issued");
+  });
 });
 
 describe("an unexpected failure before any broadcast", () => {
@@ -443,9 +455,11 @@ describe("redeeming a gift code", () => {
   it("pays the voucher's value plus the reserve once, and the voucher is redeemed", async () => {
     const { wallet, store, redeem, code, giftCode } = await giftSetup();
     expect(await redeem({ code: giftCode, address: ADDRESS_A })).toMatchObject({
-      confirmed: { amountShannons: TEN_CENTS_SHANNONS, valueUsdCents: 10n },
+      confirmed: { amountShannons: TWO_DOLLARS_SHANNONS, valueUsdCents: 200n },
     });
-    expect(wallet.prepared).toEqual([{ toAddress: ADDRESS_A, amountShannons: TEN_CENTS_SHANNONS }]);
+    expect(wallet.prepared).toEqual([
+      { toAddress: ADDRESS_A, amountShannons: TWO_DOLLARS_SHANNONS },
+    ]);
     expect(store.get(idOf(code))?.state).toBe("redeemed");
   });
 

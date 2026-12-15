@@ -404,9 +404,14 @@ export function WalletScreen({
             <p className={styles.cardHint}>{t("wallet.noBalanceHint")}</p>
           </>
         ) : (
-          <p className={styles.cardAmount} data-wallet-balance="">
-            <AmountParts text={formatCkb(balance)} />
-          </p>
+          <>
+            <p className={styles.cardAmount} data-wallet-balance="">
+              <AmountParts text={formatCkb(balance)} />
+            </p>
+            <p className={styles.cardHint} data-deposit-note="">
+              {t("wallet.depositNote")}
+            </p>
+          </>
         )}
         {nodeId !== undefined && (
           <p className={styles.cardId} translate="no">

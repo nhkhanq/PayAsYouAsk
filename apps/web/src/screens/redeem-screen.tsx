@@ -338,6 +338,9 @@ function SetupResult(props: {
               ? t("redeem.readyNoAmount")
               : t("redeem.ready", { amount: formatCkb(state.balanceShannons) })}
           </p>
+          <p className={styles.note} data-deposit-note="">
+            {t("redeem.depositNote")}
+          </p>
           {simulated}
         </Result>
       );

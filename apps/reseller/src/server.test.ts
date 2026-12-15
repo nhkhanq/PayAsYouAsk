@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { formatVoucherCode, VOUCHER_BYTES } from "@payasyouask/core";
+import { formatVoucherCode, minimumVoucherUsdCents, VOUCHER_BYTES } from "@payasyouask/core";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RecycleReport, RecyclerState } from "#src/channel-recycler.ts";
 import { buildDashboard } from "#src/dashboard.ts";
@@ -125,6 +125,7 @@ async function startKit(
         store,
       }),
     giftStatus: (codes) => checkGifts({ codes, store, nowMs: now() }),
+    minVoucherUsdCents: () => minimumVoucherUsdCents(100_000n),
     ...(redeemCredit === undefined ? {} : { redeemCredit }),
     operatorToken: OPERATOR_TOKEN,
     appOrigin: APP_ORIGIN,
@@ -170,7 +171,7 @@ const post = (url: string, body: unknown, headers: Record<string, string> = {}) 
 async function issue(url: string, count: number): Promise<string[]> {
   const response = await post(
     `${url}/v1/vouchers`,
-    { count, valueUsdCents: "10" },
+    { count, valueUsdCents: "200" },
     { authorization: `Bearer ${OPERATOR_TOKEN}` },
   );
   expect(response.status).toBe(201);
@@ -207,7 +208,7 @@ describe("POST /v1/vouchers", () => {
     const { url } = await startKit();
     const response = await post(
       `${url}/v1/vouchers`,
-      { count: 101, valueUsdCents: "10" },
+      { count: 101, valueUsdCents: "200" },
       { authorization: `Bearer ${OPERATOR_TOKEN}` },
     );
     expect(response.status).toBe(400);
@@ -224,9 +225,9 @@ describe("POST /v1/redeem", () => {
     expect(await response.json()).toEqual({
       status: "confirmed",
       txHash: `0x${"01".repeat(32)}`,
-      amountShannons: "26200000000",
+      amountShannons: "200000000000",
       reserveShannons: "10000000000",
-      valueUsdCents: "10",
+      valueUsdCents: "200",
       rateSimulated: true,
     });
   });
@@ -451,7 +452,7 @@ describe("GET /dashboard and /v1/dashboard", () => {
     const { url, store, lines } = await startKit(() => Promise.resolve());
     const issued = await post(
       `${url}/v1/vouchers`,
-      { count: 1, valueUsdCents: "10" },
+      { count: 1, valueUsdCents: "200" },
       { authorization: `Bearer ${OPERATOR_TOKEN}` },
     );
     const { vouchers } = (await issued.json()) as {
@@ -581,6 +582,29 @@ describe("POST /dashboard/vouchers", () => {
     expect((await mint(url, { ...form, valueUsd: "100.01" })).status).toBe(400);
     expect((await mint(url, { ...form, count: "101" })).status).toBe(400);
     expect(store.list()).toHaveLength(0);
+  });
+
+  it("refuses vouchers worth less than the smallest that redeems at the rate, and says it", async () => {
+    const { url, store } = await startKit(IN_MEMORY);
+    const response = await mint(url, { batch: BATCH, count: "1", valueUsd: "0.80" });
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("at least $0.81");
+    expect(store.list()).toHaveLength(0);
+    expect(
+      (
+        await post(
+          `${url}/v1/vouchers`,
+          { count: 1, valueUsdCents: "80" },
+          { authorization: `Bearer ${OPERATOR_TOKEN}` },
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  it("names the smallest voucher on the form", async () => {
+    const { url } = await startKit(IN_MEMORY);
+    const html = await (await fetch(`${url}/dashboard`, { headers: await sessionOf(url) })).text();
+    expect(html).toContain("At least $0.81 each");
   });
 });
 

@@ -112,10 +112,15 @@ readable by its owner only. The kit reads it once at start and never logs it.
 SHA-256 of each code's bytes, never the code.
 
 `POST /v1/redeem`: body `{ "code": "PAYA-...", "address": "ckt1..." }`, the address of the user's node. The kit pays
-the voucher's value converted to CKB (rounded up), plus the 100 CKB reserve a one-way channel keeps on the opener's side
-and returns at close, plus 62 CKB that the user's node keeps back as the change cell of its funding transaction (a cell
-holds at least 61 CKB; with less left over, the node cannot build that transaction). The change stays on the user's key
-and returns with the withdrawal. Amounts in answers are strings of shannons.
+the voucher's value converted to CKB (rounded up), and nothing more. Out of it the user's node keeps a deposit: the
+100 CKB reserve a one-way channel keeps on the opener's side, and 62 CKB left as the change cell of its funding
+transaction (a cell holds at least 61 CKB; with less left over, the node cannot build that transaction). Both are the
+user's and come back with the withdrawal, so the reseller adds neither: added, every voucher would hand out 162 CKB more
+than was paid for, which buying and withdrawing small vouchers would turn into a profit. A later voucher reuses the change
+cell, so only the first keeps back all 162 CKB. A voucher worth less than five deposits (810 CKB at the rate) answers
+`422 VOUCHER_VALUE_TOO_SMALL` and sends nothing; the dashboard does not make vouchers below that value at the current
+rate, and `POST /v1/vouchers` refuses them with `400 VOUCHER_VALUE_TOO_SMALL` and `minValueUsdCents`. Amounts in answers
+are strings of shannons.
 
 | Status | Body                                                 | Meaning                                          |
 | ------ | ---------------------------------------------------- | ------------------------------------------------ |

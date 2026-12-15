@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { minimumVoucherUsdCents } from "@payasyouask/core";
 import { createFiberRpcClient, createUserChannelOps } from "@payasyouask/fiber";
 import {
   createCccVoucherWallet,
@@ -189,6 +190,7 @@ async function main(): Promise<void> {
         store,
       }),
     giftStatus: (codes) => checkGifts({ codes, store, nowMs: Date.now() }),
+    minVoucherUsdCents: () => minimumVoucherUsdCents(config.ckbRateMicroUsdCentsPerCkb),
     operatorToken: config.operatorToken,
     ...(config.appOrigin === undefined ? {} : { appOrigin: config.appOrigin }),
     isRateSimulated: config.isRateSimulated,

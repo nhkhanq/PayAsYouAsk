@@ -426,7 +426,13 @@ export const MINT_VALUE_USD_DEFAULT = "2.00";
 // Relative, so the form also works where a proxy serves the kit under a prefix (/reseller).
 // The batch id makes a resubmitted form (a reload, a double click) answer "already made"
 // instead of making a second batch.
-function mintForm(batchId: string): string {
+function mintForm(batchId: string, minValueUsdCents: bigint | undefined): string {
+  const smallest =
+    minValueUsdCents === undefined
+      ? ""
+      : `At least ${formatUsdCents(minValueUsdCents)} each at the current rate: a voucher pays the ` +
+        "162 CKB deposit of the user's first channel out of its own value, so it must be worth " +
+        "five such deposits. ";
   return [
     `<section aria-labelledby="mint"><div class="section-head"><h2 id="mint">Make vouchers</h2></div>`,
     '<div class="panel"><form class="mint" method="post" action="dashboard/vouchers">',
@@ -437,6 +443,9 @@ function mintForm(batchId: string): string {
       `pattern="\\d{1,3}(\\.\\d{1,2})?" value="${MINT_VALUE_USD_DEFAULT}" required></label>`,
     `<button type="submit">${icon("ticket")}Make vouchers</button>`,
     "</form>",
+    `<p class="note mint-note">${escapeHtml(smallest)}The next page shows each code with a QR ` +
+      "code to scan. Print it or save it as a PDF; the batch stays below, sealed with your operator " +
+      "token, to open again.</p>",
     "</div></section>",
   ].join("");
 }
@@ -482,7 +491,7 @@ function batchTable(batches: readonly BatchRow[]): string {
 /** Every value is escaped. */
 export function renderDashboardPage(
   view: DashboardView,
-  mint?: { readonly batchId: string },
+  mint?: { readonly batchId: string; readonly minValueUsdCents?: bigint },
   batches?: readonly BatchRow[],
 ): string {
   const status = nodeStatus(view);
@@ -497,7 +506,7 @@ export function renderDashboardPage(
       view.gifts === undefined
         ? ""
         : section("gifts", "Gift links", `<div class="cards">${giftCards(view.gifts)}</div>`),
-      mint === undefined ? "" : mintForm(mint.batchId),
+      mint === undefined ? "" : mintForm(mint.batchId, mint.minValueUsdCents),
       batches === undefined ? "" : section("batches", "Voucher batches", batchTable(batches)),
       section("channels", "Channels", `<div class="cards">${channelCards(view)}</div>`),
       section(
@@ -519,6 +528,7 @@ export function renderLoginPage(error?: string): string {
       '<div class="login"><form class="panel" method="post" action="dashboard/login">',
       brand(true),
       "<h1>Sign in</h1>",
+      '<p class="status">Use the operator token from this kit\'s settings (OPERATOR_TOKEN).</p>',
       error === undefined ? "" : notice("fail", error, "alert"),
       `<label class="field">Operator token<input name="token" type="password" autocomplete="current-password" required autofocus></label>`,
       `<button type="submit">${icon("login", true)}Sign in</button>`,

@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { VOUCHER_BYTES, VoucherInputError } from "#src/voucher-code.ts";
 import {
   CHANGE_CELL_ALLOWANCE_SHANNONS,
+  MIN_REDEMPTION_SHANNONS,
+  minimumVoucherUsdCents,
   ONE_WAY_CHANNEL_RESERVE_SHANNONS,
   redemptionAmountShannons,
+  SETUP_DEPOSIT_SHANNONS,
   VOUCHER_REDEEM_REFUSAL_CODES,
   voucherRecordId,
 } from "#src/voucher-redemption.ts";
@@ -12,21 +15,38 @@ const SIMULATED_RATE = 100_000n;
 const BYTES = Uint8Array.from({ length: VOUCHER_BYTES }, (_, index) => index);
 
 describe("redemptionAmountShannons", () => {
-  it("adds the 100 CKB reserve and the 62 CKB change cell to the value at the rate", () => {
+  it("sends the value at the rate and nothing more: the deposit comes out of it", () => {
     expect(ONE_WAY_CHANNEL_RESERVE_SHANNONS).toBe(10_000_000_000n);
     expect(CHANGE_CELL_ALLOWANCE_SHANNONS).toBe(6_200_000_000n);
+    expect(SETUP_DEPOSIT_SHANNONS).toBe(16_200_000_000n);
+    // 301 cents at 0.3 cent per CKB is 1003.333... CKB.
     expect(
-      redemptionAmountShannons({ valueUsdCents: 10n, ckbRateMicroUsdCentsPerCkb: SIMULATED_RATE }),
-    ).toEqual({ ok: 26_200_000_000n });
+      redemptionAmountShannons({ valueUsdCents: 200n, ckbRateMicroUsdCentsPerCkb: SIMULATED_RATE }),
+    ).toEqual({ ok: 200_000_000_000n });
   });
 
   it("rounds the converted value up so the user is never underpaid", () => {
-    // 1 cent at 0.3 cent per CKB is 3.333... CKB.
     expect(
-      redemptionAmountShannons({ valueUsdCents: 1n, ckbRateMicroUsdCentsPerCkb: 300_000n }),
-    ).toEqual({
-      ok: 333_333_334n + ONE_WAY_CHANNEL_RESERVE_SHANNONS + CHANGE_CELL_ALLOWANCE_SHANNONS,
-    });
+      redemptionAmountShannons({ valueUsdCents: 301n, ckbRateMicroUsdCentsPerCkb: 300_000n }),
+    ).toEqual({ ok: 100_333_333_334n });
+  });
+
+  it("refuses a value below five deposits, so the deposit stays a small part of it", () => {
+    expect(MIN_REDEMPTION_SHANNONS).toBe(5n * SETUP_DEPOSIT_SHANNONS);
+    expect(
+      redemptionAmountShannons({ valueUsdCents: 80n, ckbRateMicroUsdCentsPerCkb: SIMULATED_RATE }),
+    ).toEqual({ refuse: "VOUCHER_VALUE_TOO_SMALL" });
+    expect(
+      redemptionAmountShannons({ valueUsdCents: 81n, ckbRateMicroUsdCentsPerCkb: SIMULATED_RATE }),
+    ).toEqual({ ok: MIN_REDEMPTION_SHANNONS });
+  });
+
+  it("names the smallest voucher in cents at a rate, rounded up", () => {
+    expect(minimumVoucherUsdCents(SIMULATED_RATE)).toBe(81n);
+    expect(minimumVoucherUsdCents(300_000n)).toBe(243n);
+    expect(minimumVoucherUsdCents(333_333n)).toBe(270n);
+    expect(minimumVoucherUsdCents(undefined)).toBeUndefined();
+    expect(minimumVoucherUsdCents(0n)).toBeUndefined();
   });
 
   it("refuses a missing or non-positive rate", () => {
@@ -82,6 +102,7 @@ describe("VOUCHER_REDEEM_REFUSAL_CODES", () => {
         "VOUCHER_FORMAT_INVALID",
         "VOUCHER_UNKNOWN",
         "VOUCHER_USED",
+        "VOUCHER_VALUE_TOO_SMALL",
       ].sort(),
     );
     expect(new Set(VOUCHER_REDEEM_REFUSAL_CODES).size).toBe(VOUCHER_REDEEM_REFUSAL_CODES.length);

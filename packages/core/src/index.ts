@@ -79,6 +79,9 @@ export {
 } from "#src/voucher-code.ts";
 export {
   CHANGE_CELL_ALLOWANCE_SHANNONS,
+  MIN_REDEMPTION_SHANNONS,
+  minimumVoucherUsdCents,
+  SETUP_DEPOSIT_SHANNONS,
   ONE_WAY_CHANNEL_RESERVE_SHANNONS,
   REDEMPTION_AMOUNT_REFUSAL_CODES,
   redemptionAmountShannons,

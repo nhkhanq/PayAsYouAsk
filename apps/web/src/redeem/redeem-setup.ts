@@ -560,6 +560,13 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
       refuse("channel", "SETUP_FUNDS_NOT_ARRIVED", transfer);
       return;
     }
+    // A change cell left by an earlier channel is the user's and is used, so only one is ever
+    // kept: a later voucher then funds its channel in full. Never more than the transfer, so
+    // other funds on the key stay there.
+    const usable = funds.lastObserved - FUNDING_FEE_HEADROOM_SHANNONS;
+    const cap = record.amountShannons;
+    const opened = usable > cap ? cap : usable;
+    const funding = opened > fundingShannons ? opened : fundingShannons;
     // Saved before the open and never skipped: after a reload the new channel is found by it.
     const opening = withoutChannelId({
       ...record,
@@ -574,7 +581,7 @@ export function createRedeemSetup(ports: RedeemSetupPorts): RedeemSetup {
         ops.openOneWayChannel({
           resellerPubkey,
           resellerAddress,
-          fundingShannons,
+          fundingShannons: funding,
           minFundingShannons: MIN_FUNDING_SHANNONS,
         }),
         signal,
