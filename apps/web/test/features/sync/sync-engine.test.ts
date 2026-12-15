@@ -1,6 +1,6 @@
 import { syncKeysOf } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
-import { createMemoryBuilderStore } from "#src/features/build/builder-store.ts";
+import { createMemoryBuilderStore } from "#src/features/app-builder/builder-store.ts";
 import type { SyncedStore } from "#src/features/chat/chat-history.ts";
 import type { SyncedIds } from "#src/features/sync/snapshot.ts";
 import { createSyncEngine, type SyncPorts } from "#src/features/sync/sync-engine.ts";

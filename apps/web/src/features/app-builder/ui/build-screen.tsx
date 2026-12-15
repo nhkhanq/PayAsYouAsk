@@ -1,6 +1,10 @@
 import { Alert } from "antd";
 import { type JSX, useEffect } from "react";
-import { getPageBuilder, type PageBuilder, usePageBuilderView } from "#src/features/build/page-builder.ts";
+import {
+  getPageBuilder,
+  type PageBuilder,
+  usePageBuilderView,
+} from "#src/features/app-builder/page-builder.ts";
 import type { ChatSession } from "#src/features/chat/chat-session.ts";
 import type { QuoteView } from "#src/shared/api/quote-view.ts";
 import { getPageChatSession, useChatSessionState } from "#src/features/chat/use-chat-session.ts";
@@ -8,10 +12,10 @@ import { PageHeader } from "#src/shared/ui/page-header.tsx";
 import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import { useNodeStatus } from "#src/shared/node/use-node-status.ts";
-import styles from "#src/features/build/ui/build-screen.module.css";
+import styles from "#src/features/app-builder/ui/build-screen.module.css";
 import { hasHandoff } from "#src/features/workspaces/handoff.ts";
-import { AppWorkspace } from "#src/features/build/ui/app-workspace.tsx";
-import { type BuilderProps, StartView } from "#src/features/build/ui/start-view.tsx";
+import { AppWorkspace } from "#src/features/app-builder/ui/app-workspace.tsx";
+import { type BuilderProps, StartView } from "#src/features/app-builder/ui/start-view.tsx";
 
 type BuildScreenProps = {
   readonly builder?: PageBuilder;

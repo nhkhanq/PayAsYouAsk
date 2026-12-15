@@ -1,6 +1,6 @@
 // Sucrase checks no types, so a type error never stops an app that would run.
 import { transform } from "sucrase";
-import { ENTRY_FILE, orderedPaths, type ProjectFiles } from "#src/features/build/project.ts";
+import { ENTRY_FILE, orderedPaths, type ProjectFiles } from "#src/features/app-builder/project.ts";
 
 /** Bare, so a data: module can import it. */
 export const PROJECT_PREFIX = "~app/";

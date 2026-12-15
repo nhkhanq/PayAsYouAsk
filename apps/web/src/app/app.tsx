@@ -14,7 +14,7 @@ import { useNodeStatus } from "#src/shared/node/use-node-status.ts";
 import type { RouteId } from "#src/shared/routes.ts";
 import { AgentScreen } from "#src/features/agent/ui/agent-screen.tsx";
 import { ApiScreen } from "#src/features/developers/ui/api-screen.tsx";
-import { BuildScreen } from "#src/features/build/ui/build-screen.tsx";
+import { BuildScreen } from "#src/features/app-builder/ui/build-screen.tsx";
 import { ChatScreen } from "#src/features/chat/ui/chat-screen.tsx";
 import { CreditChatScreen } from "#src/features/credit/ui/credit-chat-screen.tsx";
 import { CreditImagesScreen } from "#src/features/credit/ui/credit-images-screen.tsx";

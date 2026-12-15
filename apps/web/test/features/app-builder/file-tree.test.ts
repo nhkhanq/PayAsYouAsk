@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileTree } from "#src/features/build/file-tree.ts";
+import { fileTree } from "#src/features/app-builder/file-tree.ts";
 
 describe("fileTree", () => {
   it("nests files in their folders, folders first and each level sorted", () => {

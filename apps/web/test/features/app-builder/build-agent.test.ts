@@ -1,9 +1,23 @@
 import { APP_PROMPT_MAX_BYTES, PROMPT_MAX_BYTES, promptByteLength } from "@payasyouask/core";
 import { describe, expect, it } from "vitest";
 import type { AgentAnswer } from "#src/features/agent/agent-run.ts";
-import { BUILD_REQUEST_MAX_LENGTH, fitFiles, parseBuildPlan, planPrompt } from "#src/features/build/build-prompts.ts";
-import { buildApp, changeApp, filesLeft, MAX_FIX_STEPS, resumeBuild, type BuildKind, type BuildPorts, type BuildState } from "#src/features/build/build-agent.ts";
-import type { ProjectFiles } from "#src/features/build/project.ts";
+import {
+  BUILD_REQUEST_MAX_LENGTH,
+  fitFiles,
+  parseBuildPlan,
+  planPrompt,
+} from "#src/features/app-builder/build-prompts.ts";
+import {
+  buildApp,
+  changeApp,
+  filesLeft,
+  MAX_FIX_STEPS,
+  resumeBuild,
+  type BuildKind,
+  type BuildPorts,
+  type BuildState,
+} from "#src/features/app-builder/build-agent.ts";
+import type { ProjectFiles } from "#src/features/app-builder/project.ts";
 
 const PLAN_COST = 1_000n;
 const CODE_COST = 10_000n;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shareApp } from "#src/features/build/share-client.ts";
+import { shareApp } from "#src/features/app-builder/share-client.ts";
 import type { FetchFn } from "#src/shared/api/reseller-client.ts";
 
 const ORIGIN = "https://app.example";

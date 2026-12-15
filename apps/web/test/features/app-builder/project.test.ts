@@ -6,7 +6,7 @@ import {
   normalizePath,
   parseFileBlocks,
   projectBytes,
-} from "#src/features/build/project.ts";
+} from "#src/features/app-builder/project.ts";
 
 describe("normalizePath", () => {
   it("keeps plain relative paths of the file kinds a project holds", () => {

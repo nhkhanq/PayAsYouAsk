@@ -1,7 +1,7 @@
 import { syncKeysOf } from "@payasyouask/core";
 import { useSyncExternalStore } from "react";
 import { getPageDocumentStore } from "#src/features/agent/agent-documents.ts";
-import { getPageBuilderStore } from "#src/features/build/page-builder.ts";
+import { getPageBuilderStore } from "#src/features/app-builder/page-builder.ts";
 import { getPageChatHistory } from "#src/features/chat/chat-history.ts";
 import { SERVICE_PROXY_PATH } from "#src/shared/api/service-config.ts";
 import { getPageNodeStore } from "#src/shared/node/node-runtime.ts";

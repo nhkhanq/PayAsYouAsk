@@ -1,7 +1,29 @@
-import type { AgentAnswer, AgentStepStatus, AgentStopReason } from "#src/features/agent/agent-run.ts";
-import { applyChanges, parseFileBlocks, type ProjectFiles } from "#src/features/build/project.ts";
-import { type PlannedFile, type PlannedPackage, SCAFFOLD_PATHS, scaffoldOf } from "#src/features/build/app-scaffold.ts";
-import { BUILD_REQUEST_MAX_LENGTH, continuedAnswer, continuePrompt, editPrompt, fixPrompt, parseBuildPlan, planPrompt, writePrompt } from "#src/features/build/build-prompts.ts";
+import type {
+  AgentAnswer,
+  AgentStepStatus,
+  AgentStopReason,
+} from "#src/features/agent/agent-run.ts";
+import {
+  applyChanges,
+  parseFileBlocks,
+  type ProjectFiles,
+} from "#src/features/app-builder/project.ts";
+import {
+  type PlannedFile,
+  type PlannedPackage,
+  SCAFFOLD_PATHS,
+  scaffoldOf,
+} from "#src/features/app-builder/app-scaffold.ts";
+import {
+  BUILD_REQUEST_MAX_LENGTH,
+  continuedAnswer,
+  continuePrompt,
+  editPrompt,
+  fixPrompt,
+  parseBuildPlan,
+  planPrompt,
+  writePrompt,
+} from "#src/features/app-builder/build-prompts.ts";
 
 /** Every step but the plan carries code and is sold as an app use. */
 export type BuildKind = "plan" | "code";

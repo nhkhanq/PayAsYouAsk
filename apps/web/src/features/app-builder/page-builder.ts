@@ -1,7 +1,18 @@
 // Kept outside React, so leaving the screen never stops a step being paid.
 import { useSyncExternalStore } from "react";
 import { askSession, type WhenWalletReady } from "#src/features/agent/page-agent.ts";
-import { buildApp, changeApp, estimateBuild, filesLeft, resumeBuild, type BuildInput, type BuildKind, type BuildPorts, type BuildState, type ChangeInput } from "#src/features/build/build-agent.ts";
+import {
+  buildApp,
+  changeApp,
+  estimateBuild,
+  filesLeft,
+  resumeBuild,
+  type BuildInput,
+  type BuildKind,
+  type BuildPorts,
+  type BuildState,
+  type ChangeInput,
+} from "#src/features/app-builder/build-agent.ts";
 import {
   createIndexedDbBuilderStore,
   createMemoryBuilderStore,
@@ -9,11 +20,11 @@ import {
   type BuilderStore,
   type ProjectSummary,
   type SavedProject,
-} from "#src/features/build/builder-store.ts";
-import { bundleProject } from "#src/features/build/bundle.ts";
-import { checkInPagePreview } from "#src/features/build/preview-host.ts";
-import type { ProjectFiles } from "#src/features/build/project.ts";
-import { shareApp, type ShareResult } from "#src/features/build/share-client.ts";
+} from "#src/features/app-builder/builder-store.ts";
+import { bundleProject } from "#src/features/app-builder/bundle.ts";
+import { checkInPagePreview } from "#src/features/app-builder/preview-host.ts";
+import type { ProjectFiles } from "#src/features/app-builder/project.ts";
+import { shareApp, type ShareResult } from "#src/features/app-builder/share-client.ts";
 import type { ChatSession } from "#src/features/chat/chat-session.ts";
 import type { QuoteView } from "#src/shared/api/quote-view.ts";
 import { AUTO_MODEL, baseModelOf, type ChatQuote } from "#src/shared/api/service-client.ts";

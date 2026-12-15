@@ -22,48 +22,25 @@ enforces free tries and daily budget caps.
 
 ## Contents
 
-| Module                                        | What                                                                                         |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `src/main.ts`                                 | Entry point: reads the configuration, starts the HTTP server                                 |
-| `src/config.ts`                               | Reads and validates the environment; a bad value stops the start                             |
-| `src/logging/logger.ts`                       | JSON log lines with every secret value redacted                                              |
-| `src/payments/node-probe.ts`                  | Asks the Fiber node for `node_info`: reachable, unreachable or unknown                       |
-| `src/http/server.ts`                          | HTTP server: health, chat, image and tool routes, a request id per response                  |
-| `src/payments/f402-gate.ts`                   | Issues the `402` challenge and serves a paid token once                                      |
-| `src/payments/invoice-node.ts`                | SHA-256 invoices and hold invoices on the service's node: create, read, settle, cancel       |
-| `src/media/image-jobs.ts`                     | Image holds: watch, generate, settle on delivery, cancel otherwise                           |
-| `src/chat/chat-provider.ts`                   | Chat provider interface, its error codes and the simulated provider                          |
-| `src/chat/openai-compatible-chat-provider.ts` | Streams one answer from an OpenAI-format chat completions endpoint over `fetch`              |
-| `src/chat/chat-gateway.ts`                    | Model to provider, retries before the first delta, the local output cap                      |
-| `src/chat/chat-models.ts`                     | Chat models: provider, model id, price and output cap; which are offered                     |
-| `src/chat/moderation.ts`                      | Moderation interface and the OpenAI-format `/moderations` check over `fetch`                 |
-| `src/media/image-generator.ts`                | Image generator interface and the simulated generator                                        |
-| `src/media/openrouter-video-generator.ts`     | Submits a video job, polls it, downloads and checks the MP4                                  |
-| `src/media/video-models.ts`                   | Video models: provider id, clip length, size, sound and price                                |
-| `src/payments/channel-routes.ts`              | Per reseller, which of its channels to the service carries chat and which carries holds      |
-| `src/pricing/quote.ts`                        | Price in millionths of a US dollar and output cap per model (simulated placeholders)         |
-| `src/pricing/quote-book.ts`                   | Quotes each model from the cached rate: price, fee estimate, validity                        |
-| `src/pricing/rate-source.ts`                  | Rate source interface, fallback chain with the last good reading, a fake for tests           |
-| `src/pricing/http-rate-source.ts`             | Reads a USD price per CKB from a JSON answer, with a timeout; failures give no reading       |
-| `src/usage/usage-ledger.ts`                   | Daily uses per model, free tries per device, reservations, caps (in memory)                  |
-| `src/usage/usage-store.ts`                    | Saves and loads the usage counts as one JSON file, written atomically                        |
-| `src/usage/usage-writer.ts`                   | Saves the counts in the background: changes within a second in one write, one at a time      |
-| `src/http/operator-view.ts`                   | The operator's report of uses per model per day                                              |
-| `src/payments/used-tokens.ts`                 | Tokens claimed or served; served ones saved to a JSON file until they expire                 |
-| `src/storage/share-store.ts`                  | Shared apps: size cap, expiry, a limit per client per hour, one file each written atomically |
-| `src/payments/pending-challenges.ts`          | Challenges already issued per `Idempotency-Key`, in memory                                   |
-| `src/credit/credit-ledger.ts`                 | Prepaid credit per account: balances, pending top-ups, held uses, history (in memory)        |
-| `src/credit/credit-store.ts`                  | Saves and loads the credit as one JSON file, synced and written atomically                   |
-| `src/credit/credit-topups.ts`                 | Issues a top-up invoice under the cap and credits it once the node reports it `Paid`         |
-| `src/credit/credit-spender.ts`                | Charges one use to credit at its table price, only once it is served                         |
-| `src/tools/tools.ts`                          | Paid tools for agents: input checks before the charge, the call once paid                    |
-| `src/tools/safe-fetch.ts`                     | Fetches a public page only: every address checked, redirects followed by hand                |
-| `src/tools/page-text.ts`                      | The readable text and title of a fetched page                                                |
-| `smoke/f402-smoke.ts`                         | Devnet test: one real payment unlocks exactly one request                                    |
-| `smoke/image-hold-smoke.ts`                   | Real-node test: holds pinned to the hold channel; delivered, failed and stuck images         |
-| `smoke/chat-provider-smoke.ts`                | Manual test against the real provider: a streamed answer and a cut at a small cap            |
-| `smoke/video-provider-smoke.ts`               | Manual test: one real clip and what the provider billed                                      |
-| `test/package-manifest.test.ts`               | Checks that dependencies are exact and stay server-side                                      |
+| Folder                         | What                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| `src/main.ts`, `src/config.ts` | Starts the service; reads and validates the environment                  |
+| `src/startup`                  | Wires the parts together, loads the saved state, stops cleanly           |
+| `src/http`                     | The server and one file per group of routes in `routes/`                 |
+| `src/payments`                 | The F402 gate, invoices, used tokens and the channels payers are sent to |
+| `src/credit`                   | Prepaid credit: balances, top-ups and what each use charges              |
+| `src/pricing`                  | The CKB rate and the price of each use                                   |
+| `src/catalog`                  | The models on sale, refreshed from OpenRouter                            |
+| `src/chat`                     | Chat models, their providers, retries and moderation                     |
+| `src/media`                    | Image and video models, and the holds that are settled on delivery       |
+| `src/tools`                    | Paid tools for agents: page fetch, summary and web search                |
+| `src/usage`                    | Daily caps, free tries and their saved counts                            |
+| `src/storage`                  | Shared apps and sealed sync snapshots on disk                            |
+| `src/logging`                  | JSON log lines with every secret value redacted                          |
+| `test`                         | Tests, in the same folders as `src`                                      |
+| `smoke`                        | Scripts run by hand against a real node or provider                      |
+
+A new route is a file in `src/http/routes` added to the list in `src/http/server.ts`.
 
 ## Configuration
 

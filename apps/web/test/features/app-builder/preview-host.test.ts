@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { PREVIEW_MESSAGE_SOURCE } from "#src/features/build/bundle.ts";
+import { PREVIEW_MESSAGE_SOURCE } from "#src/features/app-builder/bundle.ts";
 import {
   attachPreview,
   checkInPreview,
   PREVIEW_SHOW_TYPE,
   readPreviewMessage,
   type PreviewFrame,
-} from "#src/features/build/preview-host.ts";
+} from "#src/features/app-builder/preview-host.ts";
 
 function fakeHost() {
   const target = new EventTarget();

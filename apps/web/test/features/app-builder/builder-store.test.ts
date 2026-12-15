@@ -6,7 +6,7 @@ import {
   readSavedProject,
   withVersion,
   type SavedProject,
-} from "#src/features/build/builder-store.ts";
+} from "#src/features/app-builder/builder-store.ts";
 
 const PROJECT: SavedProject = {
   id: "p1",

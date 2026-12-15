@@ -1,5 +1,5 @@
 // Sandboxed without allow-same-origin: a built app cannot read this page's wallet or storage.
-import { PREVIEW_MESSAGE_SOURCE } from "#src/features/build/bundle.ts";
+import { PREVIEW_MESSAGE_SOURCE } from "#src/features/app-builder/bundle.ts";
 
 export const PREVIEW_PAGE = "/preview.html";
 export const PREVIEW_SANDBOX =

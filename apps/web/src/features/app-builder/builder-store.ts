@@ -1,6 +1,6 @@
 // IndexedDB, not localStorage: a project holds whole files and versions.
-import type { BuildState, BuildStepKind } from "#src/features/build/build-agent.ts";
-import type { ProjectFiles } from "#src/features/build/project.ts";
+import type { BuildState, BuildStepKind } from "#src/features/app-builder/build-agent.ts";
+import type { ProjectFiles } from "#src/features/app-builder/project.ts";
 
 export type BuildVersion = {
   readonly kind: BuildStepKind | "restore";

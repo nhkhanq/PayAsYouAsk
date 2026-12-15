@@ -5,7 +5,7 @@ import {
   PREVIEW_MESSAGE_SOURCE,
   PROJECT_PREFIX,
   rewriteImports,
-} from "#src/features/build/bundle.ts";
+} from "#src/features/app-builder/bundle.ts";
 
 const decodeDataUrl = (url: string): string => {
   const comma = url.indexOf(",");

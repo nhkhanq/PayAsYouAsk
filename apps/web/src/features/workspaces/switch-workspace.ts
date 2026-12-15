@@ -1,7 +1,7 @@
 // Refused while a paid use is not settled, so it never lands in another workspace.
 import { getPageAgent } from "#src/features/agent/page-agent.ts";
 import { getPageDocumentStore } from "#src/features/agent/agent-documents.ts";
-import { getPageBuilder } from "#src/features/build/page-builder.ts";
+import { getPageBuilder } from "#src/features/app-builder/page-builder.ts";
 import { getPageChatSession } from "#src/features/chat/use-chat-session.ts";
 import { getPageImageSession } from "#src/features/images/use-image-session.ts";
 import { getPageWorkspaces } from "#src/features/workspaces/page-workspaces.ts";

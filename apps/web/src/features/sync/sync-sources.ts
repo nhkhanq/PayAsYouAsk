@@ -1,7 +1,7 @@
 // Written back with their original times, so a synced item is not taken as a newer change.
 import type { SyncedStore } from "#src/features/chat/chat-history.ts";
-import type { BuilderStore } from "#src/features/build/builder-store.ts";
-import { readSavedProject } from "#src/features/build/builder-store.ts";
+import type { BuilderStore } from "#src/features/app-builder/builder-store.ts";
+import { readSavedProject } from "#src/features/app-builder/builder-store.ts";
 import type { WorkspaceStore } from "#src/features/workspaces/workspace-store.ts";
 import { isPersonal, readWorkspace } from "#src/features/workspaces/workspace.ts";
 import {

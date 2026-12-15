@@ -3,14 +3,14 @@ import axe from "axe-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BuildState } from "#src/features/build/build-agent.ts";
-import type { SavedProject } from "#src/features/build/builder-store.ts";
-import type { BuilderView, PageBuilder } from "#src/features/build/page-builder.ts";
+import type { BuildState } from "#src/features/app-builder/build-agent.ts";
+import type { SavedProject } from "#src/features/app-builder/builder-store.ts";
+import type { BuilderView, PageBuilder } from "#src/features/app-builder/page-builder.ts";
 import type { ChatSession } from "#src/features/chat/chat-session.ts";
 import type { QuoteView } from "#src/shared/api/quote-view.ts";
 import type { ChatQuote } from "#src/shared/api/service-client.ts";
 import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
-import { BuildScreen } from "#src/features/build/ui/build-screen.tsx";
+import { BuildScreen } from "#src/features/app-builder/ui/build-screen.tsx";
 import "#test/support/ant-dom.ts";
 
 const nodeStatus = vi.hoisted((): { current: object } => ({

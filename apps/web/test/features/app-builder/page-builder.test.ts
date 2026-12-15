@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryBuilderStore } from "#src/features/build/builder-store.ts";
-import { createPageBuilder, defaultAppModel, type PageBuilder } from "#src/features/build/page-builder.ts";
+import { createMemoryBuilderStore } from "#src/features/app-builder/builder-store.ts";
+import {
+  createPageBuilder,
+  defaultAppModel,
+  type PageBuilder,
+} from "#src/features/app-builder/page-builder.ts";
 import type { ChatMessage, ChatSession, ChatState } from "#src/features/chat/chat-session.ts";
 import type { QuoteView } from "#src/shared/api/quote-view.ts";
 import type { ChatQuote } from "#src/shared/api/service-client.ts";
