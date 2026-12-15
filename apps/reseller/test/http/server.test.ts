@@ -24,9 +24,9 @@ import {
   type FakeVoucherWallet,
 } from "#test/fixtures/fake-voucher-wallet.ts";
 import { issueVouchers } from "#src/vouchers/issue-vouchers.ts";
-import { createLogger } from "#src/logging/logger.ts";
-import { checkGifts, summarizeGifts } from "#src/gifts/gift-status.ts";
-import { GIFT_LINK_TTL_MS, makeGift } from "#src/gifts/make-gift.ts";
+import { createLogger } from "#src/logger.ts";
+import { checkGifts, summarizeGifts } from "#src/vouchers/gift-status.ts";
+import { GIFT_LINK_TTL_MS, makeGift } from "#src/vouchers/make-gift.ts";
 import type { RedeemCredit, RedeemCreditResult } from "#src/redeem/redeem-credit.ts";
 import { createRedeemVoucher } from "#src/redeem/redeem-voucher.ts";
 import { createResellerServer } from "#src/http/server.ts";

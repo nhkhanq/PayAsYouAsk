@@ -8,7 +8,7 @@ import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import { takeNodeHere, useHandoverState } from "#src/shared/node/node-handover.ts";
 import { PAGE_NODE_LOCK_NAME, type NodeStatus as Status } from "#src/shared/node/node-runtime.ts";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 
 type IconKind = NodePhase | "stopped" | "credit";
 

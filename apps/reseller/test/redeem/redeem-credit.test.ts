@@ -15,7 +15,7 @@ import {
   type PayResult,
 } from "@payasyouask/fiber";
 import { describe, expect, it } from "vitest";
-import { createLogger } from "#src/logging/logger.ts";
+import { createLogger } from "#src/logger.ts";
 import {
   createCreditPayer,
   createRedeemCredit,

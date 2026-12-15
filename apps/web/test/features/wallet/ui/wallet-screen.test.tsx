@@ -6,15 +6,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getPageSpendingStore } from "#src/shared/spending/spending-store.ts";
+import { getPageSpendingStore } from "#src/shared/payments/spending-store.ts";
 import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
 import type { NodeStatus } from "#src/shared/node/node-runtime.ts";
-import { WalletScreen, type WalletServices } from "#src/features/wallet/ui/wallet-screen.tsx";
-import type {
-  RedeemSetup,
-  SetupState,
-  WithdrawPartInput,
-} from "#src/features/redeem/redeem-setup.ts";
+import { WalletScreen } from "#src/features/wallet/ui/wallet-screen.tsx";
+import type { WalletServices } from "#src/features/wallet/wallet-services.ts";
+import type { RedeemSetup } from "#src/features/redeem/redeem-setup.ts";
+import type { SetupState, WithdrawPartInput } from "#src/features/redeem/setup-state.ts";
 import type { SetupRecord } from "#src/shared/node/setup-record.ts";
 import type { BackupMark } from "#src/shared/node/backup-mark.ts";
 import type { FundFromJoyIdDeps } from "#src/features/wallet/fund-from-joyid.ts";

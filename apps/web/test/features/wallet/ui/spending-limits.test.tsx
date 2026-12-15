@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Spending, SpendingStore } from "#src/shared/spending/spending-store.ts";
+import type { Spending, SpendingStore } from "#src/shared/payments/spending-store.ts";
 import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
 import { SpendingLimitsSection } from "#src/features/wallet/ui/spending-limits.tsx";
 import "#test/support/ant-dom.ts";

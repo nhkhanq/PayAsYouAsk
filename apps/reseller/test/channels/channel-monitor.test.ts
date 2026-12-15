@@ -7,7 +7,7 @@ import {
   FAKE_SERVICE_PUBKEY,
   wireChannel,
 } from "#test/fixtures/fnn-list-channels.ts";
-import { createLogger } from "#src/logging/logger.ts";
+import { createLogger } from "#src/logger.ts";
 
 const THRESHOLD_SHANNONS = 1000n;
 

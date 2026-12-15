@@ -3,18 +3,7 @@
 // saved record and recovery as a message typed by hand, paid by the user's own node.
 import { useSyncExternalStore } from "react";
 import { askSession, type WhenWalletReady } from "#src/features/agent/page-agent.ts";
-import {
-  buildApp,
-  changeApp,
-  estimateBuild,
-  filesLeft,
-  resumeBuild,
-  type BuildInput,
-  type BuildKind,
-  type BuildPorts,
-  type BuildState,
-  type ChangeInput,
-} from "#src/features/build/build-agent.ts";
+import { buildApp, changeApp, estimateBuild, filesLeft, resumeBuild, type BuildInput, type BuildKind, type BuildPorts, type BuildState, type ChangeInput } from "#src/features/build/build-agent.ts";
 import {
   createIndexedDbBuilderStore,
   createMemoryBuilderStore,

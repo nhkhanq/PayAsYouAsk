@@ -12,7 +12,7 @@ import { channelBalanceShannons } from "#src/shared/payments/payment.ts";
 import { getPageChatHistory, keepChatsIn } from "#src/features/chat/chat-history.ts";
 import { fetchQuotes, requestChat } from "#src/shared/api/service-client.ts";
 import { configuredServicePubkey, SERVICE_PROXY_PATH } from "#src/shared/api/service-config.ts";
-import { getPageSpendingStore } from "#src/shared/spending/spending-store.ts";
+import { getPageSpendingStore } from "#src/shared/payments/spending-store.ts";
 import { fetchServiceChannel } from "#src/shared/api/service-channel.ts";
 import { getNodeRuntime, getPageNodeStore } from "#src/shared/node/node-runtime.ts";
 import { configuredResellerNode } from "#src/shared/api/reseller-node.ts";

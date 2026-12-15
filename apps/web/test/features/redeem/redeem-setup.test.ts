@@ -9,14 +9,16 @@ import { describe, expect, it } from "vitest";
 import type { NodeStatus } from "#src/shared/node/node-runtime.ts";
 import {
   createRedeemSetup,
+  type RedeemSetup,
+  type RedeemSetupPorts,
+} from "#src/features/redeem/redeem-setup.ts";
+import {
   FUNDING_FEE_HEADROOM_SHANNONS,
   mergeView,
   shownBalance,
   withdrawalOf,
-  type RedeemSetup,
-  type RedeemSetupPorts,
   type SetupState,
-} from "#src/features/redeem/redeem-setup.ts";
+} from "#src/features/redeem/setup-state.ts";
 import type { ResellerNodeRefusalCode } from "#src/shared/api/reseller-node.ts";
 import type { SetupRecord } from "#src/shared/node/setup-record.ts";
 import type { RedeemVoucherResult } from "#src/shared/api/reseller-client.ts";

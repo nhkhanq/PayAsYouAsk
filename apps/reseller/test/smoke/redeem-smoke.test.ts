@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFakeVoucherWallet } from "#test/fixtures/fake-voucher-wallet.ts";
 import { issueVouchers } from "#src/vouchers/issue-vouchers.ts";
-import { createLogger } from "#src/logging/logger.ts";
+import { createLogger } from "#src/logger.ts";
 import { createRedeemVoucher, reserveSendingInputs } from "#src/redeem/redeem-voucher.ts";
 import {
   loadVoucherFile,

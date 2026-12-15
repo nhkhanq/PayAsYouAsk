@@ -13,7 +13,7 @@ import { ChatSidebar } from "#src/app/ui/chat-sidebar.tsx";
 import { ConfirmDelete } from "#src/shared/ui/confirm-delete.tsx";
 import { Icon } from "#src/shared/ui/icon.tsx";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
-import { routeHref, type RouteId } from "#src/shared/routing/routes.ts";
+import { routeHref, type RouteId } from "#src/shared/routes.ts";
 import { inWorkspace, useWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
 
 type ListedItem = { readonly id: string; readonly title: string };

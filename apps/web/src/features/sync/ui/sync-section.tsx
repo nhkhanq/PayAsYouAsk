@@ -1,21 +1,10 @@
 import { Button, Switch } from "antd";
-import { useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import styles from "#src/features/sync/ui/sync-section.module.css";
+import { useSyncControlsStatus, type SyncControls } from "#src/features/sync/sync-controls.ts";
 import type { SyncStatus } from "#src/features/sync/sync-engine.ts";
-
-export type SyncControls = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly getStatus: () => SyncStatus;
-  readonly setOff: (isOff: boolean) => void;
-  readonly syncNow: () => void;
-};
-
-export function useSyncControlsStatus(controls: SyncControls): SyncStatus {
-  return useSyncExternalStore(controls.subscribe, controls.getStatus, controls.getStatus);
-}
 
 const ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
   SYNC_UNREACHABLE: "sync.error.unreachable",

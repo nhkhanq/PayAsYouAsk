@@ -5,7 +5,7 @@ import {
 } from "#src/channels/channel-monitor.ts";
 import { summarizeChannels, type ChannelSummary } from "#src/channels/channel-summary.ts";
 import type { FeeTotals } from "#src/channels/fee-ledger.ts";
-import type { GiftSummary } from "#src/gifts/gift-status.ts";
+import type { GiftSummary } from "#src/vouchers/gift-status.ts";
 import type { VoucherRecord } from "#src/vouchers/voucher-store.ts";
 import { summarizeVouchers, type VoucherSummary } from "#src/vouchers/voucher-summary.ts";
 

@@ -46,7 +46,7 @@ uses the same proxy.
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `src/main.tsx`                               | Entry point                                                                                    |
 | `src/app/app.tsx`                            | Composes the language provider, the shell and the current screen                               |
-| `src/shared/routing/routes.ts`               | The routes: four in the navigation, `#/gift`, `#/redeem` and `#/credit`                        |
+| `src/shared/routes.ts`                       | The routes: four in the navigation, `#/gift`, `#/redeem` and `#/credit`                        |
 | `src/features/redeem/ui/redeem-screen.tsx`   | Redeems a voucher and shows the four setup steps                                               |
 | `src/features/redeem/redeem-setup.ts`        | Runs a redemption step by step: the kit's transfer, then the user's channel                    |
 | `src/features/redeem/use-redeem-setup.ts`    | The page's one redemption, and the hook that reads its state                                   |
@@ -87,7 +87,7 @@ uses the same proxy.
 | `src/features/chat/chat-session.ts`          | One paid message at a time: price, payment, answer, receipt and balance                        |
 | `src/shared/api/service-client.ts`           | Quotes, the 402 challenge and the streamed answer, through `/service`                          |
 | `src/shared/node/pending-chat.ts`            | The message whose payment or answer is not settled, saved before paying                        |
-| `src/shared/spending/spending-store.ts`      | Spending limits and the last two days of spends in `localStorage`, validated on read           |
+| `src/shared/payments/spending-store.ts`      | Spending limits and the last two days of spends in `localStorage`, validated on read           |
 | `src/features/wallet/ui/spending-limits.tsx` | The chat screen's spending limits form and today's spending                                    |
 | `src/features/images/image-session.ts`       | One image at a time: price, hold payment, held, then delivered and charged, or not charged     |
 | `src/features/images/image-client.ts`        | The image challenge, job status, content and hold channel, through `/service`                  |

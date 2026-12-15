@@ -29,7 +29,7 @@ import type {
   ChatQuote,
   ChatReply,
 } from "#src/shared/api/service-client.ts";
-import type { TaggedSpend } from "#src/shared/spending/spending-store.ts";
+import type { TaggedSpend } from "#src/shared/payments/spending-store.ts";
 import {
   CONTEXT_END,
   CONTEXT_START,

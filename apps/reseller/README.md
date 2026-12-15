@@ -35,11 +35,11 @@ channel to the service when float runs low, if the operator turns that on.
 | `src/main.ts`                          | Reads the configuration, the key file and the voucher file, then serves           |
 | `src/config.ts`                        | Configuration from the environment; refuses any network but testnet               |
 | `src/wallet/key-file.ts`               | Reads the voucher wallet's key file; refuses a file other users can read          |
-| `src/logging/logger.ts`                | JSON log lines; redacts secrets and anything shaped like a voucher code           |
+| `src/logger.ts`                        | JSON log lines; redacts secrets and anything shaped like a voucher code           |
 | `src/vouchers/issue-vouchers.ts`       | Makes codes, stores only the SHA-256 of each code with its value                  |
 | `src/vouchers/voucher-store.ts`        | The voucher and gift records: single-use claim, atomic JSON file                  |
-| `src/gifts/make-gift.ts`               | Swaps an unredeemed voucher for a gift code that expires; stores its hash         |
-| `src/gifts/gift-status.ts`             | Where each gift link stands, for the app and as counts for the dashboard          |
+| `src/vouchers/make-gift.ts`            | Swaps an unredeemed voucher for a gift code that expires; stores its hash         |
+| `src/vouchers/gift-status.ts`          | Where each gift link stands, for the app and as counts for the dashboard          |
 | `src/redeem/redeem-voucher.ts`         | Checks a code and an address, claims the code, pays it once, waits for CKB        |
 | `src/redeem/redeem-credit.ts`          | Redeems a code to credit: pays the service's top-up invoice once, confirms        |
 | `src/redeem/service-client.ts`         | Asks the service for a top-up invoice and confirms it, with a timeout             |

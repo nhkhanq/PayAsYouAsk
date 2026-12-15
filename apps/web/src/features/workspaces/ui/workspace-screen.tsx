@@ -23,7 +23,7 @@ import { getPageChatSession, useChatSessionState } from "#src/features/chat/use-
 import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 import styles from "#src/features/workspaces/ui/workspace-screen.module.css";
 import { SKILL_KEYS } from "#src/features/workspaces/skill-keys.ts";
 import { getPageWorkspaces, useWorkspaces } from "#src/features/workspaces/page-workspaces.ts";

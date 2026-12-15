@@ -7,7 +7,7 @@ import { classNames } from "#src/shared/lib/class-names.ts";
 import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 import styles from "#src/features/landing/ui/landing-screen.module.css";
 
 type Step = {

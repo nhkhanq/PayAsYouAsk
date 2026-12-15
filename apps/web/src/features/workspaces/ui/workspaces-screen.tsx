@@ -7,7 +7,7 @@ import { Icon } from "#src/shared/ui/icon.tsx";
 import { PageHeader } from "#src/shared/ui/page-header.tsx";
 import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
-import { routeHref, type RouteId } from "#src/shared/routing/routes.ts";
+import { routeHref, type RouteId } from "#src/shared/routes.ts";
 import styles from "#src/features/workspaces/ui/workspaces-screen.module.css";
 import { getPageWorkspaces, useWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
 import { pageSwitchPorts, switchWorkspace } from "#src/features/workspaces/switch-workspace.ts";

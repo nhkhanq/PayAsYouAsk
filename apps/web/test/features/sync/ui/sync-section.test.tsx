@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
-import { SyncSection, type SyncControls } from "#src/features/sync/ui/sync-section.tsx";
+import { SyncSection } from "#src/features/sync/ui/sync-section.tsx";
+import { type SyncControls } from "#src/features/sync/sync-controls.ts";
 import type { SyncStatus } from "#src/features/sync/sync-engine.ts";
 import "#test/support/ant-dom.ts";
 

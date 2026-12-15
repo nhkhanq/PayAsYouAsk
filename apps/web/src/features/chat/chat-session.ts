@@ -27,7 +27,7 @@ import {
   type SpendingRefusal,
   type WaitResult,
 } from "#src/shared/payments/payment.ts";
-import type { SpendingStore, TaggedSpend } from "#src/shared/spending/spending-store.ts";
+import type { SpendingStore, TaggedSpend } from "#src/shared/payments/spending-store.ts";
 import {
   isPersonal,
   withContext,

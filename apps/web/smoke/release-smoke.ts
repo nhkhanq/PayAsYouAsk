@@ -14,7 +14,7 @@ import { createChatSession, type ChatSessionPorts } from "#src/features/chat/cha
 import { channelBalanceShannons } from "#src/shared/payments/payment.ts";
 import type { PendingChat } from "#src/shared/node/pending-chat.ts";
 import { fetchQuotes, requestChat } from "#src/shared/api/service-client.ts";
-import { createSpendingStore } from "#src/shared/spending/spending-store.ts";
+import { createSpendingStore } from "#src/shared/payments/spending-store.ts";
 
 const FUNDING_SHANNONS = 300n * SHANNONS_PER_CKB;
 const MIN_FUNDING_SHANNONS = 200n * SHANNONS_PER_CKB;

@@ -4,7 +4,7 @@ import styles from "#src/shared/ui/page-header.module.css";
 import { Icon } from "#src/shared/ui/icon.tsx";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 
 type PageHeaderProps = {
   readonly title: string;

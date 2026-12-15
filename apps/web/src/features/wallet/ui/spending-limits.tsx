@@ -8,7 +8,7 @@ import {
 } from "@payasyouask/core";
 import { useState } from "react";
 import type { JSX, SubmitEvent } from "react";
-import type { SpendingStore } from "#src/shared/spending/spending-store.ts";
+import type { SpendingStore } from "#src/shared/payments/spending-store.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import styles from "#src/features/wallet/ui/spending-limits.module.css";

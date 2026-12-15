@@ -2,7 +2,7 @@ import { mintF402Token, NO_SPENDING_LIMITS, type SpendingLimits } from "@payasyo
 import type { LifecyclePayResult, PaymentOutcome, PaymentResult } from "@payasyouask/fiber";
 import { describe, expect, it } from "vitest";
 import type { WaitResult } from "#src/shared/payments/payment.ts";
-import type { TaggedSpend } from "#src/shared/spending/spending-store.ts";
+import type { TaggedSpend } from "#src/shared/payments/spending-store.ts";
 import type { ToolQuote, ToolReply } from "#src/features/tools/tool-client.ts";
 import { createToolRunner, isToolBusy, type ToolRunPorts } from "#src/features/tools/tool-run.ts";
 import { PERSONAL, type Workspace } from "#src/features/workspaces/workspace.ts";

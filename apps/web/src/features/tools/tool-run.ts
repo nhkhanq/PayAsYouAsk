@@ -18,7 +18,7 @@ import {
   type WaitResult,
 } from "#src/shared/payments/payment.ts";
 import type { ChatChallenge } from "#src/shared/api/service-client.ts";
-import type { SpendingStore, TaggedSpend } from "#src/shared/spending/spending-store.ts";
+import type { SpendingStore, TaggedSpend } from "#src/shared/payments/spending-store.ts";
 import type {
   ToolName,
   ToolOutput,

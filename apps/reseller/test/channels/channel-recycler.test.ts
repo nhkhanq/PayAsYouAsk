@@ -19,7 +19,7 @@ import {
   wireChannel,
   type WireChannelInput,
 } from "#test/fixtures/fnn-list-channels.ts";
-import { createLogger } from "#src/logging/logger.ts";
+import { createLogger } from "#src/logger.ts";
 
 const CKB = 100_000_000n;
 const DAY_MS = 86_400_000;

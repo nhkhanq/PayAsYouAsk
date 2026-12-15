@@ -4,7 +4,7 @@ import { classNames } from "#src/shared/lib/class-names.ts";
 import styles from "#src/features/workspaces/ui/workspace-switcher.module.css";
 import { Icon } from "#src/shared/ui/icon.tsx";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 import { useWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
 import { pageSwitchPorts, switchWorkspace } from "#src/features/workspaces/switch-workspace.ts";
 import { isPersonal, PERSONAL_ID } from "#src/features/workspaces/workspace.ts";

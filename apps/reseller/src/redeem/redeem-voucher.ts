@@ -6,7 +6,7 @@ import {
   type VoucherRedeemRefusalCode,
 } from "@payasyouask/core";
 import { pollUntil } from "@payasyouask/fiber";
-import type { Logger } from "#src/logging/logger.ts";
+import type { Logger } from "#src/logger.ts";
 import type {
   GiftRecord,
   RedeemedRecord,

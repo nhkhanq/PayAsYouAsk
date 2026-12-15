@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { parseRoute } from "#src/shared/routing/routes.ts";
-import type { RouteId } from "#src/shared/routing/routes.ts";
+import { parseRoute } from "#src/shared/routes.ts";
+import type { RouteId } from "#src/shared/routes.ts";
 
 function subscribe(onChange: () => void): () => void {
   window.addEventListener("hashchange", onChange);

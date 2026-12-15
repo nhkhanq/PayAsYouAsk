@@ -10,7 +10,7 @@ import {
 import { loadCkbConfig } from "#src/config.ts";
 import { issueVouchers } from "#src/vouchers/issue-vouchers.ts";
 import { readVoucherWalletKey } from "#src/wallet/key-file.ts";
-import { createLogger } from "#src/logging/logger.ts";
+import { createLogger } from "#src/logger.ts";
 import {
   createRedeemVoucher,
   reserveSendingInputs,

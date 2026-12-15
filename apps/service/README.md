@@ -50,7 +50,7 @@ enforces free tries and daily budget caps.
 | `src/usage/usage-writer.ts`                   | Saves the counts in the background: changes within a second in one write, one at a time      |
 | `src/http/operator-view.ts`                   | The operator's report of uses per model per day                                              |
 | `src/payments/used-tokens.ts`                 | Tokens claimed or served; served ones saved to a JSON file until they expire                 |
-| `src/sharing/share-store.ts`                  | Shared apps: size cap, expiry, a limit per client per hour, one file each written atomically |
+| `src/storage/share-store.ts`                  | Shared apps: size cap, expiry, a limit per client per hour, one file each written atomically |
 | `src/payments/pending-challenges.ts`          | Challenges already issued per `Idempotency-Key`, in memory                                   |
 | `src/credit/credit-ledger.ts`                 | Prepaid credit per account: balances, pending top-ups, held uses, history (in memory)        |
 | `src/credit/credit-store.ts`                  | Saves and loads the credit as one JSON file, synced and written atomically                   |

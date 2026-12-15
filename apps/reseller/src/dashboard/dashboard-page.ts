@@ -1,6 +1,6 @@
 import { formatCkb } from "@payasyouask/core";
 import type { DashboardView } from "#src/dashboard/dashboard.ts";
-import type { GiftSummary } from "#src/gifts/gift-status.ts";
+import type { GiftSummary } from "#src/vouchers/gift-status.ts";
 
 const ESCAPES: Readonly<Record<string, string>> = {
   "&": "&amp;",

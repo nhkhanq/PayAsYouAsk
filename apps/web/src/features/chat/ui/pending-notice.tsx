@@ -4,7 +4,7 @@ import type { JSX } from "react";
 import type { ChatSession } from "#src/features/chat/chat-session.ts";
 import { useHasPending } from "#src/features/chat/use-chat-session.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 
 /**
  * Shown where a new message would start while an earlier one is not settled: the session sends

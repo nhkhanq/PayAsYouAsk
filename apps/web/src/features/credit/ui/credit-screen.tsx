@@ -17,7 +17,7 @@ import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import { pendingVoucher, type PendingVoucher } from "#src/features/redeem/pending-voucher.ts";
 import { configuredResellerUrl } from "#src/shared/api/reseller-node.ts";
 import type { FetchFn } from "#src/shared/api/reseller-client.ts";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 import styles from "#src/features/credit/ui/credit-screen.module.css";
 import { Icon } from "#src/shared/ui/icon.tsx";
 import { PageHeader } from "#src/shared/ui/page-header.tsx";

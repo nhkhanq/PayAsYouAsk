@@ -17,12 +17,12 @@ import { ckbParts, formatCkbShort } from "#src/shared/lib/format-ckb-short.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import { channelFunds } from "#src/features/images/image-session.ts";
-import { shownBalance } from "#src/features/redeem/redeem-setup.ts";
+import { shownBalance } from "#src/features/redeem/setup-state.ts";
 import { getPageRedeemSetup, useRedeemSetupState } from "#src/features/redeem/use-redeem-setup.ts";
 import type { NodeStatus as Status } from "#src/shared/node/node-runtime.ts";
 import { useNodeStatus } from "#src/shared/node/use-node-status.ts";
-import { NAV_ROUTES, routeHref } from "#src/shared/routing/routes.ts";
-import type { NavRouteId, RouteId } from "#src/shared/routing/routes.ts";
+import { NAV_ROUTES, routeHref } from "#src/shared/routes.ts";
+import type { NavRouteId, RouteId } from "#src/shared/routes.ts";
 import { useWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
 import { isPersonal } from "#src/features/workspaces/workspace.ts";
 

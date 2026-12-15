@@ -7,8 +7,8 @@ import {
   type RedeemSetup,
   type RedeemSetupPorts,
   type SetupIntervals,
-  type SetupState,
 } from "#src/features/redeem/redeem-setup.ts";
+import type { SetupState } from "#src/features/redeem/setup-state.ts";
 import { configuredResellerNode, configuredResellerUrl } from "#src/shared/api/reseller-node.ts";
 import { redeemVoucher, type FetchFn } from "#src/shared/api/reseller-client.ts";
 import { openPageCkbClient } from "#src/shared/api/ckb-client.ts";

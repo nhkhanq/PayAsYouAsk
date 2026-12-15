@@ -38,17 +38,14 @@ import {
   type QuoteTable,
 } from "#src/pricing/quote.ts";
 import { buildOperatorView } from "#src/http/operator-view.ts";
-import {
-  createServiceServer,
-  serveFromGateway,
-  type ServeFreeTry,
-  type ServeUse,
-} from "#src/http/server.ts";
+import { createServiceServer } from "#src/http/server.ts";
+import { serveFromGateway, type ServeUse } from "#src/http/routes/chat-routes.ts";
+import type { ServeFreeTry } from "#src/http/free-tries.ts";
 import {
   createShareStore,
   DEFAULT_SHARE_LIMITS,
   MEMORY_SHARE_FILES,
-} from "#src/sharing/share-store.ts";
+} from "#src/storage/share-store.ts";
 import { createUsageLedger, type LedgerLimits, type UsageLedger } from "#src/usage/usage-ledger.ts";
 import { createMemoryUsedTokenStore } from "#src/payments/used-tokens.ts";
 

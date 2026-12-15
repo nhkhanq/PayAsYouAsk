@@ -18,9 +18,9 @@ import {
 } from "#src/channels/fee-ledger.ts";
 import { issueVouchers } from "#src/vouchers/issue-vouchers.ts";
 import { KeyFileError, readVoucherWalletKey } from "#src/wallet/key-file.ts";
-import { createLogger } from "#src/logging/logger.ts";
-import { checkGifts, summarizeGifts } from "#src/gifts/gift-status.ts";
-import { makeGift } from "#src/gifts/make-gift.ts";
+import { createLogger } from "#src/logger.ts";
+import { checkGifts, summarizeGifts } from "#src/vouchers/gift-status.ts";
+import { makeGift } from "#src/vouchers/make-gift.ts";
 import { createCreditPayer, createRedeemCredit } from "#src/redeem/redeem-credit.ts";
 import { createRedeemVoucher, reserveSendingInputs } from "#src/redeem/redeem-voucher.ts";
 import { createResellerServer } from "#src/http/server.ts";

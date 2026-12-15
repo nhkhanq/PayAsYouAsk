@@ -16,7 +16,7 @@ import {
   createSyncFiles,
   createSyncStore,
   type SyncLimits,
-} from "#src/sync/sync-store.ts";
+} from "#src/storage/sync-store.ts";
 import { createMemoryUsedTokenStore } from "#src/payments/used-tokens.ts";
 
 const UNUSED_NODE: InvoiceNode = {

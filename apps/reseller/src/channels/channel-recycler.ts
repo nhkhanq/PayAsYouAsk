@@ -12,7 +12,7 @@ import {
   summarizeChannels,
 } from "#src/channels/channel-summary.ts";
 import { isFloatLow, type NodeReadStatus, type Schedule } from "#src/channels/channel-monitor.ts";
-import type { Logger } from "#src/logging/logger.ts";
+import type { Logger } from "#src/logger.ts";
 
 export type RecyclePolicy = {
   readonly servicePubkey: string;

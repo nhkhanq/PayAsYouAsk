@@ -11,7 +11,7 @@ import {
   type PayResult,
   type UserChannelOps,
 } from "@payasyouask/fiber";
-import type { Logger } from "#src/logging/logger.ts";
+import type { Logger } from "#src/logger.ts";
 import {
   createInFlight,
   isGiftExpired,

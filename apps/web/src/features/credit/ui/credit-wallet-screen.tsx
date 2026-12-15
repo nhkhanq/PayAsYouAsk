@@ -12,7 +12,7 @@ import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import { redeemToCredit, type RedeemCreditRefusalCode } from "#src/shared/api/reseller-client.ts";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 import {
   HeldBy,
   pageServices,

@@ -6,7 +6,7 @@ import {
 } from "@payasyouask/fiber";
 import { summarizeChannels } from "#src/channels/channel-summary.ts";
 import { FeeLedgerError, type FeeLedger } from "#src/channels/fee-ledger.ts";
-import type { Logger } from "#src/logging/logger.ts";
+import type { Logger } from "#src/logger.ts";
 
 /** `fresh`: the last read succeeded. `failed`: the node refused. `unknown`: no answer could be read. */
 export type NodeReadStatus = "fresh" | "failed" | "unknown";

@@ -10,14 +10,13 @@ import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
 import { en } from "#src/shared/i18n/messages/en.ts";
 import type { NodeStatus } from "#src/shared/node/node-runtime.ts";
 import { createPendingVoucher } from "#src/features/redeem/pending-voucher.ts";
-import {
-  createRedeemSetup,
-  type RedeemSetup,
-  type SetupNextAction,
-  type SetupRefusalCode,
-  type SetupState,
-  type SetupStepId,
-} from "#src/features/redeem/redeem-setup.ts";
+import { createRedeemSetup, type RedeemSetup } from "#src/features/redeem/redeem-setup.ts";
+import type {
+  SetupNextAction,
+  SetupRefusalCode,
+  SetupState,
+  SetupStepId,
+} from "#src/features/redeem/setup-state.ts";
 import type { SetupRecord } from "#src/shared/node/setup-record.ts";
 import { RedeemScreen, type RedeemServices } from "#src/features/redeem/ui/redeem-screen.tsx";
 

@@ -12,13 +12,13 @@ import { getNodeRuntime, type NodeRuntime } from "#src/shared/node/node-runtime.
 import { pendingVoucher, type PendingVoucher } from "#src/features/redeem/pending-voucher.ts";
 import {
   withdrawalOf,
-  type RedeemSetup,
   type SetupRefusalCode,
   type SetupState,
   type SetupStepId,
-} from "#src/features/redeem/redeem-setup.ts";
+} from "#src/features/redeem/setup-state.ts";
+import type { RedeemSetup } from "#src/features/redeem/redeem-setup.ts";
 import { getPageRedeemSetup, useRedeemSetupState } from "#src/features/redeem/use-redeem-setup.ts";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 import styles from "#src/features/redeem/ui/redeem-screen.module.css";
 import { PageHeader } from "#src/shared/ui/page-header.tsx";
 

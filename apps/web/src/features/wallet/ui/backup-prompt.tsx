@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { Icon } from "#src/shared/ui/icon.tsx";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { PageNodeStore } from "#src/shared/node/indexed-db-node-store.ts";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 import styles from "#src/features/wallet/ui/backup-prompt.module.css";
 import {
   shouldAskForBackup,

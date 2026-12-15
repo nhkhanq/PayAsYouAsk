@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChatHistory } from "#src/features/chat/chat-history.ts";
 import type { ChatMessage, ChatSession, ChatState } from "#src/features/chat/chat-session.ts";
 import type { ChatQuote } from "#src/shared/api/service-client.ts";
-import type { Spending, SpendingStore } from "#src/shared/spending/spending-store.ts";
+import type { Spending, SpendingStore } from "#src/shared/payments/spending-store.ts";
 import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
 import { ChatScreen } from "#src/features/chat/ui/chat-screen.tsx";
 import "#test/support/ant-dom.ts";

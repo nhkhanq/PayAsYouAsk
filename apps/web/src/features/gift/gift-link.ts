@@ -1,5 +1,5 @@
 import { formatVoucherCode, parseVoucherCode, type VoucherRefusalCode } from "@payasyouask/core";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 
 export const GIFT_ROUTE_HASH = routeHref("gift");
 

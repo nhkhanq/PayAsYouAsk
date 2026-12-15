@@ -13,8 +13,8 @@ import {
   createFakeVoucherWallet,
   type FakeVoucherWallet,
 } from "#test/fixtures/fake-voucher-wallet.ts";
-import { createLogger } from "#src/logging/logger.ts";
-import { GIFT_LINK_TTL_MS, makeGift } from "#src/gifts/make-gift.ts";
+import { createLogger } from "#src/logger.ts";
+import { GIFT_LINK_TTL_MS, makeGift } from "#src/vouchers/make-gift.ts";
 import {
   createRedeemVoucher,
   reserveSendingInputs,

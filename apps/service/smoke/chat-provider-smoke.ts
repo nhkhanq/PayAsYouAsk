@@ -9,7 +9,8 @@ import { createF402Gate } from "#src/payments/f402-gate.ts";
 import { createLogger } from "#src/logging/logger.ts";
 import { createOpenAiCompatibleChatProvider } from "#src/chat/openai-compatible-chat-provider.ts";
 import { createQuoteBook } from "#src/pricing/quote-book.ts";
-import { createServiceServer, serveFromGateway } from "#src/http/server.ts";
+import { createServiceServer } from "#src/http/server.ts";
+import { serveFromGateway } from "#src/http/routes/chat-routes.ts";
 import { createUsageLedger } from "#src/usage/usage-ledger.ts";
 import { createMemoryUsedTokenStore } from "#src/payments/used-tokens.ts";
 

@@ -20,7 +20,8 @@ import { createF402Gate } from "#src/payments/f402-gate.ts";
 import { createLogger } from "#src/logging/logger.ts";
 import { createQuoteBook, type QuoteBook } from "#src/pricing/quote-book.ts";
 import { PLACEHOLDER_QUOTE_TABLE, type QuoteTable } from "#src/pricing/quote.ts";
-import { createServiceServer, serveFromGateway } from "#src/http/server.ts";
+import { createServiceServer } from "#src/http/server.ts";
+import { serveFromGateway } from "#src/http/routes/chat-routes.ts";
 import { createMemoryUsedTokenStore } from "#src/payments/used-tokens.ts";
 
 const CURRENCIES: readonly FiberCurrency[] = ["Fibb", "Fibt", "Fibd"];

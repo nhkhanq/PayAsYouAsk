@@ -11,7 +11,7 @@ import {
 } from "#src/shared/node/node-runtime.ts";
 import { startPageSync } from "#src/features/sync/page-sync.ts";
 import { useNodeStatus } from "#src/shared/node/use-node-status.ts";
-import type { RouteId } from "#src/shared/routing/routes.ts";
+import type { RouteId } from "#src/shared/routes.ts";
 import { AgentScreen } from "#src/features/agent/ui/agent-screen.tsx";
 import { ApiScreen } from "#src/features/developers/ui/api-screen.tsx";
 import { BuildScreen } from "#src/features/build/ui/build-screen.tsx";
@@ -29,7 +29,7 @@ import { RedeemScreen } from "#src/features/redeem/ui/redeem-screen.tsx";
 import { WalletScreen } from "#src/features/wallet/ui/wallet-screen.tsx";
 import { WorkspaceScreen } from "#src/features/workspaces/ui/workspace-screen.tsx";
 import { WorkspacesScreen } from "#src/features/workspaces/ui/workspaces-screen.tsx";
-import { AntTheme } from "#src/shared/theme/ant-theme.tsx";
+import { AntTheme } from "#src/shared/ui/ant-theme.tsx";
 import { useRoute } from "#src/app/use-route.ts";
 
 type AppRouteId = Exclude<RouteId, "home">;

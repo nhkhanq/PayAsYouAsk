@@ -10,7 +10,7 @@ import { LanguageSwitch } from "#src/app/ui/language-switch.tsx";
 import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
 import { en } from "#src/shared/i18n/messages/en.ts";
 import { pendingVoucher } from "#src/features/redeem/pending-voucher.ts";
-import { ROUTES } from "#src/shared/routing/routes.ts";
+import { ROUTES } from "#src/shared/routes.ts";
 import "#test/support/ant-dom.ts";
 
 const fiberJs = vi.hoisted(() => ({ isImported: false }));

@@ -18,7 +18,7 @@ import { getPageGiftLinkStore } from "#src/features/gift/gift-link-store.ts";
 import type { GiftLinkStore, SavedGiftLink } from "#src/features/gift/gift-link-store.ts";
 import { checkGifts, createGift } from "#src/shared/api/reseller-client.ts";
 import type { FetchFn, GiftReplyRefusalCode, GiftStatus } from "#src/shared/api/reseller-client.ts";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 import styles from "#src/features/gift/ui/gift-screen.module.css";
 import { PageHeader } from "#src/shared/ui/page-header.tsx";
 

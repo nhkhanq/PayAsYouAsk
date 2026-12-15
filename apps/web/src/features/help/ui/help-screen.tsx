@@ -7,7 +7,7 @@ import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import styles from "#src/features/help/ui/help-screen.module.css";
 import { PageHeader } from "#src/shared/ui/page-header.tsx";
-import { routeHref } from "#src/shared/routing/routes.ts";
+import { routeHref } from "#src/shared/routes.ts";
 
 const TOPICS = ["pay", "hold", "fail", "unknown", "browser", "setup", "iphone", "testnet"] as const;
 type Topic = (typeof TOPICS)[number];
