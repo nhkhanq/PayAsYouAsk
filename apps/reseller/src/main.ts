@@ -30,6 +30,7 @@ import {
   type VoucherFile,
 } from "#src/voucher-store.ts";
 import { createTransferQueue } from "#src/voucher-wallet.ts";
+import { openBatchStore } from "#src/voucher-batches.ts";
 
 const TRANSFER_POLL_INTERVAL_MS = 2000;
 const SERVICE_TIMEOUT_MS = 10_000;
@@ -202,6 +203,14 @@ async function main(): Promise<void> {
       });
     },
     recycler,
+    // Kept next to the voucher file: the sheets of batches made from the dashboard, sealed.
+    batches: openBatchStore(`${config.voucherStoreFile}.batches.json`),
+    voucherStateOf: (voucherId) => {
+      const state = store.get(voucherId)?.state;
+      if (state === undefined) return undefined;
+      if (state === "issued") return "unused";
+      return state === "redeemed" || state === "credited" ? "used" : "busy";
+    },
   });
   const walletAddress = await voucherWalletAddress(client, voucherWalletKey);
   server.once("error", (error: NodeJS.ErrnoException) => {

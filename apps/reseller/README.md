@@ -30,33 +30,35 @@ channel to the service when float runs low, if the operator turns that on.
 
 ## Contents
 
-| Module                                | What                                                                       |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| `src/main.ts`                         | Reads the configuration, the key file and the voucher file, then serves    |
-| `src/config.ts`                       | Configuration from the environment; refuses any network but testnet        |
-| `src/key-file.ts`                     | Reads the voucher wallet's key file; refuses a file other users can read   |
-| `src/logger.ts`                       | JSON log lines; redacts secrets and anything shaped like a voucher code    |
-| `src/issue-vouchers.ts`               | Makes codes, stores only the SHA-256 of each code with its value           |
-| `src/voucher-store.ts`                | The voucher and gift records: single-use claim, atomic JSON file           |
-| `src/make-gift.ts`                    | Swaps an unredeemed voucher for a gift code that expires; stores its hash  |
-| `src/redeem-voucher.ts`               | Checks a code and an address, claims the code, pays it once, waits for CKB |
-| `src/redeem-credit.ts`                | Redeems a code to credit: pays the service's top-up invoice once, confirms |
-| `src/service-client.ts`               | Asks the service for a top-up invoice and confirms it, with a timeout      |
-| `src/voucher-wallet.ts`               | The wallet interface, CKB status to poll state, one transfer at a time     |
-| `src/ccc-voucher-wallet.ts`           | The wallet on CCC: address check, build, sign, broadcast, read status      |
-| `src/voucher-summary.ts`              | Voucher counts and values by state, for the dashboard                      |
-| `src/channel-summary.ts`              | User channels, takings locked and float from the node's channel list       |
-| `src/fee-ledger.ts`                   | Routing fees estimated from the rise on user channels, by UTC day and week |
-| `src/channel-monitor.ts`              | Reads the node's channels on an interval; keeps the last good read         |
-| `src/channel-recycler.ts`             | Closes spent user channels cooperatively; opens channels to the service    |
-| `src/dashboard.ts`                    | The dashboard's numbers and the low-float alert                            |
-| `src/dashboard-page.ts`               | The dashboard as one HTML page, no script, every value escaped             |
-| `src/voucher-sheet-page.ts`           | The printable voucher sheet: each new code once, with its value and a QR   |
-| `src/server.ts`                       | HTTP routes                                                                |
-| `src/fixtures/fake-voucher-wallet.ts` | A wallet for tests, with scripted statuses; never touches the network      |
-| `src/fixtures/fnn-list-channels.ts`   | `list_channels` replies in the fnn 0.10.1 shape, labelled constructed      |
-| `src/smoke/redeem-smoke.ts`           | Testnet: issues one voucher and redeems it to a given address              |
-| `src/package-manifest.test.ts`        | Checks that dependencies are exact and stay server-side                    |
+| Module                                | What                                                                              |
+| ------------------------------------- | --------------------------------------------------------------------------------- |
+| `src/main.ts`                         | Reads the configuration, the key file and the voucher file, then serves           |
+| `src/config.ts`                       | Configuration from the environment; refuses any network but testnet               |
+| `src/key-file.ts`                     | Reads the voucher wallet's key file; refuses a file other users can read          |
+| `src/logger.ts`                       | JSON log lines; redacts secrets and anything shaped like a voucher code           |
+| `src/issue-vouchers.ts`               | Makes codes, stores only the SHA-256 of each code with its value                  |
+| `src/voucher-store.ts`                | The voucher and gift records: single-use claim, atomic JSON file                  |
+| `src/make-gift.ts`                    | Swaps an unredeemed voucher for a gift code that expires; stores its hash         |
+| `src/redeem-voucher.ts`               | Checks a code and an address, claims the code, pays it once, waits for CKB        |
+| `src/redeem-credit.ts`                | Redeems a code to credit: pays the service's top-up invoice once, confirms        |
+| `src/service-client.ts`               | Asks the service for a top-up invoice and confirms it, with a timeout             |
+| `src/voucher-wallet.ts`               | The wallet interface, CKB status to poll state, one transfer at a time            |
+| `src/ccc-voucher-wallet.ts`           | The wallet on CCC: address check, build, sign, broadcast, read status             |
+| `src/voucher-summary.ts`              | Voucher counts and values by state, for the dashboard                             |
+| `src/channel-summary.ts`              | User channels, takings locked and float from the node's channel list              |
+| `src/fee-ledger.ts`                   | Routing fees estimated from the rise on user channels, by UTC day and week        |
+| `src/channel-monitor.ts`              | Reads the node's channels on an interval; keeps the last good read                |
+| `src/channel-recycler.ts`             | Closes spent user channels cooperatively; opens channels to the service           |
+| `src/dashboard.ts`                    | The dashboard's numbers and the low-float alert                                   |
+| `src/dashboard-page.ts`               | The dashboard as one HTML page, no script, every value escaped                    |
+| `src/voucher-sheet-page.ts`           | The printable voucher sheet: each new code once, with its value and a QR          |
+| `src/operator-sessions.ts`            | Dashboard sign-in: sessions in memory, the cookie, a limit on wrong tokens        |
+| `src/voucher-batches.ts`              | Dashboard batches kept to open again, their codes sealed under the operator token |
+| `src/server.ts`                       | HTTP routes                                                                       |
+| `src/fixtures/fake-voucher-wallet.ts` | A wallet for tests, with scripted statuses; never touches the network             |
+| `src/fixtures/fnn-list-channels.ts`   | `list_channels` replies in the fnn 0.10.1 shape, labelled constructed             |
+| `src/smoke/redeem-smoke.ts`           | Testnet: issues one voucher and redeems it to a given address                     |
+| `src/package-manifest.test.ts`        | Checks that dependencies are exact and stay server-side                           |
 
 ## Configuration
 
@@ -182,8 +184,10 @@ A retry after `202` never pays again: it asks the node about the saved payment h
 has no payment for it. The voucher file keeps such codes as `crediting` and then `credited`; the dashboard counts
 `credited` as redeemed (with no CKB sent on layer 1) and `crediting` as being redeemed.
 
-`GET /dashboard` (operator): the dashboard page. The browser asks for a user name and password; the password is the
-`OPERATOR_TOKEN`, the user name is ignored. `GET /v1/dashboard` (operator, `Authorization: Bearer <OPERATOR_TOKEN>`):
+`GET /dashboard` (operator): the dashboard page, or a sign-in page until the operator signs in. Signing in posts the
+`OPERATOR_TOKEN` once to `POST /dashboard/login`; the kit answers with a session cookie (`HttpOnly`, `Secure`,
+`SameSite=Strict`) that lasts 12 hours, kept in memory only, so a restart signs everyone out. After 10 wrong tokens in
+15 minutes from one address, sign-in answers `429` until the window passes. `POST /dashboard/logout` ends the session. `GET /v1/dashboard` (operator, `Authorization: Bearer <OPERATOR_TOKEN>`):
 the same numbers as JSON, amounts as strings of shannons or US cents:
 
 - `vouchers`: issued, redeemed, being redeemed and not yet redeemed, with their values, and the CKB sent for redeemed
@@ -200,14 +204,21 @@ the same numbers as JSON, amounts as strings of shannons or US cents:
   read, so the numbers may be old), and `readAtMs`, the time of the last good read.
 
 **Making vouchers from the dashboard.** The page has a form: how many (1 to 100) and the value of each in US dollars
-(up to $100.00). It posts to `POST /dashboard/vouchers` with the same Basic credentials and answers a printable sheet:
+(up to $100.00). It posts to `POST /dashboard/vouchers` within the session and shows the batch's printable sheet:
 one card per voucher with its value, its code and a QR code of `<APP_ORIGIN>/#/redeem/<code>`, which opens the app's
-redeem screen with the code filled in (the code stays after the `#`, so no request carries it). The sheet is the only
-place the codes appear; print it or save it as a PDF. Each form carries a one-time batch id, so a reload or a second
+redeem screen with the code filled in (the code stays after the `#`, so no request carries it). The sheet has a button
+to print it or save it as a PDF (its one script, allowed by a nonce).
+
+**Voucher batches.** Each batch made from the dashboard is kept in `<VOUCHER_STORE_FILE>.batches.json`: its time, value,
+voucher record ids and its codes sealed with AES-256-GCM under a key derived (HKDF-SHA-256) from `OPERATOR_TOKEN`. The
+dashboard lists the batches with how many codes are unused, used or being redeemed, and `GET /dashboard/batches/<id>`
+opens a batch's sheet again, each code marked with its state. Anyone who can open a sheet can already make vouchers, so
+keeping them adds no power; the file alone gives no code. A new `OPERATOR_TOKEN` cannot open the batches sealed before
+it. Vouchers issued through `POST /v1/vouchers` are not kept: their codes appear in that answer only. Each form carries a one-time batch id, so a reload or a second
 click answers "already made" (`409`) instead of making a second batch; a refused form (a bad count or value) makes
 nothing and may be sent again. The route accepts a post only from the dashboard itself (`Sec-Fetch-Site:
 same-origin`) or from a client that is not a browser (no `Sec-Fetch-Site` and no `Origin`), so another site cannot
-make vouchers with the credentials a browser keeps. Without `APP_ORIGIN` the cards carry no QR code.
+make vouchers with the session a browser keeps. Without `APP_ORIGIN` the cards carry no QR code.
 
 Neither route carries a user's key, address or transaction, a payment hash, a channel outpoint or a voucher id, and
 the kit never sees what anyone asks the AI. Neither gets CORS headers. The page sends no script and loads nothing from

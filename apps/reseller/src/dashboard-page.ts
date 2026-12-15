@@ -31,30 +31,51 @@ const STYLE = `
 :root {
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
   --space-6: 32px; --space-7: 48px;
-  --text-xs: 12px; --text-sm: 14px; --text-base: 16px; --text-xl: 20px; --text-3xl: 30px;
+  --text-xs: 12px; --text-sm: 14px; --text-base: 16px; --text-lg: 18px; --text-xl: 22px; --text-3xl: 28px;
   --weight-normal: 400; --weight-bold: 650;
   --leading-snug: 1.3; --leading-normal: 1.5;
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --ink-050: hsl(190 33% 98%); --ink-200: hsl(198 20% 87%); --ink-500: hsl(204 14% 41%);
-  --ink-600: hsl(205 20% 33%); --ink-900: hsl(206 48% 10%);
-  --aqua-050: hsl(180 50% 96%); --aqua-700: hsl(188 80% 24%);
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ink-050: hsl(190 33% 98%); --ink-100: hsl(195 30% 95%); --ink-200: hsl(198 20% 87%);
+  --ink-500: hsl(204 14% 41%); --ink-600: hsl(205 20% 33%); --ink-900: hsl(206 48% 10%);
+  --white: hsl(0 0% 100%);
+  --aqua-050: hsl(180 50% 96%); --aqua-100: hsl(178 55% 90%); --aqua-700: hsl(188 80% 24%);
+  --aqua-800: hsl(190 85% 18%);
   --wait-100: hsl(42 90% 92%); --wait-300: hsl(40 88% 64%); --wait-800: hsl(36 50% 14%);
   --fail-100: hsl(6 80% 95%); --fail-300: hsl(4 85% 74%); --fail-800: hsl(4 45% 16%);
-  --radius-control: 12px; --radius-card: 20px; --border-width: 1px;
-  --page-max: 960px; --card-min: 220px;
+  --done-100: hsl(150 50% 92%); --done-800: hsl(152 55% 20%);
+  --shadow: 0 1px 2px hsl(206 48% 10% / 0.06), 0 8px 24px hsl(206 48% 10% / 0.06);
+  --radius-control: 12px; --radius-card: 18px; --radius-pill: 999px; --border-width: 1px;
+  --page-max: 1080px; --card-min: 220px; --field-width: 10em; --login-width: 400px;
+  --bar-height: 60px;
 }
 * { box-sizing: border-box; }
 body {
-  margin: 0; padding: var(--space-6) var(--space-4); background: var(--ink-050);
-  color: var(--ink-900); font: var(--weight-normal) var(--text-base) / var(--leading-normal) var(--font-sans);
+  margin: 0; background: var(--ink-050); color: var(--ink-900);
+  font: var(--weight-normal) var(--text-base) / var(--leading-normal) var(--font-sans);
 }
-main { max-width: var(--page-max); margin: 0 auto; }
-h1, h2 { text-wrap: balance; }
-h1 { margin: 0 0 var(--space-2); font-size: var(--text-xl); font-weight: var(--weight-bold); }
-h2 { margin: 0 0 var(--space-4); font-size: var(--text-sm); font-weight: var(--weight-bold); color: var(--ink-600); }
+.bar {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-4); min-height: var(--bar-height); padding: var(--space-2) var(--space-5);
+  background: var(--white); border-bottom: var(--border-width) solid var(--ink-200);
+}
+.brand { display: flex; align-items: center; gap: var(--space-3); font-weight: var(--weight-bold); }
+.brand-mark {
+  display: inline-grid; place-items: center; width: var(--space-6); height: var(--space-6);
+  border-radius: var(--radius-control); background: var(--aqua-700); color: var(--white); font-size: var(--text-sm);
+}
+.pill {
+  padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--wait-100);
+  color: var(--wait-800); font-size: var(--text-xs); font-weight: var(--weight-bold);
+}
+main { max-width: var(--page-max); margin: 0 auto; padding: var(--space-6) var(--space-5) var(--space-7); }
+h1, h2 { margin: 0; text-wrap: balance; }
+h1 { font-size: var(--text-3xl); font-weight: var(--weight-bold); line-height: var(--leading-snug); }
+h2 { font-size: var(--text-lg); font-weight: var(--weight-bold); }
 section { margin-top: var(--space-7); }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-4); }
 p { margin: 0; }
-.status { color: var(--ink-600); font-size: var(--text-sm); }
+.status { margin-top: var(--space-2); color: var(--ink-600); font-size: var(--text-sm); }
 .notice {
   display: flex; gap: var(--space-3); margin-top: var(--space-5); padding: var(--space-4);
   border: var(--border-width) solid; border-radius: var(--radius-control);
@@ -63,9 +84,9 @@ p { margin: 0; }
 .notice-wait { background: var(--wait-100); border-color: var(--wait-300); color: var(--wait-800); }
 .notice-fail { background: var(--fail-100); border-color: var(--fail-300); color: var(--fail-800); }
 .cards { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(var(--card-min), 1fr)); }
-.card {
-  padding: var(--space-5); background: var(--aqua-050); border: var(--border-width) solid var(--ink-200);
-  border-radius: var(--radius-card);
+.card, .panel {
+  padding: var(--space-5); background: var(--white); border: var(--border-width) solid var(--ink-200);
+  border-radius: var(--radius-card); box-shadow: var(--shadow);
 }
 .label { color: var(--ink-600); font-size: var(--text-sm); }
 .value {
@@ -75,25 +96,67 @@ p { margin: 0; }
 }
 .note { color: var(--ink-500); font-size: var(--text-xs); }
 .mint { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: end; }
-.field { display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--ink-600); }
+.field { display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--ink-600); font-weight: var(--weight-bold); }
 .field input {
-  width: 9em; padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-base);
-  color: var(--ink-900); background: white; border: var(--border-width) solid var(--ink-200);
-  border-radius: var(--radius-control);
+  width: var(--field-width); padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-base);
+  font-weight: var(--weight-normal); color: var(--ink-900); background: var(--white);
+  border: var(--border-width) solid var(--ink-200); border-radius: var(--radius-control);
 }
+.field input:focus { outline: var(--border-width) solid var(--aqua-700); border-color: var(--aqua-700); }
 button, .button {
-  padding: var(--space-2) var(--space-5); font: inherit; font-weight: var(--weight-bold); color: white;
-  background: var(--aqua-700); border: 0; border-radius: var(--radius-control); cursor: pointer;
-  text-decoration: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-5); font: inherit; font-weight: var(--weight-bold); color: var(--white);
+  background: var(--aqua-700); border: var(--border-width) solid var(--aqua-700); border-radius: var(--radius-control);
+  cursor: pointer; text-decoration: none;
 }
+button:hover, .button:hover { background: var(--aqua-800); }
+.quiet { color: var(--ink-900); background: var(--white); border-color: var(--ink-200); }
+.quiet:hover { background: var(--ink-100); }
 .mint-note { margin-top: var(--space-3); }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+th, td { padding: var(--space-3); text-align: left; border-bottom: var(--border-width) solid var(--ink-200); }
+th { color: var(--ink-600); font-weight: var(--weight-bold); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.chip {
+  display: inline-block; padding: 0 var(--space-2); border-radius: var(--radius-pill);
+  font-size: var(--text-xs); font-weight: var(--weight-bold);
+}
+.chip-unused { background: var(--aqua-100); color: var(--aqua-800); }
+.chip-used { background: var(--done-100); color: var(--done-800); }
+.chip-busy { background: var(--wait-100); color: var(--wait-800); }
+.empty { color: var(--ink-500); font-size: var(--text-sm); }
+.login {
+  display: grid; place-items: center; min-height: 100vh; padding: var(--space-5);
+}
+.login .panel { width: 100%; max-width: var(--login-width); display: grid; gap: var(--space-4); }
+.login .field input { width: 100%; }
+.login button { width: 100%; }
 `;
 
 // The page background, --ink-050; a meta tag cannot read a custom property.
 const THEME_COLOR = "hsl(190 33% 98%)";
 
-/** A complete page with no script and no external asset; the caller escapes `body`. */
-export function renderPage(title: string, body: string, extraStyle = ""): string {
+/** The bar over every signed-in page: the kit's name, the network, and a way to sign out. */
+export function topBar(logoutAction: string): string {
+  return [
+    '<header class="bar screen-only">',
+    '<div class="brand"><span class="brand-mark" aria-hidden="true">P</span>PayAsYouAsk reseller' +
+      '<span class="pill">Testnet</span></div>',
+    `<form method="post" action="${escapeHtml(logoutAction)}"><button class="quiet" type="submit">Sign out</button></form>`,
+    "</header>",
+  ].join("");
+}
+
+/**
+ * A complete page with no external asset; the caller escapes `body`. `beforeMain` goes above the
+ * page's content, `tail` after it (a sheet's print script, with its nonce).
+ */
+export function renderPage(
+  title: string,
+  body: string,
+  extraStyle = "",
+  parts: { readonly beforeMain?: string; readonly tail?: string; readonly isBare?: boolean } = {},
+): string {
   return [
     "<!doctype html>",
     '<html lang="en"><head><meta charset="utf-8">',
@@ -101,9 +164,11 @@ export function renderPage(title: string, body: string, extraStyle = ""): string
     '<meta name="robots" content="noindex">',
     `<meta name="theme-color" content="${THEME_COLOR}">`,
     `<title>${escapeHtml(title)}</title>`,
-    `<style>${STYLE}${extraStyle}</style></head><body><main>`,
-    body,
-    "</main></body></html>",
+    `<style>${STYLE}${extraStyle}</style></head><body>`,
+    parts.beforeMain ?? "",
+    parts.isBare === true ? body : `<main>${body}</main>`,
+    parts.tail ?? "",
+    "</body></html>",
   ].join("\n");
 }
 
@@ -222,8 +287,8 @@ export const MINT_VALUE_USD_DEFAULT = "2.00";
 // instead of making a second batch.
 function mintForm(batchId: string): string {
   return [
-    '<section aria-labelledby="mint"><h2 id="mint">Make vouchers</h2>',
-    '<form class="mint" method="post" action="dashboard/vouchers">',
+    '<section aria-labelledby="mint"><div class="section-head"><h2 id="mint">Make vouchers</h2></div>',
+    '<div class="panel"><form class="mint" method="post" action="dashboard/vouchers">',
     `<input type="hidden" name="batch" value="${escapeHtml(batchId)}">`,
     '<label class="field">How many<input name="count" type="number" inputmode="numeric" ' +
       `min="1" max="100" value="${String(MINT_COUNT_DEFAULT)}" required></label>`,
@@ -231,9 +296,47 @@ function mintForm(batchId: string): string {
       `pattern="\\d{1,3}(\\.\\d{1,2})?" value="${MINT_VALUE_USD_DEFAULT}" required></label>`,
     '<button type="submit">Make vouchers</button>',
     "</form>",
-    '<p class="note mint-note">The next page shows each code once, with a QR code to scan. ' +
-      "Print it or save it as a PDF there: the codes are not kept.</p>",
-    "</section>",
+    '<p class="note mint-note">The next page shows each code with a QR code to scan. Print it or ' +
+      "save it as a PDF; the batch stays below, sealed with your operator token, to open again.</p>",
+    "</div></section>",
+  ].join("");
+}
+
+/** One batch made from the dashboard, with how many of its vouchers are used. */
+export type BatchRow = {
+  readonly id: string;
+  readonly createdAtMs: number;
+  readonly count: number;
+  readonly valueUsdCents: bigint;
+  readonly unused: number;
+  readonly used: number;
+  readonly inProgress: number;
+};
+
+function batchTable(batches: readonly BatchRow[]): string {
+  if (batches.length === 0) {
+    return '<p class="empty">Batches you make here are listed with their sheets, to open, print or save as a PDF again.</p>';
+  }
+  const rows = batches.map((batch) =>
+    [
+      "<tr>",
+      `<td>${escapeHtml(formatTime(batch.createdAtMs))}</td>`,
+      `<td class="num">${String(batch.count)} × ${escapeHtml(formatUsdCents(batch.valueUsdCents))}</td>`,
+      `<td class="num">${escapeHtml(formatUsdCents(batch.valueUsdCents * BigInt(batch.count)))}</td>`,
+      `<td><span class="chip chip-unused">${String(batch.unused)} unused</span> `,
+      `<span class="chip chip-used">${String(batch.used)} used</span>`,
+      batch.inProgress === 0
+        ? ""
+        : ` <span class="chip chip-busy">${String(batch.inProgress)} redeeming</span>`,
+      "</td>",
+      `<td class="num"><a class="button quiet" href="dashboard/batches/${escapeHtml(batch.id)}">Open sheet</a></td>`,
+      "</tr>",
+    ].join(""),
+  );
+  return [
+    '<div class="panel"><table>',
+    '<thead><tr><th>Made</th><th class="num">Vouchers</th><th class="num">Total</th><th>State</th><th class="num"><span class="note">Sheet</span></th></tr></thead>',
+    `<tbody>${rows.join("")}</tbody></table></div>`,
   ].join("");
 }
 
@@ -241,19 +344,47 @@ function mintForm(batchId: string): string {
 export function renderDashboardPage(
   view: DashboardView,
   mint?: { readonly batchId: string },
+  batches?: readonly BatchRow[],
 ): string {
   const status = nodeStatus(view);
   return renderPage(
     "Reseller dashboard",
     [
-      "<h1>Reseller dashboard</h1>",
+      "<h1>Dashboard</h1>",
       `<p class="status">${escapeHtml(status.line)} Testnet.</p>`,
       status.notice,
       floatNotice(view),
+      `<section aria-labelledby="vouchers"><div class="section-head"><h2 id="vouchers">Vouchers</h2></div><div class="cards">${voucherCards(view)}</div></section>`,
       mint === undefined ? "" : mintForm(mint.batchId),
-      `<section aria-labelledby="channels"><h2 id="channels">Channels</h2><div class="cards">${channelCards(view)}</div></section>`,
-      `<section aria-labelledby="fees"><h2 id="fees">Routing fees earned (estimated)</h2><div class="cards">${feeCards(view)}</div></section>`,
-      `<section aria-labelledby="vouchers"><h2 id="vouchers">Vouchers</h2><div class="cards">${voucherCards(view)}</div></section>`,
+      batches === undefined
+        ? ""
+        : `<section aria-labelledby="batches"><div class="section-head"><h2 id="batches">Voucher batches</h2></div>${batchTable(batches)}</section>`,
+      `<section aria-labelledby="channels"><div class="section-head"><h2 id="channels">Channels</h2></div><div class="cards">${channelCards(view)}</div></section>`,
+      `<section aria-labelledby="fees"><div class="section-head"><h2 id="fees">Routing fees earned (estimated)</h2></div><div class="cards">${feeCards(view)}</div></section>`,
     ].join("\n"),
+    "",
+    { beforeMain: topBar("dashboard/logout") },
+  );
+}
+
+/** The sign-in page: one field for the operator token, posted to the kit itself. */
+export function renderLoginPage(error?: string): string {
+  return renderPage(
+    "Sign in · Reseller dashboard",
+    [
+      '<div class="login"><form class="panel" method="post" action="dashboard/login">',
+      '<div class="brand"><span class="brand-mark" aria-hidden="true">P</span>PayAsYouAsk reseller<span class="pill">Testnet</span></div>',
+      "<h1>Sign in</h1>",
+      '<p class="status">Use the operator token from this kit\'s settings (OPERATOR_TOKEN).</p>',
+      error === undefined
+        ? ""
+        : `<div class="notice notice-fail" role="alert"><span class="mark" aria-hidden="true">×</span><p>${escapeHtml(error)}</p></div>`,
+      '<label class="field">Operator token<input name="token" type="password" autocomplete="current-password" required autofocus></label>',
+      '<button type="submit">Sign in</button>',
+      '<p class="note">You stay signed in on this browser for 12 hours, or until you sign out.</p>',
+      "</form></div>",
+    ].join("\n"),
+    "",
+    { isBare: true },
   );
 }
