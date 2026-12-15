@@ -402,6 +402,9 @@ function voucherCards(view: DashboardView): string {
 export const MINT_COUNT_DEFAULT = 10;
 export const MINT_VALUE_USD_DEFAULT = "2.00";
 
+// Relative, so the form also works where a proxy serves the kit under a prefix (/reseller).
+// The batch id makes a resubmitted form (a reload, a double click) answer "already made"
+// instead of making a second batch.
 function mintForm(batchId: string): string {
   return [
     `<section aria-labelledby="mint"><div class="section-head"><h2 id="mint">Make vouchers</h2></div>`,
@@ -413,7 +416,6 @@ function mintForm(batchId: string): string {
       `pattern="\\d{1,3}(\\.\\d{1,2})?" value="${MINT_VALUE_USD_DEFAULT}" required></label>`,
     `<button type="submit">${icon("ticket")}Make vouchers</button>`,
     "</form>",
-      "save it as a PDF; the batch stays below, sealed with your operator token, to open again.</p>",
     "</div></section>",
   ].join("");
 }
@@ -485,6 +487,7 @@ export function renderDashboardPage(
   );
 }
 
+/** The sign-in page: one field for the operator token, posted to the kit itself. */
 export function renderLoginPage(error?: string): string {
   return renderPage(
     "Sign in · Reseller dashboard",
