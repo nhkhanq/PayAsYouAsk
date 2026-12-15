@@ -66,6 +66,45 @@ const startsBlock = (line: string, next: string | undefined): boolean =>
   ORDERED.test(line) ||
   (isTableRow(line) && TABLE_DIVIDER.test(next ?? ""));
 
+// A blank line between items keeps one list, so its numbers run on.
+function nextItemAfterBlank(
+  lines: readonly string[],
+  at: number,
+  pattern: RegExp,
+): number | undefined {
+  let next = at + 1;
+  while (next < lines.length && (lines[next] ?? "").trim() === "") next += 1;
+  return pattern.test(lines[next] ?? "") ? next : undefined;
+}
+
+function readList(
+  lines: readonly string[],
+  start: number,
+  pattern: RegExp,
+): { readonly items: string[]; readonly next: number } {
+  let at = start;
+  const items: string[] = [];
+  while (at < lines.length) {
+    const current = lines[at] ?? "";
+    const item = pattern.exec(current);
+    if (item !== null) {
+      items.push(item[1] ?? "");
+      at += 1;
+      continue;
+    }
+    if (current.trim() === "") {
+      const next = nextItemAfterBlank(lines, at, pattern);
+      if (next === undefined) break;
+      at = next;
+      continue;
+    }
+    if (startsBlock(current, lines[at + 1])) break;
+    items[items.length - 1] = `${items.at(-1) ?? ""} ${current.trim()}`;
+    at += 1;
+  }
+  return { items, next: at };
+}
+
 export function parseMarkdown(markdown: string): Block[] {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
@@ -129,27 +168,8 @@ export function parseMarkdown(markdown: string): Block[] {
       flush();
       const isOrdered = ordered !== null;
       const pattern = isOrdered ? ORDERED : BULLET;
-      const items: string[] = [];
-      while (at < lines.length) {
-        const current = lines[at] ?? "";
-        const item = pattern.exec(current);
-        if (item !== null) {
-          items.push(item[1] ?? "");
-          at += 1;
-          continue;
-        }
-        if (current.trim() === "") {
-          // A blank line between items keeps one list, so its numbers run on.
-          let next = at + 1;
-          while (next < lines.length && (lines[next] ?? "").trim() === "") next += 1;
-          if (!pattern.test(lines[next] ?? "")) break;
-          at = next;
-          continue;
-        }
-        if (startsBlock(current, lines[at + 1])) break;
-        items[items.length - 1] = `${items.at(-1) ?? ""} ${current.trim()}`;
-        at += 1;
-      }
+      const { items, next } = readList(lines, at, pattern);
+      at = next;
       at -= 1;
       blocks.push({ kind: "list", isOrdered, items: items.map(parseInlines) });
       continue;

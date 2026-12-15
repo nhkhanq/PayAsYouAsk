@@ -17,6 +17,7 @@ export type FiberJsInstance = FiberJsCommands & {
     chainSpec?: string,
     logLevel?: FiberLogLevel,
     databasePrefix?: string,
+    // eslint-disable-next-line max-params -- fiber-js's own signature
   ) => Promise<void>;
   readonly stop: () => Promise<void>;
 };

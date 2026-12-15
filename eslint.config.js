@@ -162,6 +162,38 @@ export const HARDCODED_STRING_SELECTORS = [
   ),
 ].map((selector) => ({ selector, message: JSX_TEXT_MESSAGE }));
 
+const KEBAB_CASE_FILE = /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)*\.[a-z]+$/;
+
+const local = {
+  rules: {
+    "kebab-case-file": {
+      meta: { type: "suggestion", schema: [] },
+      create: (context) => ({
+        Program(node) {
+          const name = context.filename.split(/[\\/]/).at(-1) ?? "";
+          if (!KEBAB_CASE_FILE.test(name)) {
+            context.report({ node, message: `File name "${name}" must be kebab-case.` });
+          }
+        },
+      }),
+    },
+  },
+};
+
+// Files already past the limit; split them before adding to them. The catalogue is one list on purpose.
+const OVERSIZED_FILES = [
+  "apps/service/src/config.ts",
+  "apps/web/src/features/agent/ui/agent-screen.tsx",
+  "apps/web/src/features/chat/chat-session.ts",
+  "apps/web/src/features/chat/ui/chat-screen.tsx",
+  "apps/web/src/features/landing/ui/landing-screen.tsx",
+  "apps/web/src/features/redeem/redeem-setup.ts",
+  "apps/web/src/features/workspaces/ui/workspace-screen.tsx",
+  "apps/web/src/shared/i18n/messages/*.ts",
+  "packages/fiber/src/fiber-rpc-client.ts",
+  "packages/fiber/src/node-lifecycle.ts",
+];
+
 export default defineConfig([
   { ignores: ["**/dist/**", "**/coverage/**"] },
   {
@@ -197,6 +229,18 @@ export default defineConfig([
       "no-restricted-imports": ["error", { patterns: [PARENT_IMPORT_PATTERN] }],
     },
   },
+  {
+    files: ["{apps,packages}/*/src/**/*.{ts,tsx}"],
+    plugins: { local },
+    rules: {
+      "local/kebab-case-file": "error",
+      "max-lines": ["error", { max: 500, skipBlankLines: true, skipComments: true }],
+      "max-params": ["error", 5],
+      "max-depth": ["error", 4],
+      "no-console": "error",
+    },
+  },
+  { files: OVERSIZED_FILES, rules: { "max-lines": "off" } },
   ...packageBoundary(["packages/core"], {
     patterns: [
       {
