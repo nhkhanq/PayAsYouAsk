@@ -39,7 +39,8 @@ and it is sold only online.
 - **Your wallet:** spending limits, an encrypted key backup, withdrawal at any time, and encrypted sync of your chats,
   workspaces, documents and apps across your devices.
 
-Step-by-step instructions are in the [user guide](docs/user-guide.md).
+Step-by-step instructions, with screenshots on a computer and a phone, are in the
+[user guide](docs/user-guide/README.md).
 
 ## Why Fiber
 

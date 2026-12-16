@@ -2,7 +2,7 @@
 export const DOCUMENT_MARKER = "\n\n[Document mode]";
 
 const DOCUMENT_INSTRUCTIONS =
-  " Reply with the complete document only, in Markdown and in the user's language: a title on " +
+  " Reply with the complete document only, in Markdown and in the language the user asked in: a title on " +
   'the first line starting with "# ", then sections with "## " headings, paragraphs, lists and ' +
   "tables where they help. Do not ask questions: assume what is missing and say so in one " +
   "sentence. Never say you cannot create files: the app turns this text into a Word or PDF file.";

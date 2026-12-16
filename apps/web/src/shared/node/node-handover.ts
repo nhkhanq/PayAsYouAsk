@@ -59,12 +59,17 @@ function waitUntilFree(lockName: string): Promise<unknown> {
   return navigator.locks.request(lockName, { mode: "exclusive" }, () => Promise.resolve());
 }
 
-/** Reloads the page to start the node here. */
-export function takeNodeHere(lockName: string): void {
+/** Reloads the page to start the node here, at `hashOnReload` when it gives one. */
+export function takeNodeHere(lockName: string, hashOnReload?: () => string | undefined): void {
   if (state === "taking") return;
   setState("taking");
   getChannel()?.postMessage({ type: "take" } satisfies HandoverMessage);
   void waitUntilFree(lockName).then(() => {
+    const hash = hashOnReload?.();
+    if (hash !== undefined) {
+      const { pathname, search } = window.location;
+      window.history.replaceState(window.history.state, "", `${pathname}${search}${hash}`);
+    }
     window.location.reload();
   });
 }

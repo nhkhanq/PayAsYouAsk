@@ -16,4 +16,12 @@ describe("the pending voucher", () => {
     pending.set("PAYA-B");
     expect(pending.take()).toBe("PAYA-B");
   });
+
+  it("lets a reload read the code without handing it over", () => {
+    const pending = createPendingVoucher();
+    pending.set("PAYA-A");
+    expect(pending.peek()).toBe("PAYA-A");
+    expect(pending.take()).toBe("PAYA-A");
+    expect(pending.peek()).toBeUndefined();
+  });
 });

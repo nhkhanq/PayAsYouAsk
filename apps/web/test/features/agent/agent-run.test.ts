@@ -183,6 +183,18 @@ describe("agent prompts", () => {
     expect(shownPrompt(reportPrompt("Write a report", [], "answer"))).toBe("Write a report");
   });
 
+  it("asks for the language of the request, not one the model guesses", () => {
+    const prompts = [
+      planPrompt("A guide to trains", "document"),
+      stepPrompt("A guide to trains", [], "Tickets", "document"),
+      reportPrompt("A guide to trains", [], "document"),
+    ];
+    for (const prompt of prompts) {
+      expect(prompt).toContain("in the language the user asked in");
+      expect(prompt).not.toContain("user's language");
+    }
+  });
+
   it("reads numbered steps, at most the most a run writes", () => {
     expect(parsePlan(PLAN)).toEqual(["Find options", "Compare them", "Pick one"]);
     const many = Array.from({ length: 12 }, (_, at) => `${String(at + 1)}. item`).join("\n");
