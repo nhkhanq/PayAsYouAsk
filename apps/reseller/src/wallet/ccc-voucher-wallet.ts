@@ -45,11 +45,11 @@ export async function checkTestnetAddress(
   }
 }
 
-export function serialiseTransaction(tx: ccc.Transaction): string {
+export function serializeTransaction(tx: ccc.Transaction): string {
   return ccc.hexFrom(tx.toBytes());
 }
 
-export function deserialiseTransaction(signedTx: string): ccc.Transaction {
+export function deserializeTransaction(signedTx: string): ccc.Transaction {
   return ccc.Transaction.fromBytes(signedTx);
 }
 
@@ -82,16 +82,16 @@ export function createCccVoucherWallet(input: {
       }
       // signTransaction adds cell deps and witnesses before signing, so the hash is taken after.
       const signed = await signer.signTransaction(asTransactionLike(tx));
-      return { txHash: signed.hash(), signedTx: serialiseTransaction(signed) };
+      return { txHash: signed.hash(), signedTx: serializeTransaction(signed) };
     },
     // client.sendTransaction, not signer.sendTransaction, which would prepare and sign again.
     broadcast: (signedTx) =>
-      client.sendTransaction(asTransactionLike(deserialiseTransaction(signedTx))),
+      client.sendTransaction(asTransactionLike(deserializeTransaction(signedTx))),
     // Not markTransactions: the change output may never exist if the node never got the
     // transaction.
     reserveInputs: (signedTx) =>
       client.cache.markUnusable(
-        ...deserialiseTransaction(signedTx).inputs.map((input) => input.previousOutput),
+        ...deserializeTransaction(signedTx).inputs.map((input) => input.previousOutput),
       ),
     readStatus: async (txHash) => (await client.getTransaction(txHash))?.status,
   };

@@ -18,6 +18,7 @@ import { getNodeRuntime, getPageNodeStore } from "#src/shared/node/node-runtime.
 import { configuredResellerNode } from "#src/shared/api/reseller-node.ts";
 import type { FetchFn } from "#src/shared/api/reseller-client.ts";
 import { getPageWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
+import { subscribeToNothing } from "#src/shared/lib/subscribe-to-nothing.ts";
 
 const PAGE_INTERVALS: ChatIntervals = {
   balancePollMs: 1000,
@@ -166,9 +167,7 @@ export function useChatSessionState(session: ChatSession): ChatState {
   return useSyncExternalStore(session.subscribe, session.getState, session.getState);
 }
 
-const NO_SESSION_SUBSCRIBE = (): (() => void) => () => undefined;
-
 export function useHasPending(session: ChatSession | undefined): boolean {
   const read = (): boolean => session?.getState().hasPending ?? false;
-  return useSyncExternalStore(session?.subscribe ?? NO_SESSION_SUBSCRIBE, read, read);
+  return useSyncExternalStore(session?.subscribe ?? subscribeToNothing, read, read);
 }

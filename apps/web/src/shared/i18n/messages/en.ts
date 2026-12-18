@@ -110,7 +110,6 @@ export const en = {
   "common.close": "Close",
   "nav.label": "Main",
   "nav.menu": "Open the menu",
-  "nav.closeMenu": "Close the menu",
   "nav.chat": "Chat",
   "nav.images": "Images",
   "nav.wallet": "Wallet",
@@ -119,7 +118,6 @@ export const en = {
   "language.label": "Language",
   "language.name": "English",
   "receipt.open": "Receipt",
-  "nav.api": "API",
   "nav.apiLink": "API for developers",
   "help.apiLink": "Building an app or an AI agent? Use the API: pay per request, no key.",
   "chat.recents": "Recents",
@@ -235,10 +233,8 @@ export const en = {
   "agent.title": "Agent",
   "agent.lead":
     "Say what you need, pick what to cover, and the agent writes the document, paying each part from your wallet within your budget.",
-  "agent.goal": "Goal",
   "agent.goalPlaceholder": "What should the document be about?",
   "agent.planNote": "Planning is one paid message. Then you pick what to cover.",
-  "agent.budgetTitle": "Budget",
   "agent.planning": "Working out what to cover…",
   "agent.pickTitle": "Pick what to cover",
   "agent.pickHint":
@@ -251,20 +247,11 @@ export const en = {
   "agent.estimate":
     "{count} paid messages: about {typical}. At most {max} if sections need to continue. Nothing more is spent without a new run.",
   "agent.writeUpTo": "Write it, up to {max}",
-  "agent.budget": "Budget, CKB",
-  "agent.stepCap": "Most per step, CKB",
-  "agent.rules":
-    "Each step is a paid message from your wallet, using Auto. It starts only if its highest price fits the budget, the per-step limit and your spending limits.",
   "agent.waitingForWallet": "Your wallet is starting. The agent can start once it is ready.",
   "agent.needsWallet":
     "The agent pays each step from your own wallet, which this browser can't run. Use a desktop " +
     "or Android browser.",
   "agent.start": "Suggest what to cover",
-  "agent.output": "What you get",
-  "agent.output.document": "A document",
-  "agent.output.documentHint": "Each step writes one section; you get a Word or PDF file.",
-  "agent.output.answer": "An answer",
-  "agent.output.answerHint": "The steps work it out; you get one written answer.",
   "agent.fileReady": "Your file is ready. Making it is free: it is built on this device.",
   "agent.stopButton": "Stop after this step",
   "agent.stopping": "Stopping after this step…",
@@ -418,7 +405,6 @@ export const en = {
   "wallet.safety.backupDone": "Saved",
   "wallet.safety.restore": "Restore from a backup",
   "wallet.safety.remove": "Remove from this browser",
-  "wallet.giftLink": "Give a voucher as a gift",
   "wallet.redeemLink": "Redeem a voucher",
   "wallet.error": "That didn't finish. Nothing was sent. Reload and try again.",
   "backup.title": "Back up your keys",
@@ -888,10 +874,6 @@ export const en = {
   "build.modelOption": "{model} · up to {price} a step",
   "build.planNote": "Planning is one short message ({price}); each file and each fix is a step.",
   "build.budgetTitle": "Budget",
-  "build.budget": "Budget for this run, CKB",
-  "build.stepCap": "Most per step, CKB",
-  "build.rules":
-    "A step starts only if its highest price, fee included, fits your per-step limit and the budget left. A step we can't confirm yet counts at its highest price.",
   "build.suggestions": "Ideas to start from",
   "build.idea.snake": "Snake game",
   "build.idea.snakePrompt":

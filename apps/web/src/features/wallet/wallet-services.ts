@@ -98,13 +98,13 @@ function pageFunding(
 ): FundFromJoyIdDeps | undefined {
   const reseller = pageResellerNode();
   if (!("ok" in reseller)) return undefined;
-  const joyidOrigin = new URL(JOYID_TESTNET_APP_URL).origin;
+  const joyIdOrigin = new URL(JOYID_TESTNET_APP_URL).origin;
   return {
     joyId: {
       isInstalledApp,
       connect: () =>
         connectJoyId({
-          joyidAppUrl: JOYID_TESTNET_APP_URL,
+          joyIdAppUrl: JOYID_TESTNET_APP_URL,
           redirectUrl: window.location.href,
           name: BRAND_NAME,
         }),
@@ -112,7 +112,7 @@ function pageFunding(
         openSigningPopup({
           host: window,
           url: signUrl(request, JOYID_TESTNET_APP_URL),
-          joyidOrigin,
+          joyIdOrigin,
           deadlineMs,
         }),
     },

@@ -56,7 +56,7 @@ export function PriceTable({ prices }: { readonly prices: ListedPrices }): JSX.E
     ),
   });
 
-  const amount = (price: ListedPrice | undefined): JSX.Element => (
+  const priceCell = (price: ListedPrice | undefined): JSX.Element => (
     <td>
       {price === undefined ? (
         <span className={styles.none}>{t("api.notOffered")}</span>
@@ -110,9 +110,9 @@ export function PriceTable({ prices }: { readonly prices: ListedPrices }): JSX.E
                   <th scope="row" translate="no">
                     {row.model}
                   </th>
-                  {amount(row.message)}
-                  {amount(row.document)}
-                  {amount(row.app)}
+                  {priceCell(row.message)}
+                  {priceCell(row.document)}
+                  {priceCell(row.app)}
                 </tr>
               ))}
             </tbody>
@@ -136,7 +136,7 @@ export function PriceTable({ prices }: { readonly prices: ListedPrices }): JSX.E
                           seconds: String(row.videoSeconds),
                         })}
                   </th>
-                  {amount(row.price)}
+                  {priceCell(row.price)}
                 </tr>
               ))}
             </tbody>

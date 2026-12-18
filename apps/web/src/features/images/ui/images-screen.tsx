@@ -42,6 +42,7 @@ import { MenuSelect } from "#src/shared/ui/menu-select.tsx";
 import styles from "#src/features/images/ui/images-screen.module.css";
 import { inWorkspace, useWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
 import { takeHandoff } from "#src/features/workspaces/handoff.ts";
+import { subscribeToNothing } from "#src/shared/lib/subscribe-to-nothing.ts";
 
 export type ImageServices = {
   readonly session: ImageSession;
@@ -105,14 +106,13 @@ function pageServices(): ImageServices {
 export const imageAnchor = (id: string): string => `image-${id}`;
 
 const NO_SAVED: readonly SavedImage[] = [];
-const noSubscribe = (): (() => void) => () => undefined;
 
 function useKeptImages(
   gallery: ImageGallery | undefined,
   shown: readonly ImageItem[],
 ): readonly ImageItem[] {
   const read = (): readonly SavedImage[] => gallery?.list() ?? NO_SAVED;
-  const saved = useSyncExternalStore(gallery?.subscribe ?? noSubscribe, read, read);
+  const saved = useSyncExternalStore(gallery?.subscribe ?? subscribeToNothing, read, read);
   const workspaces = useWorkspaces();
   const kept = useMemo(
     () => inWorkspace(saved, workspaces.opened, workspaces.list),

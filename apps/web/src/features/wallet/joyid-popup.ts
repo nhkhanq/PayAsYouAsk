@@ -42,18 +42,18 @@ export type SignRequest = Omit<SignCkbRawTxRequest, "joyidAppURL">;
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
 
-export function signUrl(request: SignRequest, joyidAppUrl: string): string {
-  return buildJoyIDURL({ ...request, joyidAppURL: joyidAppUrl }, "popup", SIGN_PATH);
+export function signUrl(request: SignRequest, joyIdAppUrl: string): string {
+  return buildJoyIDURL({ ...request, joyidAppURL: joyIdAppUrl }, "popup", SIGN_PATH);
 }
 
 // Must run inside the tap. popup.closed is never read: Android Chrome reports it too early.
 export function openSigningPopup(input: {
   readonly host: PopupHost;
   readonly url: string;
-  readonly joyidOrigin: string;
+  readonly joyIdOrigin: string;
   readonly deadlineMs: number;
 }): SigningSession {
-  const { host, joyidOrigin } = input;
+  const { host, joyIdOrigin } = input;
   const popup = host.open(input.url, POPUP_TARGET, POPUP_FEATURES);
   if (popup === null) return { refuse: "JOYID_POPUP_BLOCKED" };
   let finish: (outcome: SignOutcome) => void = () => undefined;
@@ -71,7 +71,7 @@ export function openSigningPopup(input: {
   };
   const onMessage: MessageListener = (event) => {
     const data: unknown = event.data;
-    if (event.origin !== joyidOrigin || !isRecord(data) || data.type !== SIGN_REPLY_TYPE) return;
+    if (event.origin !== joyIdOrigin || !isRecord(data) || data.type !== SIGN_REPLY_TYPE) return;
     end(data.error ? { cancelled: "JOYID_CANCELLED" } : { signed: data.data });
   };
   const timer = setTimeout(() => {
@@ -92,7 +92,7 @@ export function isInstalledApp(): boolean {
 
 // Wiring only, so no unit test: the popup is opened before any await, then JoyID's runner waits.
 export async function connectJoyId(input: {
-  readonly joyidAppUrl: string;
+  readonly joyIdAppUrl: string;
   readonly redirectUrl: string;
   readonly name: string;
 }): Promise<ConnectResult> {
@@ -102,7 +102,7 @@ export async function connectJoyId(input: {
     const account = await authWithPopup(
       {
         redirectURL: input.redirectUrl,
-        joyidAppURL: input.joyidAppUrl,
+        joyidAppURL: input.joyIdAppUrl,
         requestNetwork: "nervos",
         name: input.name,
       },

@@ -5,8 +5,8 @@ const PUBKEY_PATTERN = /^0[23][0-9a-f]{64}$/;
 
 export function readServicePubkey(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const normalised = value.toLowerCase();
-  return PUBKEY_PATTERN.test(normalised) ? normalised : undefined;
+  const normalized = value.toLowerCase();
+  return PUBKEY_PATTERN.test(normalized) ? normalized : undefined;
 }
 
 export function configuredServicePubkey(): string | undefined {

@@ -18,7 +18,7 @@ const NODE_IO_MODULES = [
   "node:child_process",
 ];
 
-// Guessed until the service picks its providers: the provider integration adds its SDK here if it is missing.
+// No SDK is used: the service calls its model providers with fetch.
 const PROVIDER_SDK_PATTERNS = [
   "openai",
   "@anthropic-ai/*",

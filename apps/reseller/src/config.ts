@@ -57,7 +57,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 8090;
 const OPERATOR_TOKEN_MIN_LENGTH = 32;
-// Simulated: 0.1 US cent per CKB, the same placeholder the service uses until a live rate exists.
+// Simulated: 0.1 US cent per CKB, the same placeholder the service uses without a rate source.
 const DEFAULT_RATE_MICRO_USD_CENTS_PER_CKB = 100_000n;
 // Under the 60 s a proxy commonly allows; past it the answer is "can't confirm yet" (202).
 const DEFAULT_REDEEM_CONFIRM_WAIT_SEC = 45;

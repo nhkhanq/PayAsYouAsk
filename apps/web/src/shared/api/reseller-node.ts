@@ -29,10 +29,10 @@ export function readResellerNode(env: {
   ) {
     return { refuse: "RESELLER_NOT_CONFIGURED" };
   }
-  const normalised = pubkey.toLowerCase();
-  if (!PUBKEY_PATTERN.test(normalised)) return { refuse: "RESELLER_PUBKEY_INVALID" };
+  const normalized = pubkey.toLowerCase();
+  if (!PUBKEY_PATTERN.test(normalized)) return { refuse: "RESELLER_PUBKEY_INVALID" };
   if (!isWssMultiaddr(address)) return { refuse: "RESELLER_ADDRESS_NOT_WSS" };
-  return { ok: { pubkey: normalised, address } };
+  return { ok: { pubkey: normalized, address } };
 }
 
 export function configuredResellerNode(): ResellerNodeResult {
