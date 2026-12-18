@@ -10,6 +10,7 @@ the repository; nothing secret is committed.
 | `ecosystem.config.cjs` | The five pm2 processes                                                                           |
 | `run-fnn.sh`           | Runs one `fnn` 0.10.1 node from `$PAYASYOUASK_HOME/<name>`                                       |
 | `web-server.mjs`       | Serves `apps/web/dist` with `Document-Isolation-Policy`; proxies `/ckb`, `/service`, `/reseller` |
+| `serve-web.mjs`        | The server itself: limits per client, proxy to the configured hosts only                         |
 
 ## Layout outside the repository
 
@@ -23,7 +24,8 @@ env/service.env            the service's settings (apps/service/README.md)
 env/reseller.env           the reseller kit's settings (apps/reseller/README.md)
 env/web.env                WEB_PORT, WEB_DIST, CKB_RPC_URL, SERVICE_URL, RESELLER_URL,
                            CKB_RATE_LIMIT (default 300) per CKB_RATE_WINDOW_SEC (default 60),
-                           APP_RATE_LIMIT (default 600) per APP_RATE_WINDOW_SEC (default 60)
+                           APP_RATE_LIMIT (default 600) per APP_RATE_WINDOW_SEC (default 60),
+                           PAGE_RATE_LIMIT (default 1200) per PAGE_RATE_WINDOW_SEC (default 60)
 wallets/voucher-a.key      the reseller's voucher wallet key
 data/                      usage, served tokens, credit, vouchers, fee ledger;
                            data/shares holds shared apps (SHARE_DIR), one file each, 7 days
