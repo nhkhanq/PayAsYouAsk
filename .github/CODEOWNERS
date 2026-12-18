@@ -1,0 +1,7 @@
+# Code owners review and approve every pull request.
+# Paths that move money or handle secrets also get a dedicated security review.
+*                    @nhkhanq
+/packages/core/      @nhkhanq
+/packages/fiber/     @nhkhanq
+/apps/service/       @nhkhanq
+/apps/reseller/      @nhkhanq

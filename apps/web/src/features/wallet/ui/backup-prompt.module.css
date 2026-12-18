@@ -1,0 +1,43 @@
+.prompt {
+  display: flex;
+}
+
+.promptLink {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+  animation: global(pop-in) var(--duration-base) var(--ease-out);
+}
+
+.promptLink:hover {
+  border-color: currentColor;
+}
+
+.promptLink svg {
+  flex: none;
+}
+
+.promptText {
+  flex: 1;
+  min-width: 0;
+  line-height: var(--leading-snug);
+}
+
+.promptGo {
+  transform: rotate(-90deg);
+  transition: transform var(--duration-base) var(--ease-spring);
+}
+
+.promptLink:hover .promptGo {
+  transform: rotate(-90deg) translateY(3px);
+}

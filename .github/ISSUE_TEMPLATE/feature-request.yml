@@ -1,0 +1,43 @@
+name: Feature request
+description: A change in what users can do or see.
+labels: ["type: feature"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Who has the problem, and what can they not do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: What the user should be able to do or see. Describe behaviour, not implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable conditions that are true when this is done.
+      placeholder: |
+        - [ ] An image whose generation fails shows "Not charged" and the balance is unchanged
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: money
+    attributes:
+      label: Effect on funds and guarantees
+      description: Does this change who can move money, when, or what the product says about money? If not, say "None".
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope

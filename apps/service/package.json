@@ -1,0 +1,27 @@
+{
+  "name": "@payasyouask/service",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "smoke:f402": "node smoke/f402-smoke.ts",
+    "smoke:image-hold": "node smoke/image-hold-smoke.ts",
+    "smoke:chat": "node smoke/chat-provider-smoke.ts",
+    "smoke:image": "node smoke/image-provider-smoke.ts",
+    "smoke:video": "node smoke/video-provider-smoke.ts",
+    "smoke:catalog": "node smoke/model-catalog-smoke.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "@payasyouask/core": "workspace:*",
+    "@payasyouask/fiber": "workspace:*"
+  }
+}

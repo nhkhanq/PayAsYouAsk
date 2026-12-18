@@ -1,0 +1,214 @@
+.screen {
+  composes: screen from "../../../shared/styles/ui.module.css";
+}
+
+.card {
+  composes: section from "../../../shared/styles/ui.module.css";
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.note {
+  composes: note from "../../../shared/styles/ui.module.css";
+  margin: 0;
+}
+
+.baseRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.base {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.endpoints {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.endpoints li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.endpointNote {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.table th,
+.table td {
+  padding: var(--space-3) 0;
+  border-bottom: var(--border-width) solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-left: var(--space-3);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table span {
+  display: block;
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.table small {
+  display: block;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.table th {
+  color: var(--text-subtle);
+  font-weight: var(--weight-bold);
+}
+
+.sampleHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-left: 44px;
+  counter-increment: step;
+}
+
+.step::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 36px;
+  bottom: calc(-1 * var(--space-6) + 8px);
+  left: 14px;
+  width: 1px;
+  background: var(--border);
+}
+
+.stepTitle {
+  margin: 2px 0 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.stepBody {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.full {
+  margin-top: var(--space-3);
+}
+
+.fullBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.exits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.exit {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.exit dd {
+  margin: 0;
+}
+
+.method {
+  min-width: 52px;
+  font-family: var(--font-mono);
+  text-align: center;
+}
+
+@media (max-width: 40em) {
+  .step {
+    padding-left: 0;
+  }
+
+  .step::before {
+    position: static;
+  }
+
+  .step::after {
+    display: none;
+  }
+}

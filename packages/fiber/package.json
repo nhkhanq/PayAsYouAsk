@@ -1,0 +1,25 @@
+{
+  "name": "@payasyouask/fiber",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*",
+    "#test/*": "./test/*"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "smoke:invoice": "node smoke/invoice-smoke.ts",
+    "smoke:user-channel": "node smoke/user-channel-smoke.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "@payasyouask/core": "workspace:*"
+  }
+}
