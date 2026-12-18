@@ -1,6 +1,6 @@
 import { Sender } from "@ant-design/x";
 import { formatCkb } from "@payasyouask/core";
-import { Button, Flex, Select, Typography } from "antd";
+import { Button, Flex, Typography } from "antd";
 import { type JSX, useState } from "react";
 import { BUILD_REQUEST_MAX_LENGTH } from "#src/features/app-builder/build-prompts.ts";
 import {
@@ -18,6 +18,7 @@ import { Icon } from "#src/shared/ui/icon.tsx";
 import { LogoMark } from "#src/shared/ui/logo.tsx";
 import { ConfirmDelete } from "#src/shared/ui/confirm-delete.tsx";
 import { PageHeader } from "#src/shared/ui/page-header.tsx";
+import { MenuSelect } from "#src/shared/ui/menu-select.tsx";
 import { PendingNotice } from "#src/features/chat/ui/pending-notice.tsx";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
@@ -99,11 +100,10 @@ export function StartView(props: BuilderProps & { readonly view: BuilderView }):
       />
       <Flex gap={12} wrap align="center" className={styles.options}>
         {appQuotes.length === 0 ? null : (
-          <Select
+          <MenuSelect
             className={classNames(styles.model)}
             aria-label={t("build.model")}
             value={appModel ?? null}
-            popupMatchSelectWidth={false}
             onChange={(model: string) => {
               builder.selectModel(model);
             }}

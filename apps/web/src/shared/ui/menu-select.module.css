@@ -1,0 +1,12 @@
+.menu {
+  padding: 4px;
+  overflow: hidden;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-pop);
+}
+
+.menu :global(.ant-select-item-option-content) {
+  white-space: normal;
+}

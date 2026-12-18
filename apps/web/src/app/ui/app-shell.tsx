@@ -12,10 +12,12 @@ import { Icon, type IconName } from "#src/shared/ui/icon.tsx";
 import { LanguageSwitch } from "#src/app/ui/language-switch.tsx";
 import { LogoMark, Wordmark, type MarkLight } from "#src/shared/ui/logo.tsx";
 import { NodeStatus } from "#src/app/ui/node-status.tsx";
+import { approxUsd } from "#src/shared/lib/approx-usd.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
-import { ckbParts, formatCkbShort } from "#src/shared/lib/format-ckb-short.ts";
+import { ckbParts } from "#src/shared/lib/format-ckb-short.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
+import { getPageChatSession, useChatSessionState } from "#src/features/chat/use-chat-session.ts";
 import { channelFunds } from "#src/features/images/image-session.ts";
 import { shownBalance } from "#src/features/redeem/setup-state.ts";
 import { getPageRedeemSetup, useRedeemSetupState } from "#src/features/redeem/use-redeem-setup.ts";
@@ -122,41 +124,37 @@ function balanceOf(status: Status): bigint | undefined {
   return channelFunds(status.channels).inChannelShannons;
 }
 
-function BalancePill({
+function BalanceCard({
   status,
   onPick,
-  isCompact = false,
 }: {
   readonly status: Status;
   readonly onPick?: () => void;
-  readonly isCompact?: boolean;
 }): JSX.Element | null {
   const { t } = useI18n();
   // A voucher joining the user's channel moves the balance in the background: it stays shown.
   const shannons = shownBalance(balanceOf(status), useRedeemSetupState(getPageRedeemSetup()));
+  const { quote } = useChatSessionState(getPageChatSession());
   if (shannons === undefined) return null;
   const parts = ckbParts(shannons);
+  const usd = approxUsd(shannons, quote);
   return (
     <a
       className={styles.balance}
       href={routeHref("wallet")}
       title={formatCkb(shannons)}
-      data-shell-balance=""
       onClick={onPick}
     >
-      <Icon name="wallet" size={16} />
-      <span key={shannons.toString()} className={styles.amount}>
-        {isCompact ? (
-          formatCkbShort(shannons)
-        ) : (
-          <>
-            {parts.whole}
-            <span className={styles.amountFraction}>{parts.fraction}</span>
-            <span className={styles.amountUnit}>{parts.unit}</span>
-          </>
-        )}
+      <Icon name="wallet" size={20} />
+      <span className={styles.balanceText}>
+        <span className={styles.balanceNote}>{t("shell.inChannel")}</span>
+        <span key={shannons.toString()} className={styles.amount}>
+          {parts.whole}
+          <span className={styles.amountFraction}>{parts.fraction}</span>
+          <span className={styles.amountUnit}>{parts.unit}</span>
+        </span>
+        {usd === undefined ? null : <span className={styles.balanceNote}>{usd}</span>}
       </span>
-      <span className={styles.balanceLabel}>{t("shell.inChannel")}</span>
     </a>
   );
 }
@@ -216,7 +214,7 @@ function Sidebar({
           />
         )}
       </div>
-      <BalancePill status={status} {...(onPick === undefined ? {} : { onPick })} />
+      <BalanceCard status={status} {...(onPick === undefined ? {} : { onPick })} />
       <nav aria-label={t("nav.label")}>
         <ul className={styles.navList}>
           {navIds.map((id) => (
@@ -390,13 +388,8 @@ export function AppShell({
           />
           <a className={styles.brand} href={routeHref("home")} title={lightText}>
             <LogoMark mood={light === "on" ? "blink" : "idle"} light={light} />
-            <span className={styles.brandWord}>
-              <Wordmark />
-            </span>
+            <Wordmark />
           </a>
-          <div className={styles.account}>
-            <BalancePill status={nodeStatus} isCompact />
-          </div>
         </header>
         <span className={styles.srOnly} role="status" data-node-light={light}>
           {lightText}

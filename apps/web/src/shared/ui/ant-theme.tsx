@@ -113,7 +113,8 @@ export const APP_THEME: ThemeConfig = {
     Select: {
       optionSelectedBg: "#262522",
       optionSelectedColor: "#f4f3ee",
-      optionActiveBg: "#1f1f1d",
+      optionActiveBg: "#2b2a27",
+      controlItemBgActiveHover: "#34332f",
       activeBorderColor: "#f4f3ee",
       selectorBg: "transparent",
     },

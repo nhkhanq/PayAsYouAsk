@@ -239,20 +239,21 @@ export function ApiScreen(): JSX.Element {
             <thead>
               <tr>
                 <th>{t("api.col.model")}</th>
-                <th>{t("api.col.kind")}</th>
                 <th>{t("api.col.price")}</th>
               </tr>
             </thead>
             <tbody>
               {quotes.map((quote) => (
                 <tr key={quote.model}>
-                  <td translate="no">{quote.model}</td>
-                  <td>{t(kindKeyOf(quote.kind, quote.model))}</td>
                   <td>
-                    {t("api.priceCell", {
-                      cents: formatUsdMicrosAsCents(quote.priceUsdMicros),
-                      ckb: formatCkb(quote.totalShannons),
-                    })}
+                    <span translate="no">{quote.model}</span>
+                    <small>{t(kindKeyOf(quote.kind, quote.model))}</small>
+                  </td>
+                  <td>
+                    <span>
+                      {t("api.priceCents", { cents: formatUsdMicrosAsCents(quote.priceUsdMicros) })}
+                    </span>
+                    <small>{t("api.priceTotal", { ckb: formatCkb(quote.totalShannons) })}</small>
                   </td>
                 </tr>
               ))}

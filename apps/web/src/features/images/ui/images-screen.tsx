@@ -6,7 +6,7 @@ import {
   promptByteLength,
 } from "@payasyouask/core";
 import { Sender, Welcome } from "@ant-design/x";
-import { Button, Card, Select } from "antd";
+import { Button, Card } from "antd";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import type { QuoteView } from "#src/shared/api/quote-view.ts";
@@ -37,6 +37,7 @@ import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import composer from "#src/shared/ui/composer.module.css";
+import { MenuSelect } from "#src/shared/ui/menu-select.tsx";
 import styles from "#src/features/images/ui/images-screen.module.css";
 import { inWorkspace, useWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
 import { takeHandoff } from "#src/features/workspaces/handoff.ts";
@@ -349,13 +350,12 @@ export function ImagesScreen({
               <div className={composer.senderFoot}>
                 <div className={composer.senderTools}>
                   {quote.kind === "ready" && quote.quotes.length > 1 ? (
-                    <Select
+                    <MenuSelect
                       variant="borderless"
                       size="small"
                       className={classNames(composer.model)}
                       aria-label={t("images.model")}
                       value={quote.model}
-                      popupMatchSelectWidth={false}
                       suffix={<Icon name="chevron" size={14} />}
                       options={quote.quotes.map((listed) => ({
                         value: listed.model,
@@ -385,13 +385,12 @@ export function ImagesScreen({
                     />
                   ) : null}
                   {isVideo ? null : (
-                    <Select
+                    <MenuSelect
                       variant="borderless"
                       size="small"
                       className={classNames(composer.model)}
                       aria-label={t("images.ratio")}
                       value={ratio}
-                      popupMatchSelectWidth={false}
                       suffix={<Icon name="chevron" size={14} />}
                       options={[
                         { value: AUTO_RATIO, label: t("images.ratio.auto", { ratio: detected }) },

@@ -1,5 +1,5 @@
 import { formatCkb, formatUsdMicrosAsCents } from "@payasyouask/core";
-import { Button, Select, Tag } from "antd";
+import { Button, Tag } from "antd";
 import type { JSX } from "react";
 import { documentQuoteOf, type QuoteView } from "#src/shared/api/quote-view.ts";
 import { type AttachedFile, splitAttachments } from "#src/features/chat/attach-file.ts";
@@ -16,6 +16,7 @@ import {
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import composer from "#src/shared/ui/composer.module.css";
+import { MenuSelect } from "#src/shared/ui/menu-select.tsx";
 import styles from "#src/features/chat/ui/chat-screen.module.css";
 import type { ResearchSkill } from "#src/features/tools/auto-research.ts";
 import type { ToolQuote } from "#src/features/tools/tool-client.ts";
@@ -161,14 +162,13 @@ export function ModeSelect({
   const open = useOpenWorkspace();
   if (own.length === 0) return null;
   return (
-    <Select
+    <MenuSelect
       variant="borderless"
       size="small"
       className={classNames(styles.mode)}
       aria-label={t("chat.mode")}
       data-action="chat-mode"
       value={opened.id}
-      popupMatchSelectWidth={false}
       suffix={<Icon name="chevron" size={14} />}
       options={[
         {
@@ -258,13 +258,12 @@ export function ModelSelect({
 }): JSX.Element {
   const { t } = useI18n();
   return (
-    <Select
+    <MenuSelect
       variant="borderless"
       size="small"
       className={classNames(composer.model)}
       aria-label={t("chat.model")}
       value={quote.model}
-      popupMatchSelectWidth={false}
       suffix={<Icon name="chevron" size={14} />}
       options={quote.quotes.map((listed) => ({
         value: listed.model,

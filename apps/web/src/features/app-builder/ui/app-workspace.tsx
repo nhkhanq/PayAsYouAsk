@@ -1,4 +1,4 @@
-import { Button, Flex, Segmented, Select } from "antd";
+import { Button, Flex, Segmented } from "antd";
 import { type JSX, useState } from "react";
 import type { BuildVersion, SavedProject } from "#src/features/app-builder/builder-store.ts";
 import { bundleProject } from "#src/features/app-builder/bundle.ts";
@@ -12,6 +12,7 @@ import type { QuoteView } from "#src/shared/api/quote-view.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import { Icon } from "#src/shared/ui/icon.tsx";
 import { PageHeader } from "#src/shared/ui/page-header.tsx";
+import { MenuSelect } from "#src/shared/ui/menu-select.tsx";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
 import styles from "#src/features/app-builder/ui/build-screen.module.css";
@@ -146,12 +147,11 @@ function VersionPicker(props: {
   const { versions } = props.project;
   if (versions.length < 2) return null;
   return (
-    <Select
+    <MenuSelect
       className={classNames(styles.version)}
       aria-label={t("build.version")}
       value={versions.length - 1}
       disabled={props.isDisabled}
-      popupMatchSelectWidth={false}
       onChange={(index: number) => {
         if (index !== versions.length - 1) props.builder.restore(index);
       }}
