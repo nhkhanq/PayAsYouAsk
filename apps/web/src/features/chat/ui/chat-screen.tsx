@@ -26,6 +26,7 @@ import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import { routeHref } from "#src/shared/routes.ts";
 import { BalanceLine } from "#src/shared/ui/balance-line.tsx";
+import { Spinner } from "#src/shared/ui/loader.tsx";
 import composer from "#src/shared/ui/composer.module.css";
 import styles from "#src/features/chat/ui/chat-screen.module.css";
 import { MentionList, mentionOptions, withMention } from "#src/features/chat/ui/mention-list.tsx";
@@ -460,7 +461,9 @@ export function ChatScreen({
                   <div className={composer.senderPickers}>
                     <ModeSelect opened={opened} own={own} />
                     {quote.kind === "loading" ? (
-                      <span className={composer.modelLoading} aria-hidden="true" />
+                      <span className={composer.modelLoading}>
+                        <Spinner size={18} />
+                      </span>
                     ) : null}
                     {quote.kind === "ready" && quote.quotes.length > 1 ? (
                       <ModelSelect

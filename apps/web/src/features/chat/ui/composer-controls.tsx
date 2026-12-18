@@ -6,7 +6,6 @@ import { type AttachedFile, splitAttachments } from "#src/features/chat/attach-f
 import { AUTO_MODEL } from "#src/shared/api/service-client.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import { Icon } from "#src/shared/ui/icon.tsx";
-import { Spinner } from "#src/shared/ui/loader.tsx";
 import { Popover } from "#src/shared/ui/popover.tsx";
 import {
   isAgentPrompt,
@@ -44,7 +43,6 @@ export function PriceChip({
         className={classNames(composer.price, quote.kind !== "loading" && composer.priceOff)}
         data-state={quote.kind}
       >
-        {quote.kind === "loading" && <Spinner size={12} />}
         {t(QUOTE_KEYS[quote.kind])}
       </p>
     );
