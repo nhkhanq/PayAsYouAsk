@@ -50,14 +50,6 @@ const ENDPOINT_KEYS: Readonly<Record<string, MessageKey>> = {
   "/v1/images": "api.endpoint.images",
 };
 
-const SECTIONS = [
-  { id: "quickstart", key: "api.quickstart" },
-  { id: "cli", key: "api.cliTitle" },
-  { id: "endpoints", key: "api.endpoints" },
-  { id: "prices", key: "api.prices" },
-] as const;
-type SectionId = (typeof SECTIONS)[number]["id"];
-
 function usePrices(): ListedPrices | "loading" | "unavailable" {
   const [prices, setPrices] = useState<ListedPrices | "loading" | "unavailable">("loading");
   useEffect(() => {
@@ -79,7 +71,7 @@ function usePrices(): ListedPrices | "loading" | "unavailable" {
 }
 
 function Section(props: {
-  readonly id: SectionId;
+  readonly id: string;
   readonly title: string;
   readonly intro?: ReactNode;
   readonly children: ReactNode;
@@ -137,21 +129,6 @@ export function ApiScreen(): JSX.Element {
           cents={auto === undefined ? undefined : formatUsdMicrosAsCents(auto.usdMicros)}
         />
       </header>
-
-      <nav className={styles.contents} aria-label={t("api.contents")}>
-        {SECTIONS.map(({ id, key }) => (
-          <a
-            key={id}
-            href={`#${id}`}
-            onClick={(event) => {
-              event.preventDefault();
-              document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-            }}
-          >
-            {t(key)}
-          </a>
-        ))}
-      </nav>
 
       <section id="quickstart" className={styles.quickstart} aria-labelledby="quickstart-title">
         <div className={styles.quickstartHead}>

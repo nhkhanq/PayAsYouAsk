@@ -127,7 +127,6 @@ export const en = {
   "api.hero": "Call any model. The payment is the key.",
   "api.lead":
     "Send a prompt, pay its invoice from your own Fiber node, read the answer. No account, no API key, a few cents at a time.",
-  "api.contents": "On this page",
   "api.flow.label":
     "One paid request. Your code asks the service for an answer and gets a price with an invoice. It tells your Fiber node to pay, the node pays the service over Fiber, and your code reads the preimage as proof. It sends the request again with the proof and the answer streams back.",
   "api.flow.service": "PayAsYouAsk",
@@ -176,7 +175,6 @@ export const en = {
   "api.endpoint.chat": "A paid answer, streamed as JSON lines.",
   "api.endpoint.images": "A paid image; charged only when it is delivered.",
   "api.models": "Models and prices",
-  "api.prices": "Prices",
   "api.modelsLoading": "Reading prices…",
   "api.modelsUnavailable": "Prices can't be read right now. GET /v1/quotes lists them.",
   "api.col.model": "Model",
