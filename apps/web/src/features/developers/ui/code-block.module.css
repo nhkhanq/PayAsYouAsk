@@ -1,0 +1,129 @@
+.block {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 4px 8px 4px var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar .copy,
+.copy.copy {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* The last characters fade while there is more to the right; scrolled to the end, all are clear. */
+.code {
+  overflow-x: auto;
+  margin: 0;
+  color: #e6e4dc;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.7;
+  tab-size: 2;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+
+.code code {
+  display: inline-block;
+  min-width: 100%;
+  padding: 14px 32px 14px var(--space-4);
+}
+
+.code:focus-visible {
+  outline-offset: -2px;
+}
+
+.start {
+  position: relative;
+  max-height: 19rem;
+  overflow: hidden;
+}
+
+.start::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 6rem;
+  background: linear-gradient(to bottom, transparent, var(--surface-sunken));
+  pointer-events: none;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding-bottom: var(--space-4);
+}
+
+.result {
+  border-top: 1px solid var(--border);
+}
+
+.resultLabel {
+  display: block;
+  padding: var(--space-3) var(--space-4) 0;
+  color: var(--text-subtle);
+  font-size: 13px;
+  font-weight: var(--weight-bold);
+}
+
+.result .code code {
+  padding-top: var(--space-2);
+}
+
+.comment {
+  color: #77746b;
+  font-style: italic;
+}
+
+.string {
+  color: #8fe6c8;
+}
+
+.number {
+  color: #ffc78a;
+}
+
+.keyword {
+  color: #c4a8ff;
+}
+
+.function {
+  color: #8cc8ff;
+}
+
+.property {
+  color: #7debe0;
+}
+
+.flag {
+  color: #ffb27a;
+}
+
+.variable {
+  color: #ffd36b;
+}

@@ -1,0 +1,103 @@
+.prices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 12px 0 12px var(--space-3);
+  border-bottom: var(--border-width) solid var(--border);
+  text-align: right;
+  vertical-align: baseline;
+}
+
+.table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.table thead th {
+  color: var(--text-subtle);
+  font-size: 13px;
+  font-weight: var(--weight-bold);
+}
+
+.table thead code {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-weight: var(--weight-normal);
+}
+
+.table tbody th {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.table tbody td {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.none {
+  color: var(--text-subtle);
+}
+
+.all.all {
+  align-self: flex-start;
+}
+
+.short {
+  display: none;
+}
+
+@media (max-width: 36em) {
+  .full {
+    display: none;
+  }
+
+  .short {
+    display: inline;
+  }
+
+  .controls {
+    flex-wrap: nowrap;
+  }
+
+  .table {
+    font-size: 13px;
+    table-layout: fixed;
+  }
+
+  .table th,
+  .table td {
+    padding-left: 0;
+  }
+
+  .table[data-kind="chat"] th:not(:first-child, [scope="row"]) {
+    width: 54px;
+  }
+
+  .table[data-kind="chat"] th:nth-child(2) {
+    width: 62px;
+  }
+
+  .table[data-kind="media"] th:nth-child(2) {
+    width: 72px;
+  }
+}

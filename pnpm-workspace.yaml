@@ -6,3 +6,7 @@ saveExact: true
 minimumReleaseAge: 20160
 minimumReleaseAgeExclude:
   - fiber-test-lab
+
+overrides:
+  "@ant-design/cssinjs": 2.1.2
+  "ethers>ws": 8.23.0

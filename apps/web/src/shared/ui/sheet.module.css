@@ -1,0 +1,112 @@
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.layer[hidden] {
+  display: none;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
+  animation: global(fade-in) var(--duration-base) var(--ease-out);
+}
+
+.panel {
+  position: relative;
+  width: 100%;
+  max-height: min(88dvh, 760px);
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom));
+  border: var(--border-width) solid var(--border-strong);
+  border-bottom: 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-pop);
+  animation: sheet-up var(--duration-reveal) var(--ease-out);
+}
+
+.panel:focus {
+  outline: none;
+}
+
+.grabber {
+  position: absolute;
+  top: var(--space-2);
+  left: 50%;
+  width: 40px;
+  height: 4px;
+  border-radius: var(--radius-round);
+  background: var(--border-strong);
+  transform: translateX(-50%);
+}
+
+.close {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
+.close:hover {
+  color: var(--text);
+}
+
+/* The section inside brings its own heading; the card around it is the sheet. */
+.body > section {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.body > section > h2:first-child {
+  padding-right: var(--space-7);
+  font-size: var(--text-2xl);
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+
+@media (min-width: 40em) {
+  .layer {
+    align-items: center;
+    padding: var(--space-5);
+  }
+
+  .panel {
+    max-width: 520px;
+    padding: var(--space-6);
+    border-bottom: var(--border-width) solid var(--border-strong);
+    border-radius: var(--radius-xl);
+    animation: global(pop-in) var(--duration-base) var(--ease-out);
+  }
+
+  .grabber {
+    display: none;
+  }
+
+  .close {
+    top: var(--space-4);
+    right: var(--space-4);
+  }
+}

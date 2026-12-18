@@ -1,0 +1,341 @@
+.screen {
+  --gutter: var(--space-7);
+
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  animation: global(rise-in) var(--duration-reveal) var(--ease-out);
+}
+
+.screen :global(.ant-segmented) {
+  border: var(--border-width) solid var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.screen :global(.ant-segmented-item-selected),
+.screen :global(.ant-segmented-thumb) {
+  background: var(--border-strong);
+  color: var(--text);
+}
+
+.hero {
+  display: grid;
+  gap: var(--space-6);
+  padding-block: var(--space-4) var(--space-6);
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.intro .title {
+  margin: 0;
+  font-size: clamp(26px, 9.2cqi, 46px);
+  line-height: 1.12;
+  white-space: pre-line;
+}
+
+.intro .title:focus {
+  outline: none;
+}
+
+.lead {
+  max-width: 34rem;
+  color: var(--text-muted);
+  font-size: var(--text-base);
+  line-height: var(--leading-relaxed);
+  text-wrap: pretty;
+}
+
+.base {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.baseField {
+  grid-area: 2 / 1 / auto / -1;
+}
+
+.base .note {
+  grid-column: 1 / -1;
+}
+
+.baseCopy {
+  grid-area: 1 / 2;
+  margin-right: -7px;
+}
+
+.baseLabel {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.baseField {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding-inline: var(--space-3);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+
+/* Small enough on a phone for the whole address to stand on one line. */
+.baseField code {
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: clamp(10.5px, calc((100cqi - 26px) / 24.8), 14px);
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.note {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.section,
+.quickstart {
+  padding-block: var(--space-6);
+}
+
+.quickstart {
+  padding-top: var(--space-2);
+}
+
+.section {
+  display: grid;
+  gap: var(--space-5);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.heading {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.015em;
+  line-height: var(--leading-snug);
+}
+
+.paragraph {
+  max-width: 34rem;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: var(--leading-relaxed);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.quickstartHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-6);
+  list-style: none;
+  counter-reset: step;
+}
+
+.step,
+.whole {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.step {
+  padding-bottom: var(--space-6);
+  counter-increment: step;
+}
+
+.stepText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.stepTitle {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  line-height: 28px;
+}
+
+.step .stepTitle {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+/* The same number stands on the diagram above. */
+.step .stepTitle::before {
+  content: counter(step);
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--surface);
+  font-size: var(--text-sm);
+}
+
+.warning {
+  max-width: 34rem;
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.exits {
+  border-collapse: collapse;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.exits caption {
+  padding-bottom: var(--space-2);
+  color: var(--text);
+  font-weight: var(--weight-bold);
+  text-align: left;
+}
+
+.exits th,
+.exits td {
+  padding-block: 10px;
+  border-top: var(--border-width) solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.exits th {
+  width: 40px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: var(--weight-normal);
+}
+
+.endpoints {
+  list-style: none;
+}
+
+.endpoints li {
+  display: grid;
+  gap: var(--space-1) var(--space-5);
+  padding-block: var(--space-4);
+  border-top: var(--border-width) solid var(--border);
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
+.endpoints li:first-child {
+  padding-top: 6px;
+  border-top: 0;
+}
+
+.endpoints code {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.endpoints [data-method] {
+  display: inline-block;
+  width: 5ch;
+  color: var(--state-unknown);
+}
+
+.endpoints [data-method="GET"] {
+  color: var(--link);
+}
+
+@container (min-width: 36rem) {
+  .lead {
+    font-size: var(--text-lg);
+    line-height: var(--leading-normal);
+  }
+
+  .section,
+  .quickstart {
+    padding-block: var(--space-7);
+  }
+
+  .quickstart {
+    padding-top: var(--space-5);
+  }
+
+  .step {
+    padding-bottom: var(--space-7);
+  }
+
+  .baseField {
+    min-height: 52px;
+    padding-inline: var(--space-4);
+  }
+
+  .baseCopy {
+    grid-area: 2 / 2;
+    margin-right: var(--space-2);
+  }
+
+  .endpoints li {
+    grid-template-columns: 13rem minmax(0, 1fr);
+  }
+}
+
+/* Text on the left, what to run or read on the right. */
+@container (min-width: 54rem) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--gutter);
+    padding-block: var(--space-5) var(--space-7);
+  }
+
+  .section,
+  .step,
+  .whole {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+    gap: var(--gutter);
+  }
+
+  .section > .text,
+  .stepText {
+    position: sticky;
+    top: var(--space-5);
+    align-self: start;
+  }
+}

@@ -1,0 +1,31 @@
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.head .back {
+  align-self: flex-start;
+  margin-left: -8px;
+}
+
+.backIcon {
+  transform: rotate(90deg);
+}
+
+.head .title {
+  margin: 0;
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-display);
+  letter-spacing: -0.02em;
+}
+
+.head .lead {
+  max-width: 40rem;
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.head .title:focus {
+  outline: none;
+}

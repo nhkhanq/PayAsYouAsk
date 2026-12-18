@@ -1,0 +1,25 @@
+{
+  "name": "@payasyouask/reseller",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*",
+    "#test/*": "./test/*"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "smoke:redeem": "node smoke/redeem-smoke.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "@ckb-ccc/core": "1.23.0",
+    "@payasyouask/core": "workspace:*",
+    "@payasyouask/fiber": "workspace:*",
+    "uqr": "0.1.3"
+  }
+}

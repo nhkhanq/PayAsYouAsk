@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>In-page node check (development only)</title>
+  </head>
+  <body>
+    <h1>In-page node check (development only, testnet)</h1>
+    <p>Keys are kept in this browser's localStorage for this check only. Never use real funds.</p>
+    <p>
+      Fill in the reseller pubkey and address before Start: a restored channel reconnects to them.
+    </p>
+    <form id="node-smoke">
+      <label>Reseller pubkey <input name="resellerPubkey" size="70" /></label><br />
+      <label>Reseller wss address <input name="resellerAddress" size="70" /></label><br />
+      <label>Service pubkey <input name="servicePubkey" size="70" /></label><br />
+      <label>Funding (shannons) <input name="fundingShannons" value="50000000000" /></label><br />
+      <label>Amount per use (shannons) <input name="amountShannons" value="100000000" /></label
+      ><br />
+      <label>Quoted routing fee (shannons) <input name="feeShannons" value="10000000" /></label
+      ><br />
+      <label>Invoices, one per line <textarea name="invoices" rows="4" cols="70"></textarea></label
+      ><br />
+      <label>Close script (JSON) <textarea name="closeScript" rows="3" cols="70"></textarea></label
+      ><br />
+      <label>Withdraw or sweep to address <input name="withdrawAddress" size="100" /></label><br />
+      <label>Backup password <input name="backupPassword" type="password" /></label><br />
+      <label>Backup file <input name="backupFile" type="file" accept=".backup" /></label><br />
+      <button type="button" data-step="start">Start or restore</button>
+      <button type="button" data-step="open">Open</button>
+      <button type="button" data-step="pay">Pay invoices</button>
+      <button type="button" data-step="list">List</button>
+      <button type="button" data-step="close">Close</button>
+      <button type="button" data-step="stop">Stop</button>
+      <br />
+      <button type="button" data-step="address">Address and on-chain balance</button>
+      <button type="button" data-step="backup">Back up keys</button>
+      <button type="button" data-step="wipe">Wipe</button>
+      <button type="button" data-step="restore">Restore</button>
+      <button type="button" data-step="withdraw">Withdraw</button>
+      <button type="button" data-step="sweep">Send on-chain money</button>
+      <br />
+      <button type="button" data-step="joyidFund">Fund from JoyID (funding field)</button>
+      <button type="button" data-step="joyidSign">Sign in JoyID</button>
+      <button type="button" data-step="joyidCancel">Cancel JoyID funding</button>
+    </form>
+    <p id="status" role="status">phase not started</p>
+    <pre id="transcript"></pre>
+    <script type="module" src="/smoke/node-smoke.ts"></script>
+  </body>
+</html>

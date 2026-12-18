@@ -1,0 +1,376 @@
+.screen {
+  composes: screen from "../../../shared/styles/ui.module.css";
+}
+
+.section {
+  composes: section from "../../../shared/styles/ui.module.css";
+}
+
+.sectionTitle {
+  composes: sectionTitle from "../../../shared/styles/ui.module.css";
+}
+
+.form {
+  composes: form from "../../../shared/styles/ui.module.css";
+}
+
+.label {
+  composes: label from "../../../shared/styles/ui.module.css";
+}
+
+.note {
+  composes: note from "../../../shared/styles/ui.module.css";
+}
+
+.result {
+  composes: result from "../../../shared/styles/ui.module.css";
+}
+
+.resultText {
+  composes: resultText from "../../../shared/styles/ui.module.css";
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.address {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.made {
+  composes: made from "../../../shared/styles/ui.module.css";
+}
+
+.pending {
+  composes: pending from "../../../shared/styles/ui.module.css";
+}
+
+.unknown {
+  composes: unknown from "../../../shared/styles/ui.module.css";
+}
+
+.refused {
+  composes: refused from "../../../shared/styles/ui.module.css";
+}
+
+.card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 200px;
+  overflow: hidden;
+  padding: var(--space-6) var(--space-5) var(--space-5);
+  border-radius: var(--radius-xl);
+  background: var(--gradient-brand);
+  color: #0b2f2c;
+  box-shadow: var(--shadow-card);
+}
+
+.card::before {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  z-index: -1;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, hsl(0 0% 100% / 0.38), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+  animation: global(sweep) 1.6s var(--ease-out) 0.35s 1 both;
+}
+
+.card {
+  animation: global(pop-in) 520ms var(--ease-spring) both;
+}
+
+.card:hover::before {
+  animation: global(sweep) 1.2s var(--ease-out) 1 both;
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cardLabel {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.cardAmount {
+  font-size: clamp(28px, 8.6vw, var(--text-5xl));
+  white-space: nowrap;
+  font-weight: var(--weight-display);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardEmpty {
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-tight);
+}
+
+.cardHint {
+  max-width: 22em;
+  font-weight: var(--weight-medium);
+  opacity: 0.85;
+}
+
+.amountNumber {
+  display: inline-block;
+  animation: global(tick) 620ms var(--ease-spring);
+}
+
+.amountFraction {
+  font-size: 0.5em;
+  letter-spacing: -0.01em;
+  opacity: 0.6;
+}
+
+.amountUnit {
+  margin-left: 0.3em;
+  font-size: 0.34em;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
+.cardDeposit {
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid hsl(174 60% 12% / 0.14);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  opacity: 0.8;
+}
+
+.cardId {
+  padding: 4px 10px;
+  border-radius: var(--radius-round);
+  background: hsl(0 0% 100% / 0.28);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.actions > li,
+.rows > li {
+  animation: global(stagger-in) 480ms var(--ease-out) both;
+}
+
+.actions > li:nth-child(1) {
+  animation-delay: 120ms;
+}
+
+.actions > li:nth-child(2) {
+  animation-delay: 170ms;
+}
+
+.actions > li:nth-child(3) {
+  animation-delay: 220ms;
+}
+
+.actions > li:nth-child(4) {
+  animation-delay: 270ms;
+}
+
+.rows > li:nth-child(1) {
+  animation-delay: 300ms;
+}
+
+.rows > li:nth-child(2) {
+  animation-delay: 350ms;
+}
+
+.rows > li:nth-child(3) {
+  animation-delay: 400ms;
+}
+
+.safety {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.safetyTitle {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  list-style: none;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+}
+
+.rows > li + li {
+  border-top: var(--border-width) solid var(--border);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: var(--weight-bold);
+  text-align: left;
+  transition: background var(--duration-quick) var(--ease-out);
+}
+
+.row:hover {
+  background: var(--surface-sunken);
+}
+
+.row:focus-visible {
+  outline-offset: -3px;
+}
+
+.rowLabel {
+  flex: 1;
+}
+
+.rowChevron {
+  color: var(--text-subtle);
+  transform: rotate(-90deg);
+}
+
+.rowDanger {
+  color: var(--state-failed);
+}
+
+.badge {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-round);
+  background: var(--state-unknown-bg);
+  color: var(--state-unknown);
+  font-size: var(--text-xs);
+}
+
+.badgeDone {
+  background: var(--state-paid-bg);
+  color: var(--state-paid);
+}
+
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width-strong) dashed var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.file:hover,
+.fileInput:focus-visible + .file {
+  border-color: var(--focus-ring);
+  color: var(--text);
+}
+
+.fileInput:focus-visible + .file {
+  outline: var(--border-width-strong) solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+
+.checkbox input {
+  appearance: none;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: var(--border-width-strong) solid var(--border-control);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  transition:
+    background var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out);
+}
+
+.checkbox input::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: var(--action-text);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transform: scale(0);
+  transition: transform var(--duration-quick) var(--ease-spring);
+}
+
+.checkbox input:checked {
+  border-color: transparent;
+  /* Under the transparent border too, or the gradient repeats there and shows a square. */
+  background: var(--gradient-brand) border-box;
+}
+
+.checkbox input:checked::after {
+  transform: scale(1);
+}
+
+@media (min-width: 40em) {
+  .actions {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.amountRow {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.amountRow > :first-child {
+  flex: 1;
+}

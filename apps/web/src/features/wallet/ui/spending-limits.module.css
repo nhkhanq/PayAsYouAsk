@@ -1,0 +1,41 @@
+.limits {
+  composes: section from "../../../shared/styles/ui.module.css";
+}
+
+.sectionTitle {
+  composes: sectionTitle from "../../../shared/styles/ui.module.css";
+}
+
+.form {
+  composes: form from "../../../shared/styles/ui.module.css";
+}
+
+.field {
+  composes: field from "../../../shared/styles/ui.module.css";
+}
+
+.label {
+  composes: label from "../../../shared/styles/ui.module.css";
+}
+
+.hint {
+  composes: note from "../../../shared/styles/ui.module.css";
+}
+
+.saved {
+  composes: result made from "../../../shared/styles/ui.module.css";
+}
+
+.notSaved {
+  composes: result refused from "../../../shared/styles/ui.module.css";
+}
+
+.spent {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-round);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}

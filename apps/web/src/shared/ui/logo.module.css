@@ -1,0 +1,159 @@
+.mark {
+  width: var(--mark-size);
+  height: var(--mark-size);
+  flex: none;
+  overflow: visible;
+}
+
+.eye {
+  fill: var(--mark-ink);
+}
+
+.shine {
+  fill: #ffffff;
+}
+
+.gaze {
+  transform: translate(var(--look-x, 0px), var(--look-y, 0px));
+  transition: transform 220ms var(--ease-out);
+}
+
+.eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.spark {
+  fill: var(--mark-spark);
+  stroke: var(--surface);
+  paint-order: stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.glint {
+  fill: var(--mark-spark);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.blink .eyes {
+  animation: mark-blink 4.6s ease-in-out infinite;
+}
+
+.blink .spark {
+  animation: global(spark-shine) 3.6s ease-in-out infinite;
+}
+
+.blink .glint {
+  animation: global(glint) 3.6s ease-out infinite;
+}
+
+.blink .glint:nth-of-type(2) {
+  animation-delay: 0.12s;
+}
+
+.blink .glint:nth-of-type(3) {
+  animation-delay: 0.3s;
+}
+
+.blink .glint:nth-of-type(4) {
+  animation-delay: 0.45s;
+}
+
+.think .body {
+  transform-origin: 30px 34px;
+  animation: global(float) 2.4s ease-in-out infinite;
+}
+
+.think .eyes {
+  animation: mark-look 2.4s ease-in-out infinite;
+}
+
+.think .spark {
+  animation: global(spark-shine) 1.4s ease-in-out infinite;
+}
+
+.think .glint {
+  animation: global(glint) 1.4s ease-out infinite;
+}
+
+.think .glint:nth-of-type(3) {
+  animation-delay: 0.2s;
+}
+
+.think .glint:nth-of-type(4) {
+  animation-delay: 0.35s;
+}
+
+/* The spark as the wallet node's light. Its shape stays, so the colour is not the only sign. */
+.lightBusy .spark {
+  animation: spark-wait 1.6s ease-in-out infinite;
+}
+
+.lightBusy .glint,
+.lightOff .glint {
+  animation: none;
+  opacity: 0;
+}
+
+.lightOff .spark {
+  fill: var(--mark-spark-off);
+  animation: none;
+}
+
+@keyframes spark-wait {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lightBusy .spark {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+@keyframes mark-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes mark-look {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  60% {
+    transform: translateX(3px) translateY(-1px);
+  }
+}
+
+.wordmark {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-display);
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.accent {
+  background: var(--gradient-wordmark, linear-gradient(135deg, #14c4b8, #0b7c75));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}

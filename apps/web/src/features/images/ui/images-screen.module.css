@@ -1,0 +1,97 @@
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-4);
+  list-style: none;
+}
+
+.entry {
+  animation: global(pop-in) var(--duration-base) var(--ease-out);
+}
+
+/* Not clipped: the receipt opens over the card's edge. The frame rounds the picture instead. */
+.card {
+  overflow: visible;
+}
+
+.card :global(.ant-card-body) {
+  padding: 0;
+}
+
+.frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--surface-sunken);
+}
+
+/* A delivered picture keeps its own shape: 16:9 stays wide, 9:16 stays tall. */
+.frame:has(.picture) {
+  aspect-ratio: auto;
+}
+
+.making {
+  background: linear-gradient(
+      100deg,
+      transparent 20%,
+      hsl(180 90% 60% / 0.16) 40%,
+      hsl(226 100% 70% / 0.16) 60%,
+      transparent 80%
+    )
+    var(--surface-sunken);
+  background-size: 200% 100%;
+  animation: global(shimmer) 1.6s linear infinite;
+}
+
+.placeholder {
+  width: 48px;
+  height: 48px;
+  opacity: 0.85;
+}
+
+.picture {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.badge {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.prompt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: var(--weight-bold);
+}
+
+.held {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--state-unknown);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
