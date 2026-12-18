@@ -100,7 +100,7 @@ async function startSync() {
   const lines: string[] = [];
   const book = createQuoteBook({
     prices: PLACEHOLDER_QUOTE_TABLE,
-    rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1 }),
+    rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1_000 }),
     feeRatePpm: 0n,
     now: Date.now,
     maxRateAgeMs: 120_000,

@@ -57,7 +57,7 @@ function gateFor(node: InvoiceNode, prices: QuoteTable) {
   const book = createQuoteBook({
     prices,
     // 1 US cent per CKB.
-    rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1 }),
+    rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1_000 }),
     feeRatePpm: 100_000n,
     now: Date.now,
     maxRateAgeMs: 120_000,
