@@ -237,7 +237,7 @@ describe("ChatScreen", () => {
     );
     const actions = container.querySelector("[data-limit-actions]");
     expect(actions?.textContent).toContain("This message costs up to");
-    expect(actions?.querySelector("a")?.getAttribute("href")).toBe("#/wallet");
+    expect(actions?.querySelector("a")?.getAttribute("href")).toBe("/wallet");
     act(() => {
       [...(actions?.querySelectorAll("button") ?? [])]
         .find((button) => button.textContent === "Send it again")
@@ -409,6 +409,6 @@ describe("chat screen: workspaces", () => {
     const actions = container.querySelector("[data-limit-actions]");
     expect(actions?.textContent).toContain("Raise the budget");
     expect(actions?.textContent).toContain("Send once");
-    expect(actions?.querySelector("a")?.getAttribute("href")).toBe("#/workspace");
+    expect(actions?.querySelector("a")?.getAttribute("href")).toBe("/workspace");
   });
 });

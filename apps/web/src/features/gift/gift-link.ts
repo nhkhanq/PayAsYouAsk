@@ -1,26 +1,26 @@
 import { formatVoucherCode, parseVoucherCode, type VoucherRefusalCode } from "@payasyouask/core";
 import { pendingVoucher, type PendingVoucher } from "#src/features/redeem/pending-voucher.ts";
-import { routeHref } from "#src/shared/routes.ts";
-
-export const GIFT_ROUTE_HASH = routeHref("gift");
+import { subscribeToAddress } from "#src/shared/address.ts";
+import { parseRoute, routeHref } from "#src/shared/routes.ts";
 
 export type GiftFragmentRefusalCode = VoucherRefusalCode | "GIFT_CODE_MISSING";
 
 export type GiftFragment = { readonly ok: string } | { readonly refuse: GiftFragmentRefusalCode };
 
+type Address = Pick<Location, "pathname" | "hash">;
+
 // The code goes after the "#": a browser never sends the fragment in a request or a Referer.
 export function formatGiftLink(appOrigin: string, giftCode: string): string {
-  return `${appOrigin}/${GIFT_ROUTE_HASH}/${giftCode}`;
+  return `${appOrigin}${routeHref("gift")}#${giftCode}`;
 }
 
-export function parseGiftFragment(hash: string): GiftFragment {
-  return parseCodeFragment(hash, "gift");
+export function parseGiftAddress(address: Address): GiftFragment {
+  return parseCodeAddress(address, "gift");
 }
 
-function parseCodeFragment(hash: string, wanted: "gift" | "redeem"): GiftFragment {
-  // The code is only the path segment after "#/gift/".
-  const [route, raw = ""] = (hash.replace(/^#\/?/, "").split("?")[0] ?? "").split("/");
-  if (route !== wanted || raw === "") return { refuse: "GIFT_CODE_MISSING" };
+function parseCodeAddress({ pathname, hash }: Address, wanted: "gift" | "redeem"): GiftFragment {
+  const raw = hash.replace(/^#/, "").split(/[/?]/)[0] ?? "";
+  if (parseRoute(pathname) !== wanted || raw === "") return { refuse: "GIFT_CODE_MISSING" };
   let decoded: string;
   try {
     decoded = decodeURIComponent(raw);
@@ -33,34 +33,30 @@ function parseCodeFragment(hash: string, wanted: "gift" | "redeem"): GiftFragmen
   return { ok: formatVoucherCode(parsed.ok) };
 }
 
-const REDEEM_ROUTE_HASH = routeHref("redeem");
-
 /** A reload to take the node here would drop the code held in memory; the link carries it over. */
-export function pendingRedeemHash(
+export function pendingRedeemHref(
   pending: Pick<PendingVoucher, "peek"> = pendingVoucher,
 ): string | undefined {
   const code = pending.peek();
-  return code === undefined ? undefined : `${REDEEM_ROUTE_HASH}/${encodeURIComponent(code)}`;
+  return code === undefined ? undefined : `${routeHref("redeem")}#${encodeURIComponent(code)}`;
 }
 
-type LinkWindow = Pick<Window, "location" | "history" | "addEventListener">;
+/** Clears the code from the address bar and the history entry. */
+export function dropAddressFragment(): void {
+  const { pathname, search } = window.location;
+  window.history.replaceState(window.history.state, "", `${pathname}${search}`);
+}
 
-/** The code of a printed QR (`#/redeem/<code>`) leaves the address bar at once. */
-export function listenForRedeemLinks(
-  target: LinkWindow,
-  pending: { readonly set: (code: string) => void },
-): void {
+/** The code of a printed QR (`/redeem#<code>`) leaves the address bar at once. */
+export function listenForRedeemLinks(pending: {
+  readonly set: (code: string) => void;
+}): () => void {
   const readLink = (): void => {
-    const fragment = parseCodeFragment(target.location.hash, "redeem");
+    const fragment = parseCodeAddress(window.location, "redeem");
     if ("refuse" in fragment && fragment.refuse === "GIFT_CODE_MISSING") return;
-    const { pathname, search } = target.location;
-    target.history.replaceState(
-      target.history.state,
-      "",
-      `${pathname}${search}${REDEEM_ROUTE_HASH}`,
-    );
+    dropAddressFragment();
     if ("ok" in fragment) pending.set(fragment.ok);
   };
   readLink();
-  target.addEventListener("hashchange", readLink);
+  return subscribeToAddress(readLink);
 }

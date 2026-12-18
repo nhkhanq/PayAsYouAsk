@@ -14,6 +14,7 @@ import {
 } from "antd";
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { navigate } from "#src/shared/address.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import { ConfirmDelete } from "#src/shared/ui/confirm-delete.tsx";
 import { Icon } from "#src/shared/ui/icon.tsx";
@@ -116,7 +117,7 @@ const TEMPLATE_KEYS: Readonly<Record<WorkspaceTemplate["id"], MessageKey>> = {
   research: "workspace.template.research",
 };
 
-const isNewRequested = (): boolean => window.location.hash.includes("?new");
+const isNewRequested = (): boolean => new URLSearchParams(window.location.search).has("new");
 
 const newId = (): string => crypto.randomUUID();
 
@@ -269,7 +270,7 @@ function Editor(props: {
     } else {
       void message.success(t("workspace.saved", { name: workspace.name }));
     }
-    window.location.hash = routeHref("chat");
+    navigate(routeHref("chat"));
   };
   return (
     <div className={styles.editor}>
@@ -461,7 +462,7 @@ function Editor(props: {
           }
           pageSwitchPorts().closeOpenItems();
           void store.remove(id).then(() => {
-            window.location.hash = routeHref("workspaces");
+            navigate(routeHref("workspaces"));
           });
         }}
         onCancel={() => {

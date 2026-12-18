@@ -7,6 +7,7 @@ import type { ProjectSummary } from "#src/features/app-builder/builder-store.ts"
 import { getPageBuilder, usePageBuilderView } from "#src/features/app-builder/page-builder.ts";
 import { getPageImageGallery, type SavedImage } from "#src/features/images/image-gallery.ts";
 import { imageAnchor } from "#src/features/images/ui/images-screen.tsx";
+import { navigate } from "#src/shared/address.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import styles from "#src/app/ui/chat-sidebar.module.css";
 import { ChatSidebar } from "#src/app/ui/chat-sidebar.tsx";
@@ -19,7 +20,7 @@ import { inWorkspace, useWorkspaces } from "#src/features/workspaces/page-worksp
 type ListedItem = { readonly id: string; readonly title: string };
 
 const goTo = (route: RouteId): void => {
-  if (window.location.hash !== routeHref(route)) window.location.hash = routeHref(route);
+  navigate(routeHref(route));
 };
 
 function RecentList(props: {

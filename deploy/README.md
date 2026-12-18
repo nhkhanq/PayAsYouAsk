@@ -37,6 +37,9 @@ a worker made from a blob, WebAssembly, and `wss` peers on any host. `/ckb` answ
 that passes `CKB_RATE_LIMIT` requests in one window, and `/service` and `/reseller` each to one that passes
 `APP_RATE_LIMIT`. A client is told apart by `CF-Connecting-IP`, else its socket address.
 
+Every screen has its own path (`/chat`, `/wallet`), listed in `apps/web/src/shared/routes.ts`, and gets `index.html`.
+A path that is neither a screen nor a file answers `404` with the same page, which shows "Page not found".
+
 `/preview.html` is the one page sent without `Document-Isolation-Policy`: the app builder runs the apps it writes there,
 in a frame sandboxed without `allow-same-origin`, and its own policy (`sandbox` plus `frame-ancestors 'self'`) lets
 those apps load packages from esm.sh. A shared app, `/service/v1/shares/<id>`, is passed through with the service's own

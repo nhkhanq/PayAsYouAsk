@@ -68,7 +68,7 @@ describe("node status", () => {
     expect(text).toContain(en["node.credit.title"]);
     expect(text).toContain("capped at one large voucher");
     expect(text).toContain(en["credit.learnMore"]);
-    expect(container.querySelector("a")?.getAttribute("href")).toBe("#/credit");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("/credit");
     expect(text).not.toMatch(/fail|error|could not/i);
     expect(iconKind()).toBe("credit");
   });

@@ -10,7 +10,7 @@ import type { IssuedVoucher } from "#src/vouchers/issue-vouchers.ts";
 
 // The app reads the code from the fragment, which a browser never sends in a request.
 export function redeemLink(appOrigin: string, code: string): string {
-  return `${appOrigin}/#/redeem/${code}`;
+  return `${appOrigin}/redeem#${code}`;
 }
 
 // Each voucher is a paper ticket, light on the dark page, so it prints and scans the same way.

@@ -79,7 +79,7 @@ ready, or paused while the tab is in the background.
 
 ## Key backup, withdrawal and recovery
 
-The wallet screen (`#/wallet`) has four parts. Once a channel exists and no backup was saved, a banner on every
+The wallet screen (`/wallet`) has four parts. Once a channel exists and no backup was saved, a banner on every
 screen links to it.
 
 - **Key backup.** The node's two keys, encrypted with a password the user types twice (at least 12 characters), are
@@ -132,13 +132,13 @@ screen's "Fund from JoyID" section, and the development page's JoyID steps, run 
 
 ## Gift links
 
-A user turns a voucher they have not redeemed into a link for a friend: `#/gift` (linked from the wallet screen) asks
+A user turns a voucher they have not redeemed into a link for a friend: `/gift` (linked from the wallet screen) asks
 for the voucher code, checks it on the page, and sends it in the body of `POST <VITE_RESELLER_URL>/v1/gifts`. The kit
-answers with a new gift code and its expiry, and the page shows `<app origin>/#/gift/<gift code>` with a copy button.
+answers with a new gift code and its expiry, and the page shows `<app origin>/gift#<gift code>` with a copy button.
 
 The gift code travels after the `#`, so a browser never puts it in a request or a `Referer`. Opening the link reads
 the code from the fragment (at load, and again for every later link opened in the same tab), checks its format on the
-page, replaces the address with `#/gift` in place, and keeps the code in memory only (`src/features/redeem/pending-voucher.ts`) for the
+page, replaces the address with `/gift` in place, and keeps the code in memory only (`src/features/redeem/pending-voucher.ts`) for the
 redemption screen to take. Replacing the address clears the code from the address bar and from the back and forward
 entry. The browser's list of visited pages, and the app the link came through, may still hold the full link. No request
 is made with the code until the user redeems it. A broken or mistyped link shows a message and keeps nothing. The page
@@ -148,12 +148,12 @@ at redemption.
 Without `VITE_RESELLER_URL` the giver's form says the app is not connected to a reseller and sends nothing.
 
 The link works once and expires after the period the kit sets. Until it is redeemed it is a bearer secret, like a
-voucher code. "Go to redeem" opens `#/redeem` with the gift code filled in; the code waits in memory only, so a reload
+voucher code. "Go to redeem" opens `/redeem` with the gift code filled in; the code waits in memory only, so a reload
 drops it (the link still holds it).
 
 ## Redeeming a voucher
 
-`#/redeem` (linked from the wallet screen and from an opened gift link) takes a voucher or gift code and sets up the
+`/redeem` (linked from the wallet screen and from an opened gift link) takes a voucher or gift code and sets up the
 user's channel in four steps, each shown with a one-line explanation and an estimate:
 
 1. **Code checked** (a few seconds). The code is checked on the page, then sent in the body of
@@ -248,7 +248,7 @@ funding fee is still to be confirmed on testnet.
 
 Where the browser cannot run the in-page node (iPhone browsers, or any browser without
 `Document-Isolation-Policy`), the app runs in credit mode. Chat, Images and Wallet become their
-credit versions, and `#/credit` explains in one screen why: a redeemed voucher becomes **credit
+credit versions, and `/credit` explains in one screen why: a redeemed voucher becomes **credit
 held by PayAsYouAsk**, bought explicitly, shown as credit and capped at one large voucher, and
 Chrome or Edge on Android or a computer can hold a channel instead. Every credit screen says that
 PayAsYouAsk holds the credit.
@@ -302,7 +302,7 @@ Code imports its own sources through `#src/...` (a Node subpath import declared 
 
 ## Chat
 
-`#/chat` shows the price of the next message before it is sent: the model, US cents, CKB, and the reseller's fee
+`/chat` shows the price of the next message before it is sent: the model, US cents, CKB, and the reseller's fee
 (an upper bound; a simulated price is labelled). "Pay and send" asks the service for the message's invoice
 (`POST /service/v1/chat`, answered with `402` and an F402 challenge) and pays it from the user's channel only when its
 price and fee are not above the price shown; otherwise nothing is paid and the new price is shown.
@@ -340,7 +340,7 @@ Free tries are not part of this screen yet.
 
 ## Images
 
-`#/images` shows the price of the next image before it is made (US cents, CKB, the reseller's fee; a simulated price
+`/images` shows the price of the next image before it is made (US cents, CKB, the reseller's fee; a simulated price
 is labelled). "Hold payment and make image" asks the service for a hold invoice (`POST /service/v1/images`, answered
 with `402`) and pays it from the user's channel only when its price and fee are not above the price shown.
 

@@ -43,7 +43,7 @@ afterEach(async () => {
 describe("backup prompt", () => {
   it("links to the wallet once a channel exists and no backup was saved", async () => {
     await show({ node: { databasePrefix: PREFIX, knownChannels: [CHANNEL] }, mark: undefined });
-    expect(prompt()?.querySelector("a")?.getAttribute("href")).toBe("#/wallet");
+    expect(prompt()?.querySelector("a")?.getAttribute("href")).toBe("/wallet");
   });
 
   it("hides once the backup mark is saved, and before any channel exists", async () => {

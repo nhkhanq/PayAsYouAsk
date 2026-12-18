@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { parseRoute } from "../apps/web/src/shared/routes.ts";
 
 const port = Number(process.env.WEB_PORT ?? 8095);
 const host = process.env.WEB_HOST ?? "127.0.0.1";
@@ -33,7 +34,8 @@ const CSP = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
-const PREVIEW_PATH = "/preview.html";
+const INDEX_FILE = join(dist, "index.html");
+const PREVIEW_FILE = join(dist, "preview.html");
 const PREVIEW_HEADERS = {
   "content-security-policy":
     "sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads; frame-ancestors 'self'",
@@ -101,24 +103,28 @@ function proxy(req, res, prefix, target) {
   req.pipe(upstream);
 }
 
-async function serveFile(req, res) {
-  const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
-  let file = normalize(join(dist, path));
-  if (!file.startsWith(dist + sep)) file = join(dist, "index.html");
+// A path that is neither a screen nor a file gets the app too, as a 404: the app shows its own page for it.
+async function findFile(pathname) {
+  if (parseRoute(pathname) !== "notFound") return { file: INDEX_FILE, status: 200 };
   try {
-    if ((await stat(file)).isDirectory()) file = join(file, "index.html");
+    const file = normalize(join(dist, decodeURIComponent(pathname)));
+    if (file.startsWith(dist + sep) && (await stat(file)).isFile()) return { file, status: 200 };
   } catch {
-    file = join(dist, "index.html");
+    // No such file, or a broken escape in the path.
   }
+  return { file: INDEX_FILE, status: 404 };
+}
+
+async function serveFile(req, res) {
+  const { file, status } = await findFile(new URL(req.url, "http://x").pathname);
   const immutable = file.includes(`${dist}/assets/`);
-  const isPreview = path === PREVIEW_PATH;
-  res.writeHead(200, {
+  res.writeHead(status, {
     "content-type": TYPES[extname(file)] ?? "application/octet-stream",
     "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
     "x-content-type-options": "nosniff",
     "content-security-policy": CSP,
     "referrer-policy": "no-referrer",
-    ...(isPreview ? PREVIEW_HEADERS : ISOLATION),
+    ...(file === PREVIEW_FILE ? PREVIEW_HEADERS : ISOLATION),
   });
   createReadStream(file).pipe(res);
 }

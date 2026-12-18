@@ -10,7 +10,9 @@ import { LanguageSwitch } from "#src/app/ui/language-switch.tsx";
 import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
 import { en } from "#src/shared/i18n/messages/en.ts";
 import { pendingVoucher } from "#src/features/redeem/pending-voucher.ts";
-import { ROUTES } from "#src/shared/routes.ts";
+import { navigate } from "#src/shared/address.ts";
+import { ROUTES, routeHref } from "#src/shared/routes.ts";
+import { addressBar, openAddress } from "#test/support/address.ts";
 import "#test/support/ant-dom.ts";
 
 const fiberJs = vi.hoisted(() => ({ isImported: false }));
@@ -54,12 +56,12 @@ afterEach(async () => {
     return Promise.resolve();
   });
   container.remove();
-  window.location.hash = "";
+  openAddress("/");
 });
 
 describe("app shell", () => {
   it("closes the sidebar and opens it again, and keeps the choice on this device", async () => {
-    window.location.hash = "#/wallet";
+    openAddress("/wallet");
     await render(<App />);
     const shell = container.querySelector(".ant-layout");
     expect(shell?.hasAttribute("data-collapsed")).toBe(false);
@@ -78,7 +80,7 @@ describe("app shell", () => {
   });
 
   it("lists Chat, Images, Agent, Build, Wallet and Help in order and marks the current one", async () => {
-    window.location.hash = "#/wallet";
+    openAddress("/wallet");
     await render(<App />);
     const links = [...container.querySelectorAll("nav a")];
     expect(links.map((link) => link.textContent)).toEqual([
@@ -100,7 +102,7 @@ describe("app shell", () => {
   });
 
   it("has one main landmark, one h1 and the skip link first", async () => {
-    window.location.hash = "#/chat";
+    openAddress("/chat");
     await render(<App />);
     expect(container.querySelectorAll("main")).toHaveLength(1);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
@@ -109,30 +111,29 @@ describe("app shell", () => {
   });
 
   it("keeps the route and hash and focuses main when the skip link is used", async () => {
-    window.location.hash = "#/wallet";
+    openAddress("/wallet");
     await render(<App />);
     const skipLink = container.querySelector<HTMLAnchorElement>("a[href='#main']");
     await act(() => {
       skipLink?.click();
       return Promise.resolve();
     });
-    expect(window.location.hash).toBe("#/wallet");
+    expect(addressBar()).toBe("/wallet");
     expect(container.querySelector("h1")?.textContent).toBe("Wallet");
     expect(document.activeElement).toBe(container.querySelector("main"));
   });
 
   it("does not move focus on first load, so the skip link stays the first Tab stop", async () => {
-    window.location.hash = "#/help";
+    openAddress("/help");
     await render(<App />);
     expect(document.activeElement).toBe(document.body);
   });
 
   it("moves focus to the heading after a route change", async () => {
-    window.location.hash = "#/chat";
+    openAddress("/chat");
     await render(<App />);
     await act(() => {
-      window.location.hash = "#/help";
-      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      navigate("/help");
       return Promise.resolve();
     });
     expect(document.activeElement?.tagName).toBe("H1");
@@ -140,23 +141,43 @@ describe("app shell", () => {
   });
 
   it("sets the document title from the catalogue", async () => {
-    window.location.hash = "#/help";
+    openAddress("/help");
     await render(<App />);
     expect(document.title).toBe("Help - PayAsYouAsk");
   });
 
-  it("opens chat for an unknown route", async () => {
-    window.location.hash = "#/nope";
-    await render(<App />);
-    expect(container.querySelector("h1")?.textContent).toBe("Chat");
-  });
-
   it("shows the preview notice that it runs on testnet and takes no real funds", async () => {
-    window.location.hash = "#/chat";
+    openAddress("/chat");
     await render(<App />);
     expect(container.querySelector("[role=note]")?.textContent).toBe(
       "Testnet preview: never use real funds.",
     );
+  });
+});
+
+describe("page not found", () => {
+  it("says so for an unknown path, with ways back, and starts no wallet", async () => {
+    openAddress("/nope");
+    await render(<App />);
+    expect(container.querySelector("h1")?.textContent).toBe("Page not found");
+    expect(document.title).toBe("Page not found - PayAsYouAsk");
+    expect(container.querySelector("[data-node-light]")).toBeNull();
+    const links = [...container.querySelectorAll("main a")];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/chat", "/"]);
+    expect(await seriousViolations()).toEqual([]);
+  });
+
+  it("opens the chat from there without loading the page again", async () => {
+    openAddress("/nope");
+    await render(<App />);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await act(() => {
+      container.querySelector("main a")?.dispatchEvent(click);
+      return Promise.resolve();
+    });
+    expect(click.defaultPrevented).toBe(true);
+    expect(addressBar()).toBe("/chat");
+    expect(container.querySelector("h1")?.textContent).toBe("Chat");
   });
 });
 
@@ -170,7 +191,7 @@ describe("landing page", () => {
       (link) => link.textContent === "Get started",
     );
     expect(starts.length).toBeGreaterThan(0);
-    expect(starts.every((link) => link.getAttribute("href") === "#/chat")).toBe(true);
+    expect(starts.every((link) => link.getAttribute("href") === "/chat")).toBe(true);
   });
 
   it("says it is a testnet preview, not offered where crypto payments are unlawful", async () => {
@@ -185,7 +206,7 @@ describe("landing page", () => {
 describe("browser without page isolation", () => {
   it("explains credit mode instead of failing, and never loads fiber-js", async () => {
     expect(globalThis.crossOriginIsolated).not.toBe(true);
-    window.location.hash = "#/chat";
+    openAddress("/chat");
     await render(<App />);
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     const light = container.querySelector("[role=status][data-node-light]");
@@ -234,16 +255,16 @@ describe("language switch", () => {
 
 describe("accessibility (axe, serious and critical)", () => {
   it.each(ROUTES)("finds none on the %s screen", async (route) => {
-    window.location.hash = `#/${route}`;
+    openAddress(routeHref(route));
     await render(<App />);
     expect(await seriousViolations()).toEqual([]);
   });
 
   it.each([
-    ["an opened gift link", `#/gift/${formatVoucherCode(new Uint8Array(VOUCHER_BYTES))}`],
-    ["a broken gift link", "#/gift/hello"],
-  ])("finds none on %s", async (_case, hash) => {
-    window.location.hash = hash;
+    ["an opened gift link", `/gift#${formatVoucherCode(new Uint8Array(VOUCHER_BYTES))}`],
+    ["a broken gift link", "/gift#hello"],
+  ])("finds none on %s", async (_case, address) => {
+    openAddress(address);
     await render(<App />);
     expect(container.querySelector("[data-state]")).not.toBeNull();
     expect(await seriousViolations()).toEqual([]);

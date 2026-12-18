@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OpenWorkspace } from "#src/features/workspaces/ui/workspace-switcher.tsx";
 import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
 import { WorkspacesScreen } from "#src/features/workspaces/ui/workspaces-screen.tsx";
+import { addressBar, openAddress } from "#test/support/address.ts";
 import "#test/support/ant-dom.ts";
 import { getPageWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
 import { PERSONAL_ID, type Workspace } from "#src/features/workspaces/workspace.ts";
@@ -41,7 +42,7 @@ beforeEach(async () => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  window.location.hash = "#/workspaces";
+  openAddress("/workspaces");
   await getPageWorkspaces().save(SHOP);
 });
 
@@ -66,7 +67,7 @@ describe("workspaces screen", () => {
     });
 
     expect(getPageWorkspaces().opened().id).toBe(SHOP.id);
-    expect(window.location.hash).toBe("#/chat");
+    expect(addressBar()).toBe("/chat");
   });
 
   it("asks before deleting a workspace, and keeps it when the user cancels", async () => {

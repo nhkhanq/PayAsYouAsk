@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "#src/app/app.tsx";
 import { listenForRedeemLinks } from "#src/features/gift/gift-link.ts";
+import { followOldHashLinks } from "#src/shared/address.ts";
 import { pendingVoucher } from "#src/features/redeem/pending-voucher.ts";
 import "#src/shared/styles/fonts.css";
 import "#src/shared/styles/tokens.css";
@@ -13,7 +14,8 @@ if (!rootElement) {
 }
 
 // Before the first render: the redeem screen takes the code when it mounts.
-listenForRedeemLinks(window, pendingVoucher);
+followOldHashLinks();
+listenForRedeemLinks(pendingVoucher);
 
 createRoot(rootElement).render(
   <StrictMode>

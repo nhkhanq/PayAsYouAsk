@@ -18,6 +18,7 @@ import {
   withAttachedFile,
 } from "#src/features/chat/attach-file.ts";
 import { useChatSessionState } from "#src/features/chat/use-chat-session.ts";
+import { navigate } from "#src/shared/address.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import { Icon } from "#src/shared/ui/icon.tsx";
 import { PromptLabel, SENDER_COMPONENTS, submitTypeOf } from "#src/shared/ui/prompt-input.tsx";
@@ -215,7 +216,7 @@ export function ChatScreen({
     });
     setPrompt("");
     setFiles([]);
-    window.location.hash = routeHref(route);
+    navigate(routeHref(route));
   };
 
   const send = (): void => {

@@ -268,7 +268,7 @@ describe("redeem screen: steps", () => {
   it("links to chat while the setup runs, so the app stays usable", async () => {
     const { setup } = fixedSetup({ kind: "unknown", step: "transfer", transfer: TRANSFER });
     await show(servicesFor(setup));
-    const link = container.querySelector<HTMLAnchorElement>("a[href='#/chat']");
+    const link = container.querySelector<HTMLAnchorElement>("a[href='/chat']");
     expect(link?.textContent).toBe(en["redeem.chatLink"]);
   });
 

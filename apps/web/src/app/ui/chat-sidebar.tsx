@@ -5,6 +5,7 @@ import type { JSX } from "react";
 import { getPageChatHistory, type ChatHistory } from "#src/features/chat/chat-history.ts";
 import type { ChatSession } from "#src/features/chat/chat-session.ts";
 import { getPageChatSession, useChatSessionState } from "#src/features/chat/use-chat-session.ts";
+import { navigate } from "#src/shared/address.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import styles from "#src/app/ui/chat-sidebar.module.css";
 import { ConfirmDelete } from "#src/shared/ui/confirm-delete.tsx";
@@ -14,7 +15,7 @@ import { routeHref } from "#src/shared/routes.ts";
 import { inWorkspace, useWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
 
 const goToChat = (): void => {
-  if (window.location.hash !== routeHref("chat")) window.location.hash = routeHref("chat");
+  navigate(routeHref("chat"));
 };
 
 export function ChatSidebar(props: {

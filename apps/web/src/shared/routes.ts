@@ -21,18 +21,33 @@ export const ROUTES = [
 ] as const;
 export type RouteId = (typeof ROUTES)[number];
 
-export const DEFAULT_ROUTE: RouteId = "chat";
+export type PageId = RouteId | "notFound";
 
 function isRouteId(value: string): value is RouteId {
   return (ROUTES as readonly string[]).includes(value);
 }
 
-export function parseRoute(hash: string): RouteId {
-  const id = hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "";
-  if (id === "") return "home";
-  return isRouteId(id) ? id : DEFAULT_ROUTE;
+// Also read by deploy/web-server.mjs, which answers 404 for "notFound".
+export function parseRoute(pathname: string): PageId {
+  const id = pathname.replace(/^\//, "").replace(/\/$/, "");
+  if (id === "" || id === "index.html") return "home";
+  return isRouteId(id) ? id : "notFound";
 }
 
 export function routeHref(id: RouteId): string {
-  return id === "home" ? "#/" : `#/${id}`;
+  return id === "home" ? "/" : `/${id}`;
+}
+
+/**
+ * The path of an old `#/` link, still on printed vouchers and shared gift links. Only a known screen name leaves the
+ * fragment: anything else in it may be a code, and a path is sent to the server.
+ */
+export function pathOfHashLink(hash: string): string | undefined {
+  if (!hash.startsWith("#/")) return undefined;
+  const [path = "", query] = hash.slice(2).split("?");
+  const [id = "", code = ""] = path.split("/");
+  if (id === "") return "/";
+  if (!isRouteId(id)) return "/not-found";
+  if (id === "workspace" && query === "new") return `${routeHref(id)}?new`;
+  return code === "" ? routeHref(id) : `${routeHref(id)}#${code}`;
 }

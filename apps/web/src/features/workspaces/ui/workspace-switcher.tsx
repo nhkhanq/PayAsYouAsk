@@ -1,5 +1,6 @@
 import { App as AntApp, Button } from "antd";
 import type { JSX } from "react";
+import { navigate } from "#src/shared/address.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import styles from "#src/features/workspaces/ui/workspace-switcher.module.css";
 import { Icon } from "#src/shared/ui/icon.tsx";
@@ -51,7 +52,7 @@ export function OpenWorkspace({
         icon={<Icon name="close" size={14} />}
         onClick={() => {
           if (!leave()) return;
-          window.location.hash = routeHref("chat");
+          navigate(routeHref("chat"));
           onPick?.();
         }}
       />

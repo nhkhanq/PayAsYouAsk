@@ -1,6 +1,7 @@
 import { App as AntApp, Button, Tag } from "antd";
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
+import { navigate } from "#src/shared/address.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import { ConfirmDelete } from "#src/shared/ui/confirm-delete.tsx";
 import { Icon } from "#src/shared/ui/icon.tsx";
@@ -14,7 +15,7 @@ import { pageSwitchPorts, switchWorkspace } from "#src/features/workspaces/switc
 import { isPersonal, type Workspace } from "#src/features/workspaces/workspace.ts";
 
 function go(route: RouteId): void {
-  window.location.hash = routeHref(route);
+  navigate(routeHref(route));
 }
 
 export function WorkspacesScreen(): JSX.Element {

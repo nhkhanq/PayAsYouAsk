@@ -122,7 +122,7 @@ used and a retry sends the same transaction again; the kit never builds a second
 
 `POST /v1/gifts`: body `{ "code": "PAYA-..." }`, the giver's own unredeemed voucher code. Answers `201` with
 `{ "giftCode": "PAYA-...", "expiresAtMs": 1765000000000 }`. The app puts the gift code in a link,
-`<app origin>/#/gift/<gift code>`, after the `#`, so the browser never sends it in a request. The kit stores the
+`<app origin>/gift#<gift code>`, after the `#`, so the browser never sends it in a request. The kit stores the
 SHA-256 of the gift code with the voucher it spends and its expiry, never the code.
 
 | Status | Body                                                 | Meaning                                  |
@@ -202,7 +202,7 @@ the same numbers as JSON, amounts as strings of shannons or US cents:
 
 **Making vouchers from the dashboard.** The page has a form: how many (1 to 100) and the value of each in US dollars
 (up to $100.00). It posts to `POST /dashboard/vouchers` within the session and shows the batch's printable sheet:
-one card per voucher with its value, its code and a QR code of `<APP_ORIGIN>/#/redeem/<code>`, which opens the app's
+one card per voucher with its value, its code and a QR code of `<APP_ORIGIN>/redeem#<code>`, which opens the app's
 redeem screen with the code filled in (the code stays after the `#`, so no request carries it). The sheet has a button
 to print it or save it as a PDF (its one script, allowed by a nonce).
 

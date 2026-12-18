@@ -11,6 +11,7 @@ import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
 import { pendingVoucher } from "#src/features/redeem/pending-voucher.ts";
 import type { FetchFn } from "#src/shared/api/reseller-client.ts";
 import { GiftScreen } from "#src/features/gift/ui/gift-screen.tsx";
+import { addressBar, openAddress } from "#test/support/address.ts";
 
 const RESELLER_URL = "https://reseller.example";
 const APP_ORIGIN = "https://app.example";
@@ -128,20 +129,20 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   pendingVoucher.take();
-  window.location.hash = "";
+  openAddress("/");
   window.localStorage.clear();
 });
 
 describe("opening a gift link", () => {
   it("sends no request holding the code, and removes it from the address bar", async () => {
-    window.location.hash = `#/gift/${GIFT_CODE}`;
+    openAddress(`/gift#${GIFT_CODE}`);
     const historyLength = window.history.length;
     await render(<App />);
     expect(stateOf()).toBe("ready");
     // Only the format was checked here, so the page promises nothing the reseller has not.
     expect(container.textContent).toContain("It's checked when you redeem");
     expect(container.textContent).not.toContain("ready to redeem");
-    expect(window.location.hash).toBe("#/gift");
+    expect(addressBar()).toBe("/gift");
     expect(window.location.href).not.toContain(GIFT_CODE.slice(5));
     expect(window.history.length).toBe(historyLength);
     expect(sent).toEqual([]);
@@ -149,43 +150,43 @@ describe("opening a gift link", () => {
   });
 
   it("links the received gift to the redeem screen", async () => {
-    window.location.hash = `#/gift/${GIFT_CODE}`;
+    openAddress(`/gift#${GIFT_CODE}`);
     await render(<App />);
     const link = container.querySelector<HTMLAnchorElement>("[data-state=ready] a");
-    expect(link?.getAttribute("href")).toBe("#/redeem");
+    expect(link?.getAttribute("href")).toBe("/redeem");
     expect(link?.textContent).toBe("Redeem now");
     pendingVoucher.take();
   });
 
   it("hands the code to redemption exactly once", async () => {
-    window.location.hash = `#/gift/${GIFT_CODE.toLowerCase()}`;
+    openAddress(`/gift#${GIFT_CODE.toLowerCase()}`);
     await render(<App />);
     expect(pendingVoucher.take()).toBe(GIFT_CODE);
     expect(pendingVoucher.take()).toBeUndefined();
   });
 
   it.each([
-    ["a mistyped code", `#/gift/${mistype(GIFT_CODE)}`],
-    ["junk", "#/gift/hello"],
-  ])("shows a broken link for %s and hands nothing over", async (_case, hash) => {
-    window.location.hash = hash;
+    ["a mistyped code", mistype(GIFT_CODE)],
+    ["junk", "hello"],
+  ])("shows a broken link for %s and hands nothing over", async (_case, code) => {
+    openAddress(`/gift#${code}`);
     await render(<App />);
     expect(stateOf()).toBe("invalid");
-    expect(window.location.hash).toBe("#/gift");
+    expect(addressBar()).toBe("/gift");
     expect(pendingVoucher.take()).toBeUndefined();
     expect(sent).toEqual([]);
   });
 
   it("shows the giver's form, not a broken link, for a query after the gift route", async () => {
-    window.location.hash = "#/gift?x=1";
+    openAddress("/gift?x=1");
     await render(<App />);
     expect(container.querySelector("input[name=code]")).not.toBeNull();
     expect(container.querySelector("[data-state=invalid]")).toBeNull();
-    expect(window.location.hash).toBe("#/gift?x=1");
+    expect(addressBar()).toBe("/gift?x=1");
   });
 
   it("shows the giver's form for the gift route without a code", async () => {
-    window.location.hash = "#/gift";
+    openAddress("/gift");
     await render(<App />);
     expect(container.querySelector("input[name=code]")).not.toBeNull();
     expect(pendingVoucher.take()).toBeUndefined();
@@ -199,31 +200,31 @@ describe("a gift link opened while the gift screen is showing", () => {
 
   async function openLink(code: string): Promise<void> {
     await act(() => {
-      window.location.hash = `#/gift/${code}`;
+      openAddress(`/gift#${code}`);
       window.dispatchEvent(new HashChangeEvent("hashchange"));
       return Promise.resolve();
     });
   }
 
   it("reads a link opened from the giver's form, strips it and hands it over", async () => {
-    window.location.hash = "#/gift";
+    openAddress("/gift");
     await render(<App />);
     expect(container.querySelector("input[name=code]")).not.toBeNull();
     await openLink(GIFT_CODE);
     expect(stateOf()).toBe("ready");
-    expect(window.location.hash).toBe("#/gift");
+    expect(addressBar()).toBe("/gift");
     expect(pendingVoucher.take()).toBe(GIFT_CODE);
     expect(sent).toEqual([]);
     expectNoRequestHolds(GIFT_CODE);
   });
 
   it("replaces a link already open with a second one", async () => {
-    window.location.hash = `#/gift/${GIFT_CODE}`;
+    openAddress(`/gift#${GIFT_CODE}`);
     await render(<App />);
     expect(stateOf()).toBe("ready");
     await openLink(SECOND_CODE);
     expect(stateOf()).toBe("ready");
-    expect(window.location.hash).toBe("#/gift");
+    expect(addressBar()).toBe("/gift");
     expect(pendingVoucher.take()).toBe(SECOND_CODE);
     expect(pendingVoucher.take()).toBeUndefined();
     expect(sent).toEqual([]);
@@ -231,11 +232,11 @@ describe("a gift link opened while the gift screen is showing", () => {
   });
 
   it("drops the open code when a broken link replaces it", async () => {
-    window.location.hash = `#/gift/${GIFT_CODE}`;
+    openAddress(`/gift#${GIFT_CODE}`);
     await render(<App />);
     await openLink(mistype(SECOND_CODE));
     expect(stateOf()).toBe("invalid");
-    expect(window.location.hash).toBe("#/gift");
+    expect(addressBar()).toBe("/gift");
     expect(pendingVoucher.take()).toBeUndefined();
   });
 });
@@ -243,7 +244,7 @@ describe("a gift link opened while the gift screen is showing", () => {
 describe("making a gift link", () => {
   // Without a resellerUrl prop the screen reads VITE_RESELLER_URL, which tests do not set.
   async function renderGiver(fetchFn: FetchFn, isConfigured = true) {
-    window.location.hash = "#/gift";
+    openAddress("/gift");
     await render(
       <I18nProvider>
         <GiftScreen

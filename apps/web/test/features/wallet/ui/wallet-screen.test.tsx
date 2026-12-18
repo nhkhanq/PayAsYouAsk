@@ -223,8 +223,8 @@ describe("wallet screen: links", () => {
   it("links to redeeming a voucher and to giving one", async () => {
     const { services } = fakeServices({ status: { phase: "ready", channels: [] } });
     await show(services);
-    expect(container.querySelector("a[href='#/redeem']")?.textContent).toBe("Redeem");
-    expect(container.querySelector("a[href='#/gift']")).not.toBeNull();
+    expect(container.querySelector("a[href='/redeem']")?.textContent).toBe("Redeem");
+    expect(container.querySelector("a[href='/gift']")).not.toBeNull();
   });
 
   it("shows a short node id, never the whole one, and never calls it an address", async () => {

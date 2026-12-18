@@ -1,7 +1,9 @@
 import { useEffect, useRef } from "react";
 import type { JSX } from "react";
 import { AppShell, RouteView } from "#src/app/ui/app-shell.tsx";
+import { NotFoundScreen } from "#src/app/ui/not-found-screen.tsx";
 import { BackupPrompt, useBackupState } from "#src/features/wallet/ui/backup-prompt.tsx";
+import { listenForAppLinks } from "#src/shared/address.ts";
 import { I18nProvider } from "#src/shared/i18n/i18n-context.tsx";
 import { listenForHandover, takeNodeHere } from "#src/shared/node/node-handover.ts";
 import {
@@ -11,7 +13,7 @@ import {
 } from "#src/shared/node/node-runtime.ts";
 import { startPageSync } from "#src/features/sync/page-sync.ts";
 import { useNodeStatus } from "#src/shared/node/use-node-status.ts";
-import type { RouteId } from "#src/shared/routes.ts";
+import type { PageId, RouteId } from "#src/shared/routes.ts";
 import { AgentScreen } from "#src/features/agent/ui/agent-screen.tsx";
 import { ApiScreen } from "#src/features/developers/ui/api-screen.tsx";
 import { BuildScreen } from "#src/features/app-builder/ui/build-screen.tsx";
@@ -20,7 +22,7 @@ import { CreditChatScreen } from "#src/features/credit/ui/credit-chat-screen.tsx
 import { CreditImagesScreen } from "#src/features/credit/ui/credit-images-screen.tsx";
 import { CreditScreen } from "#src/features/credit/ui/credit-screen.tsx";
 import { CreditWalletScreen } from "#src/features/credit/ui/credit-wallet-screen.tsx";
-import { pendingRedeemHash } from "#src/features/gift/gift-link.ts";
+import { pendingRedeemHref } from "#src/features/gift/gift-link.ts";
 import { GiftScreen } from "#src/features/gift/ui/gift-screen.tsx";
 import { HelpScreen } from "#src/features/help/ui/help-screen.tsx";
 import { getPageRedeemSetup } from "#src/features/redeem/use-redeem-setup.ts";
@@ -64,15 +66,31 @@ function PageBackupPrompt(): JSX.Element | null {
   return <BackupPrompt state={state} />;
 }
 
+function renderPage(route: PageId, isCreditMode: boolean): JSX.Element {
+  if (route === "home") return <LandingScreen />;
+  if (route === "notFound") return <NotFoundScreen />;
+  const Screen = (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
+  return (
+    <AppShell route={route}>
+      <PageBackupPrompt />
+      <RouteView route={route}>
+        <Screen />
+      </RouteView>
+    </AppShell>
+  );
+}
+
 export function App(): JSX.Element {
   const route = useRoute();
   const isCreditMode = "unsupported" in useNodeStatus();
-  const isLanding = route === "home";
+  const isAppScreen = route !== "home" && route !== "notFound";
   const hasStarted = useRef(false);
+
+  useEffect(listenForAppLinks, []);
 
   // A page singleton: unmounting never stops the node, a second start is a no-op.
   useEffect(() => {
-    if (isLanding || hasStarted.current) return;
+    if (!isAppScreen || hasStarted.current) return;
     hasStarted.current = true;
     const runtime = getNodeRuntime();
     listenForHandover(runtime);
@@ -80,31 +98,18 @@ export function App(): JSX.Element {
     runtime.subscribe(() => {
       const status = runtime.getStatus();
       if ("stopped" in status && status.stopped === "NODE_IN_OTHER_TAB") {
-        takeNodeHere(PAGE_NODE_LOCK_NAME, () => pendingRedeemHash());
+        takeNodeHere(PAGE_NODE_LOCK_NAME, () => pendingRedeemHref());
       }
     });
     void runtime.start();
     // Saved redemption progress goes on wherever the app reopens, not only on the redeem screen.
     void getPageRedeemSetup().resume();
     if (!isCreditMode) startPageSync();
-  }, [isLanding, isCreditMode]);
-
-  const Screen = route === "home" ? undefined : (isCreditMode ? CREDIT_SCREENS : SCREENS)[route];
+  }, [isAppScreen, isCreditMode]);
 
   return (
     <I18nProvider>
-      <AntTheme isLanding={Screen === undefined}>
-        {Screen === undefined ? (
-          <LandingScreen />
-        ) : (
-          <AppShell route={route}>
-            <PageBackupPrompt />
-            <RouteView route={route}>
-              <Screen />
-            </RouteView>
-          </AppShell>
-        )}
-      </AntTheme>
+      <AntTheme isLanding={route === "home"}>{renderPage(route, isCreditMode)}</AntTheme>
     </I18nProvider>
   );
 }

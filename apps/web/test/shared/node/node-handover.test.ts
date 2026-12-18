@@ -9,8 +9,6 @@ function stubBrowser(calls: Calls): void {
   });
   vi.stubGlobal("window", {
     location: {
-      pathname: "/",
-      search: "",
       reload: () => {
         calls.push("reload");
       },
@@ -37,11 +35,11 @@ describe("taking the node into this window", () => {
     const calls: Calls = [];
     stubBrowser(calls);
     const { takeNodeHere } = await import("#src/shared/node/node-handover.ts");
-    takeNodeHere("lock", () => "#/redeem/PAYA-A");
+    takeNodeHere("lock", () => "/redeem#PAYA-A");
     await vi.waitFor(() => {
       expect(calls).toContain("reload");
     });
-    expect(calls).toEqual(["address /#/redeem/PAYA-A", "reload"]);
+    expect(calls).toEqual(["address /redeem#PAYA-A", "reload"]);
   });
 
   it("reloads at the same address when no code waits", async () => {

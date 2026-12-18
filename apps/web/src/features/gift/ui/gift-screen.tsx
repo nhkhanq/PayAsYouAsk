@@ -5,10 +5,11 @@ import type { JSX, SubmitEvent } from "react";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import { Icon } from "#src/shared/ui/icon.tsx";
 import {
+  dropAddressFragment,
   formatGiftLink,
-  GIFT_ROUTE_HASH,
-  parseGiftFragment,
+  parseGiftAddress,
 } from "#src/features/gift/gift-link.ts";
+import { subscribeToAddress } from "#src/shared/address.ts";
 import type { GiftFragment } from "#src/features/gift/gift-link.ts";
 import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
@@ -46,8 +47,8 @@ function configuredResellerUrl(): string | undefined {
   return typeof url === "string" && url !== "" ? url : undefined;
 }
 
-function linkFragment(hash: string): GiftFragment | undefined {
-  const fragment = parseGiftFragment(hash);
+function linkFragment(location: Location): GiftFragment | undefined {
+  const fragment = parseGiftAddress(location);
   return "refuse" in fragment && fragment.refuse === "GIFT_CODE_MISSING" ? undefined : fragment;
 }
 
@@ -59,34 +60,26 @@ export function GiftScreen({
   giftLinks = getPageGiftLinkStore(),
 }: GiftScreenProps = {}): JSX.Element {
   const { t } = useI18n();
-  // Kept in state, not derived from the hash: the hash goes back to #/gift once the code is read.
-  const [received, setReceived] = useState(() => linkFragment(window.location.hash));
+  // Kept in state, not derived from the address: the code leaves it once it is read.
+  const [received, setReceived] = useState(() => linkFragment(window.location));
 
   useEffect(() => {
     document.title = t("app.documentTitle", { screen: t("gift.title"), brand: BRAND_NAME });
   }, [t]);
 
-  // Clears the code from the address bar and the history entry; the visited-pages list may keep it.
+  // The list of visited pages may still keep the code.
   useEffect(() => {
     const readLink = (): void => {
-      const fragment = linkFragment(window.location.hash);
+      const fragment = linkFragment(window.location);
       if (fragment === undefined) return;
-      const { pathname, search } = window.location;
-      window.history.replaceState(
-        window.history.state,
-        "",
-        `${pathname}${search}${GIFT_ROUTE_HASH}`,
-      );
+      dropAddressFragment();
       // A broken link that replaces a good one also drops the good one's code.
       if ("ok" in fragment) pending.set(fragment.ok);
       else pending.take();
       setReceived(fragment);
     };
     readLink();
-    window.addEventListener("hashchange", readLink);
-    return () => {
-      window.removeEventListener("hashchange", readLink);
-    };
+    return subscribeToAddress(readLink);
   }, [pending]);
 
   return (

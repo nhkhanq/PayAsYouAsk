@@ -2,7 +2,7 @@ import { Button } from "antd";
 import type { JSX } from "react";
 import type { NodePhase, NodeStoppedCode } from "@payasyouask/fiber";
 import styles from "#src/app/ui/node-status.module.css";
-import { pendingRedeemHash } from "#src/features/gift/gift-link.ts";
+import { pendingRedeemHref } from "#src/features/gift/gift-link.ts";
 import { classNames } from "#src/shared/lib/class-names.ts";
 import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
@@ -122,7 +122,7 @@ export function NodeStatus({
               type="button"
               className={styles.reload}
               onClick={() => {
-                takeNodeHere(PAGE_NODE_LOCK_NAME, () => pendingRedeemHash());
+                takeNodeHere(PAGE_NODE_LOCK_NAME, () => pendingRedeemHref());
               }}
             >
               {t("node.useHere")}
@@ -149,7 +149,7 @@ export function NodeStatus({
               type="button"
               className={styles.reload}
               onClick={() => {
-                takeNodeHere(PAGE_NODE_LOCK_NAME, () => pendingRedeemHash());
+                takeNodeHere(PAGE_NODE_LOCK_NAME, () => pendingRedeemHref());
               }}
             >
               {t("node.useHere")}
