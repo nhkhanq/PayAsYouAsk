@@ -176,16 +176,18 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
       </p>
     );
   }
+  const cents = formatUsdMicrosAsCents(quote.quote.priceUsdMicros);
   return (
     <div className={composer.price} data-state="ready">
-      <span className={composer.priceValue}>
-        {t("images.priceShort", { cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros) })}
+      <span className={composer.priceValue}>{t("images.priceShort", { cents })}</span>
+      <span className={composer.priceCompact} aria-hidden="true">
+        {t("chat.priceCompact", { cents })}
       </span>
       <Popover label={t("images.priceInfo")} icon="info" isIconOnly placement="up">
         <p>
           {t("images.price", {
             model: quote.model,
-            cents: formatUsdMicrosAsCents(quote.quote.priceUsdMicros),
+            cents,
             ckb: formatCkb(quote.quote.priceShannons),
             fee: formatCkb(quote.quote.feeShannons),
           })}
@@ -388,7 +390,7 @@ export function ImagesScreen({
                     <MenuSelect
                       variant="borderless"
                       size="small"
-                      className={classNames(composer.model)}
+                      className={classNames(composer.model, composer.ratio)}
                       aria-label={t("images.ratio")}
                       value={ratio}
                       suffix={<Icon name="chevron" size={14} />}

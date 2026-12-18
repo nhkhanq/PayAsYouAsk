@@ -262,6 +262,49 @@
   gap: var(--space-2);
 }
 
+@media (max-width: 30em) {
+  /* The icon stands for it in the row; the menu still spells it out. */
+  .mode .modeGeneral {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* The workspace's name gives way before the model's. */
+  .mode.mode {
+    flex-shrink: 1000;
+  }
+
+  /* One row that scrolls to the screen's edges, so the composer never covers an idea. */
+  .prompts {
+    width: calc(100% + 2 * var(--space-4));
+    max-width: none;
+    margin-inline: calc(-1 * var(--space-4));
+  }
+
+  .prompts :global(.ant-prompts-list) {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    padding-inline: var(--space-4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .prompts :global(.ant-prompts-item) {
+    flex: none;
+    max-width: 85vw;
+  }
+}
+
+@media (max-width: 21em) {
+  .mode :global(.ant-select-suffix) {
+    display: none;
+  }
+}
+
 .heroModes {
   display: flex;
   flex-direction: column;

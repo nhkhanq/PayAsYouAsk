@@ -1,7 +1,7 @@
 export const en = {
   "app.skipToContent": "Skip to content",
   "app.backTo": "Back to {screen}",
-  "app.notice": "Testnet preview: never use real funds.",
+  "app.notice": "Testnet preview",
   "app.documentTitle": "{screen} - {brand}",
   "notFound.title": "Page not found",
   "notFound.body": "The address may be mistyped, or the page has moved.",

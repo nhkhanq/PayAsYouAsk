@@ -118,20 +118,6 @@
   display: none;
   white-space: nowrap;
 }
-@media (max-width: 26em) {
-  .price:has(.priceCompact) .priceValue {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .priceCompact {
-    display: inline;
-  }
-}
 
 .price button {
   border-color: transparent;
@@ -230,4 +216,66 @@
   margin: 0;
   color: var(--state-unknown);
   font-size: var(--text-sm);
+}
+
+/* A phone keeps the whole row on one line: the price sits by the send button, and tapping it opens
+   its details. */
+@media (max-width: 30em) {
+  .senderTools {
+    flex: 1;
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+  }
+
+  .senderTools > :global(.ant-select) {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding-inline: var(--space-1);
+  }
+
+  .senderTools > :global(.ant-select) > :global(.ant-select-content) {
+    margin-inline-end: var(--space-1);
+  }
+
+  .senderTools > .ratio {
+    flex: none;
+  }
+
+  .senderTools:has(> .priceOff, > :global(.ant-tag)) {
+    flex-wrap: wrap;
+  }
+
+  .price[data-state="ready"] {
+    position: relative;
+    flex: none;
+    margin-left: auto;
+    padding: 0 10px;
+  }
+
+  .price:has(.priceCompact) .priceValue {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .priceCompact {
+    display: inline;
+  }
+
+  .price > div {
+    position: static;
+  }
+
+  .price > div > button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+  }
+
+  .price > div > button svg {
+    display: none;
+  }
 }

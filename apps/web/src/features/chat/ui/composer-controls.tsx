@@ -176,13 +176,13 @@ export function ModeSelect({
           label: (
             <span className={styles.modeOption}>
               <Icon name="chat" size={14} />
-              {t("chat.modeGeneral")}
+              <span className={styles.modeGeneral}>{t("chat.modeGeneral")}</span>
             </span>
           ),
         },
         ...own.map((workspace) => ({
           value: workspace.id,
-          label: <span className={styles.modeOption}>{workspace.name}</span>,
+          label: workspace.name,
         })),
       ]}
       onChange={(id: string) => {
