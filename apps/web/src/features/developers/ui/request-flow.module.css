@@ -1,0 +1,135 @@
+.flow {
+  --lane: linear-gradient(var(--border-strong), var(--border-strong));
+
+  display: grid;
+  min-width: 0;
+  padding: var(--space-5) var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-bottom: var(--space-3);
+  color: var(--text);
+  font-weight: var(--weight-bold);
+  text-align: center;
+}
+
+/* Six columns, so a message can run from the middle of one lane to the middle of the next. */
+.messages {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  row-gap: 14px;
+  padding-block: var(--space-3) var(--space-4);
+  background:
+    var(--lane) 16.667% 0 / 1px 100% no-repeat,
+    var(--lane) 50% 0 / 1px 100% no-repeat,
+    var(--lane) 83.333% 0 / 1px 100% no-repeat;
+}
+
+.message,
+.payment {
+  position: relative;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--text-subtle);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.message code {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.message[data-with="service"] {
+  grid-column: 2 / 4;
+}
+
+.message[data-with="node"] {
+  grid-column: 4 / 6;
+}
+
+.message[data-reply] {
+  border-bottom-style: dashed;
+}
+
+/* Arrow heads: a call leaves the middle lane, a reply comes back to it. */
+.message::after,
+.payment::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  width: 7px;
+  height: 7px;
+  border: solid var(--text-subtle);
+  border-width: 1px 1px 0 0;
+}
+
+.message[data-with="node"]:not([data-reply])::after,
+.message[data-with="service"][data-reply]::after {
+  right: 1px;
+  rotate: 45deg;
+}
+
+.message[data-with="service"]:not([data-reply])::after,
+.message[data-with="node"][data-reply]::after {
+  left: 1px;
+  rotate: -135deg;
+}
+
+.number {
+  z-index: 1;
+  grid-column: 3 / 5;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 22px;
+  height: 22px;
+  margin-block: 4px -10px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: var(--weight-bold);
+}
+
+.payment {
+  grid-column: 2 / 6;
+  margin-top: 4px;
+  border-bottom: 2px solid var(--link);
+  color: var(--link);
+  font-weight: var(--weight-bold);
+}
+
+.payment > span {
+  padding-inline: var(--space-2);
+  background: var(--surface-raised);
+}
+
+.payment::after {
+  bottom: -5px;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border-color: var(--link);
+  border-width: 2px 2px 0 0;
+  rotate: -135deg;
+}
+
+@media (max-width: 26em) {
+  .flow {
+    padding-inline: 0;
+    font-size: 12px;
+  }
+
+  .message code {
+    font-size: 11px;
+  }
+}

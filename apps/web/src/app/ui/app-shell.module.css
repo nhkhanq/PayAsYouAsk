@@ -249,9 +249,13 @@
   margin: 0 auto;
 }
 
-/* The app builder shows its preview beside the steps. */
-.content[data-wide] {
+/* The app builder shows its preview beside the steps, and the API page its code beside the text. */
+.content[data-wide="app"] {
   max-width: 1440px;
+}
+
+.content[data-wide="docs"] {
+  max-width: 70rem;
 }
 
 .view {
