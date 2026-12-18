@@ -155,6 +155,7 @@ function statusKey(item: ImageItem): MessageKey {
 }
 
 const AUTO_RATIO = "auto";
+const DEFAULT_RATIO: ImageAspectRatio = "16:9";
 
 const RATIO_KEYS: Readonly<Record<ImageAspectRatio, MessageKey>> = {
   "1:1": "images.ratio.square",
@@ -291,7 +292,7 @@ export function ImagesScreen({
   const [handed] = useState(() => takeHandoff("images"));
   const [prompt, setPrompt] = useState(handed?.text ?? "");
   const [ratio, setRatio] = useState<ImageAspectRatio | typeof AUTO_RATIO>(
-    IMAGE_ASPECT_RATIOS.find((offered) => offered === handed?.aspectRatio) ?? AUTO_RATIO,
+    IMAGE_ASPECT_RATIOS.find((offered) => offered === handed?.aspectRatio) ?? DEFAULT_RATIO,
   );
   const { quote, funds } = state;
   const isVideo = quote.kind === "ready" && quote.quote.videoSeconds !== undefined;
