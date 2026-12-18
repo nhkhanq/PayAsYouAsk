@@ -347,6 +347,9 @@ export const en = {
   "images.price":
     "{model}: {cents}¢ ({ckb}) per image, plus a reseller fee of up to {fee}. Held in your " +
     "channel while it's made, charged only if delivered.",
+  "images.priceVideo":
+    "{model}: {cents}¢ ({ckb}) per video, plus a reseller fee of up to {fee}. Held in your " +
+    "channel while it's made, charged only if delivered.",
   "images.priceSimulated": "Simulated price",
   "images.priceLoading": "Getting the price…",
   "images.priceUnavailable": "Price unavailable right now. No image until it shows.",

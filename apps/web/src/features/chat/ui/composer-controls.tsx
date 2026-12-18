@@ -176,7 +176,7 @@ export function ModeSelect({
           label: (
             <span className={styles.modeOption}>
               <Icon name="chat" size={14} />
-              <span className={styles.modeGeneral}>{t("chat.modeGeneral")}</span>
+              {t("chat.modeGeneral")}
             </span>
           ),
         },

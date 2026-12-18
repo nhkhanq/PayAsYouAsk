@@ -177,15 +177,18 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
     );
   }
   const cents = formatUsdMicrosAsCents(quote.quote.priceUsdMicros);
+  const isVideo = quote.quote.videoSeconds !== undefined;
   return (
     <div className={composer.price} data-state="ready">
-      <span className={composer.priceValue}>{t("images.priceShort", { cents })}</span>
+      <span className={composer.priceValue}>
+        {t(isVideo ? "images.priceShortVideo" : "images.priceShort", { cents })}
+      </span>
       <span className={composer.priceCompact} aria-hidden="true">
         {t("chat.priceCompact", { cents })}
       </span>
       <Popover label={t("images.priceInfo")} icon="info" isIconOnly placement="up">
         <p>
-          {t("images.price", {
+          {t(isVideo ? "images.priceVideo" : "images.price", {
             model: quote.model,
             cents,
             ckb: formatCkb(quote.quote.priceShannons),
@@ -351,61 +354,63 @@ export function ImagesScreen({
             footer={(_, { components }) => (
               <div className={composer.senderFoot}>
                 <div className={composer.senderTools}>
-                  {quote.kind === "ready" && quote.quotes.length > 1 ? (
-                    <MenuSelect
-                      variant="borderless"
-                      size="small"
-                      className={classNames(composer.model)}
-                      aria-label={t("images.model")}
-                      value={quote.model}
-                      suffix={<Icon name="chevron" size={14} />}
-                      options={quote.quotes.map((listed) => ({
-                        value: listed.model,
-                        label:
-                          listed.videoSeconds === undefined
-                            ? listed.model
-                            : t("images.videoModel", {
-                                model: listed.model,
-                                seconds: String(listed.videoSeconds),
-                              }),
-                        hint: t(
-                          listed.videoSeconds === undefined
-                            ? "images.priceShort"
-                            : "images.priceShortVideo",
-                          { cents: formatUsdMicrosAsCents(listed.priceUsdMicros) },
-                        ),
-                      }))}
-                      optionRender={(option) => (
-                        <span className={composer.modelOption}>
-                          <span>{option.data.label}</span>
-                          <small>{option.data.hint}</small>
-                        </span>
-                      )}
-                      onChange={(model) => {
-                        session.selectModel(model);
-                      }}
-                    />
-                  ) : null}
-                  {isVideo ? null : (
-                    <MenuSelect
-                      variant="borderless"
-                      size="small"
-                      className={classNames(composer.model, composer.ratio)}
-                      aria-label={t("images.ratio")}
-                      value={ratio}
-                      suffix={<Icon name="chevron" size={14} />}
-                      options={[
-                        { value: AUTO_RATIO, label: t("images.ratio.auto", { ratio: detected }) },
-                        ...IMAGE_ASPECT_RATIOS.map((listed) => ({
-                          value: listed,
-                          label: t(RATIO_KEYS[listed], { ratio: listed }),
-                        })),
-                      ]}
-                      onChange={(picked: ImageAspectRatio | typeof AUTO_RATIO) => {
-                        setRatio(picked);
-                      }}
-                    />
-                  )}
+                  <div className={composer.senderPickers}>
+                    {quote.kind === "ready" && quote.quotes.length > 1 ? (
+                      <MenuSelect
+                        variant="borderless"
+                        size="small"
+                        className={classNames(composer.model)}
+                        aria-label={t("images.model")}
+                        value={quote.model}
+                        suffix={<Icon name="chevron" size={14} />}
+                        options={quote.quotes.map((listed) => ({
+                          value: listed.model,
+                          label:
+                            listed.videoSeconds === undefined
+                              ? listed.model
+                              : t("images.videoModel", {
+                                  model: listed.model,
+                                  seconds: String(listed.videoSeconds),
+                                }),
+                          hint: t(
+                            listed.videoSeconds === undefined
+                              ? "images.priceShort"
+                              : "images.priceShortVideo",
+                            { cents: formatUsdMicrosAsCents(listed.priceUsdMicros) },
+                          ),
+                        }))}
+                        optionRender={(option) => (
+                          <span className={composer.modelOption}>
+                            <span>{option.data.label}</span>
+                            <small>{option.data.hint}</small>
+                          </span>
+                        )}
+                        onChange={(model) => {
+                          session.selectModel(model);
+                        }}
+                      />
+                    ) : null}
+                    {isVideo ? null : (
+                      <MenuSelect
+                        variant="borderless"
+                        size="small"
+                        className={classNames(composer.model)}
+                        aria-label={t("images.ratio")}
+                        value={ratio}
+                        suffix={<Icon name="chevron" size={14} />}
+                        options={[
+                          { value: AUTO_RATIO, label: t("images.ratio.auto", { ratio: detected }) },
+                          ...IMAGE_ASPECT_RATIOS.map((listed) => ({
+                            value: listed,
+                            label: t(RATIO_KEYS[listed], { ratio: listed }),
+                          })),
+                        ]}
+                        onChange={(picked: ImageAspectRatio | typeof AUTO_RATIO) => {
+                          setRatio(picked);
+                        }}
+                      />
+                    )}
+                  </div>
                   <PriceChip quote={quote} />
                 </div>
                 <components.SendButton

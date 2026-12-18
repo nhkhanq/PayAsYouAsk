@@ -457,34 +457,36 @@ export function ChatScreen({
                       icon={<Icon name="plus" size={18} />}
                     />
                   </Dropdown>
-                  <ModeSelect opened={opened} own={own} />
-                  {quote.kind === "ready" && quote.quotes.length > 1 ? (
-                    <ModelSelect
-                      quote={quote}
-                      onChange={(model) => {
-                        session.selectModel(model);
-                      }}
-                    />
-                  ) : null}
+                  <div className={composer.senderPickers}>
+                    <ModeSelect opened={opened} own={own} />
+                    {quote.kind === "ready" && quote.quotes.length > 1 ? (
+                      <ModelSelect
+                        quote={quote}
+                        onChange={(model) => {
+                          session.selectModel(model);
+                        }}
+                      />
+                    ) : null}
+                    {isDocumentMode ? (
+                      <Tag
+                        closable
+                        color="cyan"
+                        icon={<Icon name="file" size={12} />}
+                        className={classNames(styles.docChip)}
+                        closeIcon={
+                          <span role="img" aria-label={t("chat.documentModeOff")}>
+                            <Icon name="close" size={12} />
+                          </span>
+                        }
+                        onClose={() => {
+                          setIsDocumentMode(false);
+                        }}
+                      >
+                        {t("chat.documentMode")}
+                      </Tag>
+                    ) : null}
+                  </div>
                   <PriceChip quote={quote} isDocument={isDocumentMode} />
-                  {isDocumentMode ? (
-                    <Tag
-                      closable
-                      color="cyan"
-                      icon={<Icon name="file" size={12} />}
-                      className={classNames(styles.docChip)}
-                      closeIcon={
-                        <span role="img" aria-label={t("chat.documentModeOff")}>
-                          <Icon name="close" size={12} />
-                        </span>
-                      }
-                      onClose={() => {
-                        setIsDocumentMode(false);
-                      }}
-                    >
-                      {t("chat.documentMode")}
-                    </Tag>
-                  ) : null}
                 </div>
                 <components.SendButton
                   aria-label={t("chat.send")}

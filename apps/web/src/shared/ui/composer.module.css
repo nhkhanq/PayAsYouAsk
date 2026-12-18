@@ -218,40 +218,76 @@
   font-size: var(--text-sm);
 }
 
-/* A phone keeps the whole row on one line: the price sits by the send button, and tapping it opens
-   its details. */
+.senderPickers {
+  display: contents;
+}
+
+/* A phone stacks two rows: the menus above, the tools, the price and the send button below. */
 @media (max-width: 30em) {
+  .senderFoot {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--space-3) var(--space-2);
+  }
+
   .senderTools {
-    flex: 1;
-    flex-wrap: nowrap;
-    gap: var(--space-1);
+    display: contents;
   }
 
-  .senderTools > :global(.ant-select) {
-    flex: 0 1 auto;
+  .senderPickers {
+    display: flex;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    align-items: center;
+    gap: var(--space-2);
     min-width: 0;
-    padding-inline: var(--space-1);
   }
 
-  .senderTools > :global(.ant-select) > :global(.ant-select-content) {
-    margin-inline-end: var(--space-1);
+  .senderPickers:empty {
+    display: none;
   }
 
-  .senderTools > .ratio {
-    flex: none;
+  .senderFoot:has(> .senderTools > .price[data-state="loading"]) .senderPickers {
+    display: flex;
+    min-height: 32px;
   }
 
-  .senderTools:has(> .priceOff, > :global(.ant-tag)) {
+  .senderPickers:has(> :global(.ant-tag)) {
     flex-wrap: wrap;
   }
 
-  .price[data-state="ready"] {
-    position: relative;
-    flex: none;
-    margin-left: auto;
-    padding: 0 10px;
+  .senderPickers > :global(.ant-tag) {
+    order: -1;
   }
 
+  .senderPickers > :global(.ant-select) {
+    flex: 0 1 auto;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 32px;
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-round);
+    background: var(--surface-sunken);
+  }
+
+  .price {
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .priceOff {
+    justify-self: stretch;
+    padding-block: var(--space-2);
+    border-radius: var(--radius-control);
+  }
+
+  .senderFoot > button {
+    grid-column: 3;
+  }
+}
+
+@media (max-width: 22em) {
   .price:has(.priceCompact) .priceValue {
     position: absolute;
     width: 1px;
@@ -263,19 +299,5 @@
 
   .priceCompact {
     display: inline;
-  }
-
-  .price > div {
-    position: static;
-  }
-
-  .price > div > button {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-  }
-
-  .price > div > button svg {
-    display: none;
   }
 }
