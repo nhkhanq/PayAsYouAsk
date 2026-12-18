@@ -80,13 +80,6 @@
   font-weight: var(--weight-bold);
 }
 
-.funds {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-4);
-}
-
 .held {
   display: inline-flex;
   align-items: center;

@@ -36,6 +36,7 @@ import { PromptLabel, SENDER_COMPONENTS, submitTypeOf } from "#src/shared/ui/pro
 import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import type { MessageKey } from "#src/shared/i18n/messages.ts";
+import { BalanceLine } from "#src/shared/ui/balance-line.tsx";
 import composer from "#src/shared/ui/composer.module.css";
 import { MenuSelect } from "#src/shared/ui/menu-select.tsx";
 import styles from "#src/features/images/ui/images-screen.module.css";
@@ -182,9 +183,6 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
     <div className={composer.price} data-state="ready">
       <span className={composer.priceValue}>
         {t(isVideo ? "images.priceShortVideo" : "images.priceShort", { cents })}
-      </span>
-      <span className={composer.priceCompact} aria-hidden="true">
-        {t("chat.priceCompact", { cents })}
       </span>
       <Popover label={t("images.priceInfo")} icon="info" isIconOnly placement="up">
         <p>
@@ -355,6 +353,9 @@ export function ImagesScreen({
               <div className={composer.senderFoot}>
                 <div className={composer.senderTools}>
                   <div className={composer.senderPickers}>
+                    {quote.kind === "loading" ? (
+                      <span className={composer.modelLoading} aria-hidden="true" />
+                    ) : null}
                     {quote.kind === "ready" && quote.quotes.length > 1 ? (
                       <MenuSelect
                         variant="borderless"
@@ -411,7 +412,6 @@ export function ImagesScreen({
                       />
                     )}
                   </div>
-                  <PriceChip quote={quote} />
                 </div>
                 <components.SendButton
                   aria-label={t("images.send")}
@@ -428,12 +428,9 @@ export function ImagesScreen({
             {t("composer.tooLong", { over: String(promptByteLength(prompt) - PROMPT_MAX_BYTES) })}
           </p>
         ) : null}
-        <div className={styles.funds}>
-          {funds === undefined ? null : (
-            <p className={composer.balance} data-balance="">
-              {t("images.balance", { amount: formatCkb(funds.inChannelShannons) })}
-            </p>
-          )}
+        <div className={composer.info}>
+          <PriceChip quote={quote} />
+          {funds === undefined ? null : <BalanceLine shannons={funds.inChannelShannons} />}
           {funds === undefined || funds.heldShannons === 0n ? null : (
             <p className={styles.held} data-held="">
               {t("images.held", { amount: formatCkb(funds.heldShannons) })}

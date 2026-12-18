@@ -263,14 +263,9 @@
 }
 
 @media (max-width: 30em) {
-  /* A workspace's name gives way before the model's; "General" stays whole. */
+  /* The menu names the open workspace and leaves it. */
   .mode.mode {
-    flex-shrink: 1000;
-    min-width: 6.5rem;
-  }
-
-  .mode.mode:has(.modeOption) {
-    flex-shrink: 0;
+    display: none;
   }
 
   /* One row that scrolls to the screen's edges, so the composer never covers an idea. */
