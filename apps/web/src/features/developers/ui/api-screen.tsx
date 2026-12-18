@@ -120,8 +120,10 @@ export function ApiScreen(): JSX.Element {
               <code aria-labelledby="api-base" translate="no">
                 {base}
               </code>
-              <CopyButton text={base} />
             </div>
+            <span className={styles.baseCopy}>
+              <CopyButton text={base} />
+            </span>
             <p className={styles.note}>{t("api.noKey")}</p>
           </div>
         </div>

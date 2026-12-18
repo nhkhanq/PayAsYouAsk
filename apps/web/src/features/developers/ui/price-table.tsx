@@ -12,13 +12,18 @@ import { formatCkbShort } from "#src/shared/lib/format-ckb-short.ts";
 type Kind = "chat" | "media";
 type Unit = "cents" | "ckb";
 const SHORT_ROWS = 8;
-const KINDS: readonly { readonly value: Kind; readonly key: MessageKey }[] = [
-  { value: "chat", key: "api.kind.chat" },
-  { value: "media", key: "api.kind.media" },
+type Choice<Value> = {
+  readonly value: Value;
+  readonly key: MessageKey;
+  readonly shortKey: MessageKey;
+};
+const KINDS: readonly Choice<Kind>[] = [
+  { value: "chat", key: "api.kind.chat", shortKey: "api.kind.chat" },
+  { value: "media", key: "api.kind.media", shortKey: "api.kind.mediaShort" },
 ];
-const UNITS: readonly { readonly value: Unit; readonly key: MessageKey }[] = [
-  { value: "cents", key: "api.unit.cents" },
-  { value: "ckb", key: "api.unit.ckb" },
+const UNITS: readonly Choice<Unit>[] = [
+  { value: "cents", key: "api.unit.cents", shortKey: "api.unit.centsShort" },
+  { value: "ckb", key: "api.unit.ckb", shortKey: "api.unit.ckbShort" },
 ];
 const ROUND_UP_SHANNONS = 999_999n;
 
@@ -40,6 +45,17 @@ export function PriceTable({ prices }: { readonly prices: ListedPrices }): JSX.E
   const rows = kind === "chat" ? prices.chat : prices.media;
   const limit = isWhole ? rows.length : SHORT_ROWS;
 
+  // A phone shows the short label, so both choices stand in one row.
+  const optionOf = <Value,>({ value, key, shortKey }: Choice<Value>) => ({
+    value,
+    label: (
+      <>
+        <span className={styles.full}>{t(key)}</span>
+        <span className={styles.short}>{t(shortKey)}</span>
+      </>
+    ),
+  });
+
   const amount = (price: ListedPrice | undefined): JSX.Element => (
     <td>
       {price === undefined ? (
@@ -58,7 +74,7 @@ export function PriceTable({ prices }: { readonly prices: ListedPrices }): JSX.E
         <Segmented<Kind>
           aria-label={t("api.col.model")}
           value={kind}
-          options={KINDS.map(({ value, key }) => ({ value, label: t(key) }))}
+          options={KINDS.map(optionOf)}
           onChange={(next) => {
             setKind(next);
             setIsWhole(false);
@@ -67,7 +83,7 @@ export function PriceTable({ prices }: { readonly prices: ListedPrices }): JSX.E
         <Segmented<Unit>
           aria-label={t("api.col.price")}
           value={unit}
-          options={UNITS.map(({ value, key }) => ({ value, label: t(key) }))}
+          options={UNITS.map(optionOf)}
           onChange={setUnit}
         />
       </div>
@@ -79,10 +95,12 @@ export function PriceTable({ prices }: { readonly prices: ListedPrices }): JSX.E
                 <th scope="col">{t("api.col.model")}</th>
                 <th scope="col">{t("api.col.message")}</th>
                 <th scope="col">
-                  {t("api.col.document")} <code translate="no">{DOCUMENT_SUFFIX}</code>
+                  <span className={styles.full}>{t("api.col.document")}</span>{" "}
+                  <code translate="no">{DOCUMENT_SUFFIX}</code>
                 </th>
                 <th scope="col">
-                  {t("api.col.app")} <code translate="no">{APP_SUFFIX}</code>
+                  <span className={styles.full}>{t("api.col.app")}</span>{" "}
+                  <code translate="no">{APP_SUFFIX}</code>
                 </th>
               </tr>
             </thead>

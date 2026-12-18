@@ -124,14 +124,14 @@ export const en = {
   "help.apiLink": "Building an app or an AI agent? Use the API: pay per request, no key.",
   "chat.recents": "Recents",
   "api.title": "API",
-  "api.hero": "Call any model. The payment is the key.",
+  "api.hero": "Call any model.\nThe payment is the key.",
   "api.lead":
     "Send a prompt, pay its invoice from your own Fiber node, read the answer. No account, no API key, a few cents at a time.",
   "api.flow.label":
     "One paid request. Your code asks the service for an answer and gets a price with an invoice. It tells your Fiber node to pay, the node pays the service over Fiber, and your code reads the preimage as proof. It sends the request again with the proof and the answer streams back.",
   "api.flow.service": "PayAsYouAsk",
   "api.flow.code": "Your code",
-  "api.flow.node": "Your Fiber node",
+  "api.flow.node": "Your node",
   "api.flow.invoice": "402 + invoice",
   "api.flow.pays": "Payment over Fiber",
   "api.flow.paysUpTo": "Up to {cents}¢ over Fiber",
@@ -171,9 +171,9 @@ export const en = {
   "api.agentNote":
     "For an AI agent, wrap ask() as a tool: every call is one paid request, and your agent never holds more than your node allows.",
   "api.endpoints": "Endpoints",
-  "api.endpoint.quotes": "Models, prices and the routing fee, free to read.",
+  "api.endpoint.quotes": "Models and prices, free to read.",
   "api.endpoint.chat": "A paid answer, streamed as JSON lines.",
-  "api.endpoint.images": "A paid image; charged only when it is delivered.",
+  "api.endpoint.images": "A paid image, charged only when delivered.",
   "api.models": "Models and prices",
   "api.modelsLoading": "Reading prices…",
   "api.modelsUnavailable": "Prices can't be read right now. GET /v1/quotes lists them.",
@@ -181,19 +181,21 @@ export const en = {
   "api.col.price": "Price",
   "api.kind.chat": "Chat",
   "api.kind.media": "Images and video",
+  "api.kind.mediaShort": "Media",
   "api.col.message": "Message",
   "api.col.document": "Document",
   "api.col.app": "App",
   "api.col.each": "Each",
   "api.unit.cents": "US cents",
+  "api.unit.centsShort": "Cents",
   "api.unit.ckb": "CKB with fee",
+  "api.unit.ckbShort": "CKB + fee",
   "api.notOffered": "n/a",
   "api.showModels": "Show all {count} models",
   "api.showLines": "Show all {count} lines",
   "api.documentNote":
-    "What the service charges right now. Add :doc to a model's name for a long document of up to " +
-    "4096 tokens, or :app to build an app. auto picks the cheapest model that fits, " +
-    "for at most the price shown.",
+    "Live prices. Add :doc to a model's name for a long document of up to 4096 tokens, or :app " +
+    "to build an app. auto picks the cheapest model that fits, for at most the price shown.",
   "api.priceCents": "{cents}¢",
   "api.copy": "Copy",
   "api.copied": "Copied",

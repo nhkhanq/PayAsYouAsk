@@ -33,8 +33,9 @@
 
 .intro .title {
   margin: 0;
-  font-size: clamp(32px, 8cqi, 46px);
-  line-height: 1.08;
+  font-size: clamp(26px, 9.2cqi, 46px);
+  line-height: 1.12;
+  white-space: pre-line;
 }
 
 .intro .title:focus {
@@ -44,15 +45,30 @@
 .lead {
   max-width: 34rem;
   color: var(--text-muted);
-  font-size: var(--text-lg);
-  line-height: var(--leading-normal);
+  font-size: var(--text-base);
+  line-height: var(--leading-relaxed);
+  text-wrap: pretty;
 }
 
 .base {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
+}
+
+.baseField {
+  grid-area: 2 / 1 / auto / -1;
+}
+
+.base .note {
+  grid-column: 1 / -1;
+}
+
+.baseCopy {
+  grid-area: 1 / 2;
+  margin-right: -7px;
 }
 
 .baseLabel {
@@ -64,20 +80,20 @@
 .baseField {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 52px;
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  min-height: 48px;
+  padding-inline: var(--space-3);
   border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface-sunken);
 }
 
+/* Small enough on a phone for the whole address to stand on one line. */
 .baseField code {
-  min-width: 0;
+  overflow-x: auto;
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
+  font-size: clamp(10.5px, calc((100cqi - 26px) / 24.8), 14px);
+  scrollbar-width: none;
+  white-space: nowrap;
 }
 
 .note {
@@ -87,11 +103,11 @@
 
 .section,
 .quickstart {
-  padding-block: var(--space-7);
+  padding-block: var(--space-6);
 }
 
 .quickstart {
-  padding-top: var(--space-5);
+  padding-top: var(--space-2);
 }
 
 .section {
@@ -127,6 +143,7 @@
   font-size: 15px;
   line-height: var(--leading-relaxed);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .quickstartHead {
@@ -152,7 +169,7 @@
 }
 
 .step {
-  padding-bottom: var(--space-7);
+  padding-bottom: var(--space-6);
   counter-increment: step;
 }
 
@@ -266,6 +283,34 @@
 }
 
 @container (min-width: 36rem) {
+  .lead {
+    font-size: var(--text-lg);
+    line-height: var(--leading-normal);
+  }
+
+  .section,
+  .quickstart {
+    padding-block: var(--space-7);
+  }
+
+  .quickstart {
+    padding-top: var(--space-5);
+  }
+
+  .step {
+    padding-bottom: var(--space-7);
+  }
+
+  .baseField {
+    min-height: 52px;
+    padding-inline: var(--space-4);
+  }
+
+  .baseCopy {
+    grid-area: 2 / 2;
+    margin-right: var(--space-2);
+  }
+
   .endpoints li {
     grid-template-columns: 13rem minmax(0, 1fr);
   }
