@@ -96,7 +96,10 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), appPreviewHeaders(), compressLargeFiles()],
     server: { headers: CROSS_ORIGIN_ISOLATION_HEADERS, proxy },
     preview: { headers: CROSS_ORIGIN_ISOLATION_HEADERS, proxy },
-    build: { target: "es2023" },
+    build: {
+      target: "es2023",
+      rolldownOptions: { output: { chunkFileNames: "assets/[name].[hash].js" } },
+    },
     test: { environment: "node" },
   };
 });
