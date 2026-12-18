@@ -1,5 +1,4 @@
 import { syncKeysOf } from "@payasyouask/core";
-import { useSyncExternalStore } from "react";
 import { getPageDocumentStore } from "#src/features/agent/agent-documents.ts";
 import { getPageBuilderStore } from "#src/features/app-builder/page-builder.ts";
 import { getPageChatHistory } from "#src/features/chat/chat-history.ts";
@@ -136,10 +135,6 @@ const subscribeAll = (listener: () => void): (() => void) => {
 };
 
 const statusNow = (): SyncStatus => (isSyncOff() ? OFF_STATUS : getPageSync().getStatus());
-
-export function useSyncStatus(): SyncStatus {
-  return useSyncExternalStore(subscribeAll, statusNow, statusNow);
-}
 
 export const PAGE_SYNC_CONTROLS = {
   subscribe: subscribeAll,

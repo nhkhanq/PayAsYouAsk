@@ -275,7 +275,7 @@ What is not guaranteed:
 
 ## Free tries and caps
 
-Simulated: the caps are placeholders until real model prices are set.
+The default caps are starting values: set them to what your provider budget allows.
 
 - **Free tries.** A chat request without `Authorization` and with `Free-Try-Device: <id>` (22 to 64 of `A-Z a-z 0-9 _ -`,
   a random id the app makes once and keeps) is a free try: five per device per UTC day, on `FREE_TRY_MODEL` only, which
@@ -547,7 +547,7 @@ with `503 IMAGE_NOT_DELIVERED`.
 | `RATE_STALE`, `RATE_MISSING`                 | 503    | No usable rate: no invoice                                                    |
 | `MODEL_CAP_REACHED`, `DAILY_CAP_REACHED`     | 503    | As for a paid use; no credit held                                             |
 
-The cap and the prices are placeholders (simulated), so `GET /v1/credit` says `"simulated": true`.
+While any price is simulated (no provider key), `GET /v1/credit` says `"simulated": true`.
 
 What is not guaranteed:
 

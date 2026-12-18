@@ -180,9 +180,6 @@ export function parseMarkdown(markdown: string): Block[] {
   return blocks;
 }
 
-export const plainText = (inlines: readonly Inline[]): string =>
-  inlines.map((inline) => inline.text).join("");
-
 export function fileNameOf(title: string, extension: string): string {
   const base = title
     .normalize("NFD")

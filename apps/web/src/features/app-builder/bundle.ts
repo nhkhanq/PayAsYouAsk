@@ -194,10 +194,11 @@ const ERROR_BRIDGE = `(function () {
   window.addEventListener("load", function () { post("loaded", ""); });
 })();`;
 
-const ATTRIBUTE = (name: string): RegExp => new RegExp(`\\b${name}\\s*=\\s*(["'])([^"']*)\\1`, "i");
+const attributePattern = (name: string): RegExp =>
+  new RegExp(`\\b${name}\\s*=\\s*(["'])([^"']*)\\1`, "i");
 
 const attributeOf = (tag: string, name: string): string | undefined =>
-  ATTRIBUTE(name).exec(tag)?.[2];
+  attributePattern(name).exec(tag)?.[2];
 
 const STYLE_LINK = /<link\b[^>]*>/gi;
 const SCRIPT_ELEMENT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;

@@ -23,17 +23,18 @@ const randomBytes = (byteCount: number): Uint8Array =>
   crypto.getRandomValues(new Uint8Array(byteCount));
 
 // Measured on the NFKC form, as the backup key is derived from it.
-const normalised = (password: string): string => password.normalize("NFKC");
+const normalizePassword = (password: string): string => password.normalize("NFKC");
 
 export async function createBackupFile(
   input: CreateBackupFileInput,
 ): Promise<{ readonly ok: Uint8Array } | { readonly refuse: BackupPasswordRefusalCode }> {
   const { keys, random = randomBytes } = input;
-  const password = normalised(input.password);
+  const password = normalizePassword(input.password);
   if (Array.from(password).length < BACKUP_PASSWORD_MIN_LENGTH) {
     return { refuse: "BACKUP_PASSWORD_TOO_SHORT" };
   }
-  if (password !== normalised(input.passwordAgain)) return { refuse: "BACKUP_PASSWORDS_DIFFER" };
+  if (password !== normalizePassword(input.passwordAgain))
+    return { refuse: "BACKUP_PASSWORDS_DIFFER" };
   const salt = random(KEY_BACKUP_SALT_BYTES);
   const nonce = random(KEY_BACKUP_NONCE_BYTES);
   return { ok: await encryptKeyBackup({ keys, password, salt, nonce }) };

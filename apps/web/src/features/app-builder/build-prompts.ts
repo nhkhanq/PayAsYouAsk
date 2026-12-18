@@ -1,4 +1,4 @@
-import { APP_PROMPT_MAX_BYTES, PROMPT_MAX_BYTES } from "@payasyouask/core";
+import { APP_PROMPT_MAX_BYTES } from "@payasyouask/core";
 import { agentLabelLine } from "#src/shared/documents/document-prompt.ts";
 import {
   formatFile,
@@ -216,6 +216,3 @@ export function continuedAnswer(path: string, written: string, rest: string): st
   const body = /^\s*```/.test(lines[0] ?? "") ? lines.slice(1).join("\n") : rest;
   return `--- FILE: ${path} ---\n${written}${body}`;
 }
-
-/** A plan is sold as an ordinary message. */
-export const PLAN_PROMPT_MAX_BYTES = PROMPT_MAX_BYTES;

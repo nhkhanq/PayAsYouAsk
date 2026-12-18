@@ -237,7 +237,7 @@ function joyIdFundingDeps(): FundFromJoyIdDeps {
       isInstalledApp,
       connect: () =>
         connectJoyId({
-          joyidAppUrl: JOYID_TESTNET_APP_URL,
+          joyIdAppUrl: JOYID_TESTNET_APP_URL,
           redirectUrl: location.href,
           name: "PayAsYouAsk dev",
         }),
@@ -245,7 +245,7 @@ function joyIdFundingDeps(): FundFromJoyIdDeps {
         openSigningPopup({
           host: window,
           url: signUrl(request, JOYID_TESTNET_APP_URL),
-          joyidOrigin: new URL(JOYID_TESTNET_APP_URL).origin,
+          joyIdOrigin: new URL(JOYID_TESTNET_APP_URL).origin,
           deadlineMs,
         }),
     },

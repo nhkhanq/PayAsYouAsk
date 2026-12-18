@@ -1,8 +1,6 @@
 // fnn 0.10.1 JSON-RPC shapes (README = crates/fiber-lib/src/rpc/README.md at v0.10.1).
 import type { FiberCurrency } from "@payasyouask/core";
 
-export const FNN_RPC_VERSION = "0.10.1";
-
 export const CKB_INVOICE_STATUSES = ["Open", "Cancelled", "Expired", "Received", "Paid"] as const;
 /** `Received` is held, not paid: only `Paid` is. */
 export type CkbInvoiceStatus = (typeof CKB_INVOICE_STATUSES)[number];

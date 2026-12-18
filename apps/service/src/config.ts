@@ -107,7 +107,7 @@ const DEFAULT_UNPAID_TOPUPS_PER_CLIENT = 20;
 const DEFAULT_UNPAID_TOPUPS_MAX = 10_000;
 const OPERATOR_TOKEN_MIN_LENGTH = 32;
 const MAX_CAP = 1_000_000;
-// Placeholders until real prices exist, except the five free tries, which are a product promise.
+// Starting values an operator can change; only the five free tries are a product promise.
 const DEFAULT_FREE_TRIES_PER_DEVICE_PER_DAY = 5;
 const DEFAULT_FREE_TRY_DAILY_CAP = 200;
 // Many phones share one address on a mobile network, so it is well above one device's tries.

@@ -48,6 +48,7 @@ import styles from "#src/features/agent/ui/agent-screen.module.css";
 import { inWorkspace, useWorkspaces } from "#src/features/workspaces/page-workspaces.ts";
 import { hasHandoff, takeHandoff } from "#src/features/workspaces/handoff.ts";
 import { StepIcon } from "#src/shared/ui/step-icon.tsx";
+import { subscribeToNothing } from "#src/shared/lib/subscribe-to-nothing.ts";
 
 const STATUS_KEYS: Readonly<Record<AgentStepStatus, MessageKey>> = {
   waiting: "agent.status.waiting",
@@ -153,12 +154,11 @@ function AgentRunner(props: {
 }
 
 const NO_DOCUMENTS: readonly SavedDocument[] = [];
-const noSubscribe = (): (() => void) => () => undefined;
 
 function useDocuments(documents: DocumentStore | undefined): readonly SavedDocument[] {
   const read = (): readonly SavedDocument[] => documents?.list() ?? NO_DOCUMENTS;
   const workspaces = useWorkspaces();
-  const saved = useSyncExternalStore(documents?.subscribe ?? noSubscribe, read, read);
+  const saved = useSyncExternalStore(documents?.subscribe ?? subscribeToNothing, read, read);
   return useMemo(
     () => inWorkspace(saved, workspaces.opened, workspaces.list),
     [saved, workspaces.opened, workspaces.list],
@@ -167,7 +167,7 @@ function useDocuments(documents: DocumentStore | undefined): readonly SavedDocum
 
 function useOpenedDocument(documents: DocumentStore | undefined): SavedDocument | undefined {
   const read = (): SavedDocument | undefined => documents?.opened();
-  return useSyncExternalStore(documents?.subscribe ?? noSubscribe, read, read);
+  return useSyncExternalStore(documents?.subscribe ?? subscribeToNothing, read, read);
 }
 
 function DocumentList({ documents }: { readonly documents: DocumentStore }): JSX.Element | null {

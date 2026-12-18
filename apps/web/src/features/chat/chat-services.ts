@@ -5,6 +5,7 @@ import { getPageSpendingStore, type SpendingStore } from "#src/shared/payments/s
 import { getPageChatSession } from "#src/features/chat/use-chat-session.ts";
 import { getPageToolRunner } from "#src/features/tools/page-tools.ts";
 import type { ToolRunner, ToolRunState } from "#src/features/tools/tool-run.ts";
+import { subscribeToNothing } from "#src/shared/lib/subscribe-to-nothing.ts";
 
 export type ChatServices = {
   readonly session: ChatSession;
@@ -16,11 +17,10 @@ export type ChatServices = {
 };
 
 const IDLE_TOOL: ToolRunState = { status: "idle" };
-const noToolSubscribe = (): (() => void) => () => undefined;
 
 export function useToolState(runner: ToolRunner | undefined): ToolRunState {
   const read = (): ToolRunState => runner?.getState() ?? IDLE_TOOL;
-  return useSyncExternalStore(runner?.subscribe ?? noToolSubscribe, read, read);
+  return useSyncExternalStore(runner?.subscribe ?? subscribeToNothing, read, read);
 }
 
 let pageChatServices: ChatServices | undefined;

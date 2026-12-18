@@ -58,7 +58,7 @@ export function convertUsdCentsToShannons(input: {
   });
 }
 
-// Fiber rounds a forwarding fee up: ceil(amount * ppm / 1_000_000). The node's own rounding is not yet run.
+// Fiber rounds a forwarding fee up: ceil(amount * ppm / 1_000_000). The node's own rounding is not measured.
 export function routingFeeShannons(input: {
   readonly amountShannons: bigint;
   readonly feeRatePpm: bigint;

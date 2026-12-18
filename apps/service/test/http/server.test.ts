@@ -126,10 +126,10 @@ function testGate(
     f402RootKey: new Uint8Array(32).fill(0xcd),
     node,
     usedTokens: createMemoryUsedTokenStore(),
-    // 1 US cent per CKB, observed a millisecond ago: a reading from the future is stale.
+    // 1 US cent per CKB, observed a second ago: a reading from the future is stale.
     quotes: createQuoteBook({
       prices,
-      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: now() - 1 }),
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: now() - 1_000 }),
       feeRatePpm: 100_000n,
       now,
       maxRateAgeMs: 120_000,
@@ -816,7 +816,7 @@ async function startImages(budget?: UsageLedger, moderation?: Moderation) {
     generator: () =>
       Promise.resolve({ ok: { bytes: SIMULATED_PNG, mimeType: "image/png" }, simulated: true }),
     f402RootKey: new Uint8Array(32).fill(0xcd),
-    // 1 US cent per CKB, observed a millisecond ago: a reading from the future is stale.
+    // 1 US cent per CKB, observed a second ago: a reading from the future is stale.
     quotes: createQuoteBook({
       prices: PLACEHOLDER_IMAGE_QUOTE_TABLE,
       rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1_000 }),

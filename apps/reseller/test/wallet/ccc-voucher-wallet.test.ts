@@ -3,9 +3,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   checkTestnetAddress,
   createCccVoucherWallet,
-  deserialiseTransaction,
+  deserializeTransaction,
   openTestnetClient,
-  serialiseTransaction,
+  serializeTransaction,
 } from "#src/wallet/ccc-voucher-wallet.ts";
 
 // Port 1 on loopback: nothing listens, so any call that tried the network would fail the test.
@@ -59,7 +59,7 @@ describe("signed transaction serialisation (offline)", () => {
       outputs: [{ capacity: 20_000_000_000n, lock }],
       witnesses: ["0x1234"],
     });
-    const restored = deserialiseTransaction(serialiseTransaction(tx));
+    const restored = deserializeTransaction(serializeTransaction(tx));
     expect(restored.hash()).toBe(tx.hash());
     expect(restored.hashFull()).toBe(tx.hashFull());
     expect(restored.outputs[0]?.capacity).toBe(20_000_000_000n);
@@ -83,7 +83,7 @@ describe("reserving a transfer's inputs (offline)", () => {
         ],
       });
       const untouched = { txHash: `0x${"55".repeat(32)}`, index: 0 };
-      await wallet.reserveInputs(serialiseTransaction(tx));
+      await wallet.reserveInputs(serializeTransaction(tx));
       for (const outPoint of inputs) expect(await client.cache.isUnusable(outPoint)).toBe(true);
       expect(await client.cache.isUnusable(untouched)).toBe(false);
     } finally {

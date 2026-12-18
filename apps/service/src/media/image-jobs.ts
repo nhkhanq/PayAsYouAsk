@@ -33,7 +33,6 @@ export const IMAGE_INVOICE_EXPIRY_SEC = 120n;
 const IMAGE_UNIT_MARGIN_MS = 60_000;
 // 160 min, the smallest fnn 0.10.1 accepts, so a forgotten hold is released as soon as possible.
 export const IMAGE_FINAL_EXPIRY_DELTA_MS = 9_600_000n;
-export const DEFAULT_IMAGE_HOLD_LIMIT_MS = 600_000;
 // Below the ~125 concurrent TLCs an fnn 0.10.1 channel takes in practice.
 export const MAX_LIVE_IMAGE_JOBS = 100;
 const DEFAULT_POLL_INTERVAL_MS = 1000;

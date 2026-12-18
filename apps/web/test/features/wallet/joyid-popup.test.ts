@@ -23,7 +23,7 @@ function open(host: PopupHost) {
   return openSigningPopup({
     host,
     url: "https://x",
-    joyidOrigin: JOYID_ORIGIN,
+    joyIdOrigin: JOYID_ORIGIN,
     deadlineMs: DEADLINE_MS,
   });
 }
