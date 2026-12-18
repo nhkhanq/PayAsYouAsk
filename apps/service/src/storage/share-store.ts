@@ -9,6 +9,8 @@ export type ShareLimits = {
   readonly ttlMs: number;
   /** A new page is refused past it. */
   readonly maxShares: number;
+  /** Every page is also kept in memory, so together they stay under it. */
+  readonly maxTotalBytes: number;
   readonly perClientPerHour: number;
 };
 
@@ -16,6 +18,7 @@ export const DEFAULT_SHARE_LIMITS: ShareLimits = {
   maxBytes: 512 * 1024,
   ttlMs: 7 * 24 * 3_600_000,
   maxShares: 2000,
+  maxTotalBytes: 128 * 1024 * 1024,
   perClientPerHour: 20,
 };
 
@@ -38,6 +41,8 @@ export type SharePutResult =
   | { readonly refuse: ShareRefusalCode };
 
 export type ShareStore = {
+  /** Why `put` would refuse this page now, without keeping anything. */
+  readonly refusalOf: (html: string, client: string | undefined) => ShareRefusalCode | undefined;
   readonly put: (html: string, client: string | undefined) => SharePutResult;
   readonly get: (id: string) => StoredShare | undefined;
 };
@@ -55,11 +60,18 @@ export function createShareStore(options: {
   const { limits, now, files } = options;
   const shares = new Map<string, StoredShare>();
   const clients = new Map<string, number[]>();
+  let totalBytes = 0;
+  const keep = (share: StoredShare): void => {
+    shares.set(share.id, share);
+    totalBytes += Buffer.byteLength(share.html);
+  };
   for (const share of files.load()) {
-    if (share.expiresAtMs > now() && SHARE_ID_PATTERN.test(share.id)) shares.set(share.id, share);
+    if (share.expiresAtMs > now() && SHARE_ID_PATTERN.test(share.id)) keep(share);
   }
 
   const forget = (id: string): void => {
+    const share = shares.get(id);
+    if (share !== undefined) totalBytes -= Buffer.byteLength(share.html);
     shares.delete(id);
     files.remove(id);
   };
@@ -77,20 +89,26 @@ export function createShareStore(options: {
     return recent;
   };
 
+  const refusalOf = (html: string, client: string | undefined): ShareRefusalCode | undefined => {
+    const sizeBytes = Buffer.byteLength(html);
+    if (sizeBytes > limits.maxBytes) return "SHARE_TOO_LARGE";
+    if (recentOf(client ?? "unknown").length >= limits.perClientPerHour) {
+      return "SHARE_RATE_LIMITED";
+    }
+    dropExpired();
+    const isFull = shares.size >= limits.maxShares || totalBytes + sizeBytes > limits.maxTotalBytes;
+    return isFull ? "SHARE_STORE_FULL" : undefined;
+  };
+
   return {
+    refusalOf,
     put(html, client) {
-      if (new TextEncoder().encode(html).length > limits.maxBytes) {
-        return { refuse: "SHARE_TOO_LARGE" };
-      }
-      const key = client ?? "unknown";
-      const recent = recentOf(key);
-      if (recent.length >= limits.perClientPerHour) return { refuse: "SHARE_RATE_LIMITED" };
-      dropExpired();
-      if (shares.size >= limits.maxShares) return { refuse: "SHARE_STORE_FULL" };
+      const refuse = refusalOf(html, client);
+      if (refuse !== undefined) return { refuse };
       const share = { id: options.randomId(), html, expiresAtMs: now() + limits.ttlMs };
       files.save(share);
-      shares.set(share.id, share);
-      recent.push(now());
+      keep(share);
+      recentOf(client ?? "unknown").push(now());
       return { ok: { id: share.id, expiresAtMs: share.expiresAtMs } };
     },
     get(id) {

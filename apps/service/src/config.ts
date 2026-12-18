@@ -110,6 +110,8 @@ const MAX_CAP = 1_000_000;
 // Placeholders until real prices exist, except the five free tries, which are a product promise.
 const DEFAULT_FREE_TRIES_PER_DEVICE_PER_DAY = 5;
 const DEFAULT_FREE_TRY_DAILY_CAP = 200;
+// Many phones share one address on a mobile network, so it is well above one device's tries.
+const DEFAULT_FREE_TRIES_PER_CLIENT_PER_DAY = 50;
 const DEFAULT_MODEL_DAILY_CAP = 500;
 // A video costs the provider up to 40 cents, so each is capped far below the other models.
 const DEFAULT_VIDEO_DAILY_CAP = 10;
@@ -395,6 +397,11 @@ function readUsageLimits(
       env,
       "FREE_TRIES_PER_DEVICE_PER_DAY",
       DEFAULT_FREE_TRIES_PER_DEVICE_PER_DAY,
+    ),
+    freeTriesPerClientPerDay: readCount(
+      env,
+      "FREE_TRIES_PER_CLIENT_PER_DAY",
+      DEFAULT_FREE_TRIES_PER_CLIENT_PER_DAY,
     ),
     freeTryDailyCap: readCount(env, "FREE_TRY_DAILY_CAP", DEFAULT_FREE_TRY_DAILY_CAP),
     freeTryModel,

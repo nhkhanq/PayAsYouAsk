@@ -68,6 +68,7 @@ the variable, never its value.
 | `RESELLER_FEE_PPM`                                        | No       | Reseller routing fee shown on a quote, 0 to 1000000 parts per million, default `100000`                                              |
 | `FREE_TRIES_PER_DEVICE_PER_DAY`                           | No       | Free tries per device per UTC day, default `5`                                                                                       |
 | `FREE_TRY_DAILY_CAP`                                      | No       | Free tries across all devices per day, default `200` (placeholder)                                                                   |
+| `FREE_TRIES_PER_CLIENT_PER_DAY`                           | No       | Free tries for one caller address per day, whatever device ids it sends, default `50`                                                |
 | `FREE_TRY_MODEL`                                          | No       | The only model a free try may use, default the first offered chat model (`claude-haiku-5.5`, or `test-model` without a key)          |
 | `MODEL_DAILY_CAP`                                         | No       | Uses per model per day, default `500` (placeholder)                                                                                  |
 | `MODEL_DAILY_CAPS`                                        | No       | Per-model overrides, `model:count,model:count`                                                                                       |

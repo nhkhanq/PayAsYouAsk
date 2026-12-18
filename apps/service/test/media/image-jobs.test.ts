@@ -199,6 +199,7 @@ describe("createImageJobs", () => {
       createUsageLedger({
         limits: {
           freeTriesPerDevicePerDay: 5,
+          freeTriesPerClientPerDay: 1000,
           freeTryDailyCap: 10,
           freeTryModel: "test-model",
           modelDailyCaps: new Map(),
@@ -255,6 +256,7 @@ describe("createImageJobs", () => {
       const ledger = createUsageLedger({
         limits: {
           freeTriesPerDevicePerDay: 5,
+          freeTriesPerClientPerDay: 1000,
           freeTryDailyCap: 10,
           freeTryModel: "test-model",
           modelDailyCaps: new Map(),

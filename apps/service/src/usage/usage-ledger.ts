@@ -11,6 +11,8 @@ export type FreeTryRefusalCode =
 /** Every cap counts uses (one chat message or one image), not money. */
 export type LedgerLimits = {
   readonly freeTriesPerDevicePerDay: number;
+  /** A device id is the client's own word, so one client could otherwise use up the whole pool. */
+  readonly freeTriesPerClientPerDay: number;
   readonly freeTryDailyCap: number;
   readonly freeTryModel: string;
   readonly modelDailyCaps: ReadonlyMap<string, number>;
@@ -94,8 +96,18 @@ export type UsageBudget = {
 
 export type UsageLedger = UsageBudget & {
   readonly limits: LedgerLimits;
-  readonly takeFreeTry: (deviceHash: string, model: string, nowMs: number) => FreeTry;
-  readonly refundFreeTry: (deviceHash: string, model: string, nowMs: number) => void;
+  readonly takeFreeTry: (
+    deviceHash: string,
+    model: string,
+    nowMs: number,
+    client?: string,
+  ) => FreeTry;
+  readonly refundFreeTry: (
+    deviceHash: string,
+    model: string,
+    nowMs: number,
+    client?: string,
+  ) => void;
   readonly snapshot: (nowMs: number, days: number) => UsageSnapshot;
   readonly exportState: () => UsageState;
 };
@@ -144,6 +156,8 @@ export function createUsageLedger(options: {
   }
   let deviceDay = options.state?.devices.day ?? "";
   const devices = new Map<string, number>(Object.entries(options.state?.devices.counts ?? {}));
+  // In memory only: an address is never written to disk.
+  const freeByClient = new Map<string, number>();
   const reservations = new Map<string, Reservation>();
 
   const modelCap = (model: string): number =>
@@ -167,6 +181,7 @@ export function createUsageLedger(options: {
     if (deviceDay === day) return;
     deviceDay = day;
     devices.clear();
+    freeByClient.clear();
   }
 
   function dropLapsed(nowMs: number): void {
@@ -236,7 +251,12 @@ export function createUsageLedger(options: {
     persistence?.request();
   }
 
-  function undoFreeTry(deviceHash: string, model: string, nowMs: number): void {
+  function undoFreeTry(
+    deviceHash: string,
+    model: string,
+    nowMs: number,
+    client: string | undefined,
+  ): void {
     const day = dayOf(nowMs);
     const uses = counts(day, model);
     uses.free = Math.max(0, uses.free - 1);
@@ -244,6 +264,10 @@ export function createUsageLedger(options: {
     const used = devices.get(deviceHash) ?? 0;
     if (used > 1) devices.set(deviceHash, used - 1);
     else devices.delete(deviceHash);
+    const byClient = client === undefined ? undefined : freeByClient.get(client);
+    if (client !== undefined && byClient !== undefined) {
+      freeByClient.set(client, Math.max(0, byClient - 1));
+    }
   }
 
   // Takes a unit if the client's limit and the caps allow; idempotent per token id.
@@ -310,7 +334,7 @@ export function createUsageLedger(options: {
       save();
     },
 
-    takeFreeTry(deviceHash, model, nowMs) {
+    takeFreeTry(deviceHash, model, nowMs, client) {
       const day = dayOf(nowMs);
       const resumesAtMs = nextUtcMidnightMs(nowMs);
       dropLapsed(nowMs);
@@ -322,8 +346,10 @@ export function createUsageLedger(options: {
       }
       // Fail closed when too many devices are tracked: the table must stay bounded.
       const isNewDevice = !devices.has(deviceHash);
+      const byClient = client === undefined ? 0 : (freeByClient.get(client) ?? 0);
       if (
         dayTotals(day).free >= limits.freeTryDailyCap ||
+        byClient >= limits.freeTriesPerClientPerDay ||
         (isNewDevice && devices.size >= limits.maxDevicesPerDay)
       ) {
         return { refuse: "FREE_TRY_POOL_EXHAUSTED", resumesAtMs };
@@ -338,13 +364,14 @@ export function createUsageLedger(options: {
       // pay.
       if (persistence?.isFailing() === true) return { wait: "SERVICE_BUSY" };
       devices.set(deviceHash, used + 1);
+      if (client !== undefined) freeByClient.set(client, byClient + 1);
       counts(day, model).free += 1;
       save();
       return { ok: { remaining: limits.freeTriesPerDevicePerDay - used - 1 } };
     },
 
-    refundFreeTry(deviceHash, model, nowMs) {
-      undoFreeTry(deviceHash, model, nowMs);
+    refundFreeTry(deviceHash, model, nowMs, client) {
+      undoFreeTry(deviceHash, model, nowMs, client);
       save();
     },
 

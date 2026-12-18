@@ -129,13 +129,14 @@ export function chatRoute(options: ChatOptions, deps: RouteDeps): Route {
     if (refused !== undefined) return refused;
     const bodyHash = createHash("sha256").update(body).digest("hex");
     const deviceId = request.headers["free-try-device"];
+    const client = clientOf(request, logger);
     let notFree: Record<string, string> = {};
     if (deviceId !== undefined && takeFreeTry !== undefined) {
       const isWillingToPay = request.headers["pay-if-not-free"] === "1";
       const outcome = await takeFreeTry(
         String(deviceId),
         chatRequest,
-        { bodyHash, idempotencyKey, shouldKeepNotFree: isWillingToPay },
+        { bodyHash, idempotencyKey, shouldKeepNotFree: isWillingToPay, client },
         response,
         logger,
       );
@@ -151,7 +152,6 @@ export function chatRoute(options: ChatOptions, deps: RouteDeps): Route {
       }
     }
 
-    const client = clientOf(request, logger);
     const result = await gate.challenge({
       model: chatRequest.model,
       bodyHash,

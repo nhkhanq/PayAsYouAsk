@@ -1200,6 +1200,7 @@ describe("free tries and daily caps", () => {
   const NOW_MS = Date.UTC(2026, 11, 7, 12);
   const limits = (override: Partial<LedgerLimits> = {}): LedgerLimits => ({
     freeTriesPerDevicePerDay: 5,
+    freeTriesPerClientPerDay: 1000,
     freeTryDailyCap: 100,
     freeTryModel: "test-model",
     modelDailyCaps: new Map(),
@@ -1782,6 +1783,7 @@ describe("credit routes", () => {
     const budget = createUsageLedger({
       limits: {
         freeTriesPerDevicePerDay: 5,
+        freeTriesPerClientPerDay: 1000,
         freeTryDailyCap: 100,
         freeTryModel: "test-model",
         modelDailyCaps: new Map(),

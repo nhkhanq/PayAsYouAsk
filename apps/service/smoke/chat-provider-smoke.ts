@@ -63,6 +63,7 @@ async function main(): Promise<void> {
     const ledger = createUsageLedger({
       limits: {
         freeTriesPerDevicePerDay: 5,
+        freeTriesPerClientPerDay: 1000,
         freeTryDailyCap: 5,
         freeTryModel: name,
         modelDailyCaps: new Map(),

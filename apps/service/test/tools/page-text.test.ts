@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeEntities, htmlText, pageText } from "#src/tools/page-text.ts";
+import { decodeEntities, htmlText, pageText, textBetweenTags } from "#src/tools/page-text.ts";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -14,6 +14,32 @@ describe("htmlText", () => {
     expect(text).not.toMatch(/steal|color|hidden|no js|A {2}page/);
     expect(text).toMatch(/Heading\s*\n[\s\S]*First\s+bold[\s\S]*\n[\s\S]*Second/);
   });
+});
+
+describe("textBetweenTags", () => {
+  it("drops an unseen tag's content whatever its case, and keeps what only looks like its end", () => {
+    expect(textBetweenTags("a<SCRIPT x>b</scripts>c</Script >d")).toBe("a d");
+  });
+
+  it("drops the rest after a comment or an unseen tag that never closes", () => {
+    expect(textBetweenTags("a<!-- b <p>c")).toBe("a ");
+    expect(textBetweenTags("a<script>b <p>c")).toBe("a ");
+    expect(textBetweenTags("a<!-->b")).toBe("a b");
+  });
+
+  it("keeps a lone < as text", () => {
+    expect(textBetweenTags("1 < 2")).toBe("1 < 2");
+  });
+
+  it.each(["<", "<p ", "<!--", "<script>", "<script>a</scripts>", "</", "<title>"])(
+    "reads megabytes of %j without stalling",
+    (unit) => {
+      const html = unit.repeat(Math.ceil((2 * 1024 * 1024) / unit.length));
+      const startedAt = performance.now();
+      htmlText(html);
+      expect(performance.now() - startedAt).toBeLessThan(2000);
+    },
+  );
 });
 
 describe("decodeEntities", () => {
