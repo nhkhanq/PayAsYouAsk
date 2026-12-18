@@ -49,6 +49,7 @@ async function start(limits: { proxy?: Limits; pages?: Limits } = {}) {
   mkdirSync(join(dist, "assets"));
   writeFileSync(join(dist, "index.html"), "<title>app</title>");
   writeFileSync(join(dist, "assets/app.js"), "1");
+  writeFileSync(join(dist, "assets/app.js.br"), "compressed");
   const service = await listen(echo("service"));
   const internal = await listen(echo("internal"));
   const port = await listen(
@@ -100,6 +101,31 @@ describe("the public web server", () => {
     expect((await ask("/service//[")).status).toBe(200);
     expect((await ask("/%zz")).status).toBe(404);
     expect((await ask("/chat")).status).toBe(200);
+  });
+
+  it("lets the CDN keep a built file, and sends its compressed copy to who reads it", async () => {
+    const { ask } = await start();
+    const plain = await ask("/assets/app.js");
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect(plain.headers["cloudflare-cdn-cache-control"]).toBe("public, max-age=31536000");
+    const compressed = await ask("/assets/app.js", { headers: { "accept-encoding": "gzip, br" } });
+    expect(compressed.text).toBe("compressed");
+    expect(compressed.headers).toMatchObject({
+      "content-encoding": "br",
+      "content-type": "text/javascript; charset=utf-8",
+    });
+    const etag = String(compressed.headers.etag);
+    const again = await ask("/assets/app.js", { headers: { "if-none-match": etag } });
+    expect(again).toMatchObject({ status: 304, text: "" });
+  });
+
+  it("never lets the page itself be kept", async () => {
+    const { ask } = await start();
+    for (const path of ["/chat", "/assets/gone.js"]) {
+      const { headers } = await ask(path);
+      expect(headers["cache-control"]).toBe("no-cache");
+      expect(headers["cloudflare-cdn-cache-control"]).toBeUndefined();
+    }
   });
 
   it("serves files of the app only", async () => {

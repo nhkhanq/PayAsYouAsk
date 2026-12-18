@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { basename, extname, join, normalize, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
 import { clientKeyOf } from "../apps/service/src/http/client-address.ts";
 import { parseRoute } from "../apps/web/src/shared/routes.ts";
@@ -39,6 +39,13 @@ const TYPES = {
   ".png": "image/png",
   ".ico": "image/x-icon",
   ".webmanifest": "application/manifest+json",
+};
+
+// A built file's name changes with its content. The last header outranks a shorter time set by a
+// server in between, so the CDN keeps the file instead of fetching it again.
+const BUILT_FILE_HEADERS = {
+  "cache-control": "public, max-age=31536000, immutable",
+  "cloudflare-cdn-cache-control": "public, max-age=31536000",
 };
 
 const MAX_TRACKED_CLIENTS = 10_000;
@@ -140,24 +147,45 @@ export function createWebServer({ dist: distDir, proxies, pages }) {
     return { file: indexFile, status: 404 };
   }
 
+  // The build leaves a .br file beside each large one.
+  async function compressedOf(file, req) {
+    if (!/\bbr\b/.test(String(req.headers["accept-encoding"] ?? ""))) return undefined;
+    const compressed = `${file}.br`;
+    return stat(compressed).then(
+      () => compressed,
+      () => undefined,
+    );
+  }
+
   async function serveFile(req, res) {
     const { file, status } = await findFile(new URL(req.url, "http://x").pathname);
-    const immutable = file.includes(`${dist}/assets/`);
-    const content = createReadStream(file);
+    const isBuilt = file.startsWith(join(dist, "assets") + sep);
+    const compressed = isBuilt ? await compressedOf(file, req) : undefined;
+    const etag = `W/"${basename(file)}"`;
+    const headers = {
+      "content-type": TYPES[extname(file)] ?? "application/octet-stream",
+      ...(isBuilt
+        ? { ...BUILT_FILE_HEADERS, etag, vary: "accept-encoding" }
+        : { "cache-control": "no-cache" }),
+      ...(compressed === undefined ? {} : { "content-encoding": "br" }),
+      "x-content-type-options": "nosniff",
+      "content-security-policy": CSP,
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000",
+      ...(file === previewFile ? PREVIEW_HEADERS : ISOLATION),
+    };
+    if (isBuilt && String(req.headers["if-none-match"] ?? "").includes(`"${basename(file)}"`)) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    const content = createReadStream(compressed ?? file);
     content.once("error", () => {
       if (!res.headersSent) res.writeHead(503, { "retry-after": "5", ...ISOLATION });
       res.end();
     });
     content.once("open", () => {
-      res.writeHead(status, {
-        "content-type": TYPES[extname(file)] ?? "application/octet-stream",
-        "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
-        "x-content-type-options": "nosniff",
-        "content-security-policy": CSP,
-        "referrer-policy": "no-referrer",
-        "strict-transport-security": "max-age=31536000",
-        ...(file === previewFile ? PREVIEW_HEADERS : ISOLATION),
-      });
+      res.writeHead(status, headers);
       pipeline(content, res, () => undefined);
     });
   }
