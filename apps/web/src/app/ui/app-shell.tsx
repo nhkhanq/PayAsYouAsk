@@ -276,6 +276,8 @@ function Sidebar({
   );
 }
 
+const WIDE_PAGES: Partial<Record<RouteId, "app" | "docs">> = { build: "app", api: "docs" };
+
 export function AppShell({
   route,
   children,
@@ -393,7 +395,7 @@ export function AppShell({
           {lightText}
         </span>
         <main className={styles.main} id="main" ref={mainRef} tabIndex={-1}>
-          <div className={styles.content} data-wide={route === "build" ? "" : undefined}>
+          <div className={styles.content} data-wide={WIDE_PAGES[route]}>
             <NodeStatus status={nodeStatus} placement="main" />
             {children}
           </div>

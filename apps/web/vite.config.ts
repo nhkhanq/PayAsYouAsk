@@ -1,5 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
 import { loadEnv, type Connect, type Plugin, type ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
@@ -59,6 +61,30 @@ function appPreviewHeaders(): Plugin {
   };
 }
 
+const COMPRESS_MIN_BYTES = 256 * 1024;
+
+// The node's file is over 16 MB: compressed here once, the web server sends a third of it.
+function compressLargeFiles(): Plugin {
+  return {
+    name: "compress-large-files",
+    apply: "build",
+    async writeBundle({ dir }, bundle) {
+      for (const output of Object.values(bundle)) {
+        if (dir === undefined || output.type !== "chunk") continue;
+        if (output.code.length < COMPRESS_MIN_BYTES) continue;
+        const file = resolve(dir, output.fileName);
+        const compressed = await promisify(brotliCompress)(await readFile(file), {
+          params: {
+            [constants.BROTLI_PARAM_QUALITY]: 9,
+            [constants.BROTLI_PARAM_LGWIN]: constants.BROTLI_MAX_WINDOW_BITS,
+          },
+        });
+        await writeFile(`${file}.br`, compressed);
+      }
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, import.meta.dirname, "");
   const proxy: Record<string, ProxyOptions> = {
@@ -67,10 +93,13 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [react(), appPreviewHeaders()],
+    plugins: [react(), appPreviewHeaders(), compressLargeFiles()],
     server: { headers: CROSS_ORIGIN_ISOLATION_HEADERS, proxy },
     preview: { headers: CROSS_ORIGIN_ISOLATION_HEADERS, proxy },
-    build: { target: "es2023" },
+    build: {
+      target: "es2023",
+      rolldownOptions: { output: { chunkFileNames: "assets/[name].[hash].js" } },
+    },
     test: { environment: "node" },
   };
 });

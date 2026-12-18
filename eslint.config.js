@@ -119,7 +119,7 @@ const JSX_TEXT_MESSAGE = "User-facing text comes from the message catalogue: use
 
 // Attributes that carry no visible or spoken text; props ending in Key hold catalogue keys.
 const NON_TEXT_ATTRIBUTES =
-  "^(.+Key|className|key|ref|id|role|type|name|htmlFor|href|src|lang|dir|rel|target|value|translate|tabIndex|style|autoComplete|inputMode|preload|variant|size|tone|as|icon|.+Icon|mood|placement|shape|mode|htmlType|footerPlacement|trigger|submitType|color|orientation|justify|status|activeKey|rootClassName|align|labelledBy|focusable|viewBox|xmlns|d|fill|stroke.*|stopColor|offset|gradientUnits|[xy][12]?|c[xy]|r[xy]?|width|height|data-.*|aria-(?!label$|description$|placeholder$|roledescription$|valuetext$).*)$";
+  "^(.+Key|className|key|ref|id|role|type|name|htmlFor|href|src|lang|dir|rel|target|value|translate|scope|tabIndex|style|autoComplete|inputMode|preload|variant|size|tone|as|icon|.+Icon|mood|placement|shape|mode|htmlType|footerPlacement|trigger|submitType|color|orientation|justify|status|activeKey|rootClassName|align|labelledBy|focusable|viewBox|xmlns|d|fill|stroke.*|stopColor|offset|gradientUnits|[xy][12]?|c[xy]|r[xy]?|width|height|data-.*|aria-(?!label$|description$|placeholder$|roledescription$|valuetext$).*)$";
 
 const STRING_LITERAL = "Literal[value=type(string)][value=/\\S/]";
 

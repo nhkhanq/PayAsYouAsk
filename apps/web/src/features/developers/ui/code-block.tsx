@@ -16,6 +16,7 @@ export function CopyButton({ text }: { readonly text: string }): JSX.Element {
     <Button
       type="text"
       size="small"
+      className={classNames(styles.copy)}
       icon={<Icon name={isCopied ? "check" : "copy"} size={14} />}
       onClick={() => {
         void navigator.clipboard.writeText(text).then(() => {
@@ -31,32 +32,67 @@ export function CopyButton({ text }: { readonly text: string }): JSX.Element {
   );
 }
 
-export function CodeBlock(props: {
-  readonly code: string;
-  readonly language: Language;
-  readonly label: string;
-  readonly isResult?: boolean;
-}): JSX.Element {
-  const tokens = useMemo(() => highlight(props.code, props.language), [props.code, props.language]);
+type Sample = { readonly code: string; readonly language: Language };
+
+function Code({ code, language }: Sample): JSX.Element {
+  const tokens = useMemo(() => highlight(code, language), [code, language]);
   return (
-    <figure className={classNames(styles.block, props.isResult === true && styles.result)}>
+    // Focusable, so a keyboard can scroll a long line.
+    <pre className={styles.code} translate="no" tabIndex={0}>
+      <code>
+        {tokens.map((token, index) =>
+          token.kind === "plain" ? (
+            token.text
+          ) : (
+            <span key={index} className={styles[token.kind]}>
+              {token.text}
+            </span>
+          ),
+        )}
+      </code>
+    </pre>
+  );
+}
+
+export function CodeBlock(
+  props: Sample & {
+    readonly label: string;
+    readonly result?: Sample;
+    readonly isLong?: boolean;
+  },
+): JSX.Element {
+  const { t } = useI18n();
+  const [isWhole, setIsWhole] = useState(props.isLong !== true);
+  return (
+    <figure className={styles.block}>
       <figcaption className={styles.bar}>
-        <span className={styles.label}>{props.label}</span>
-        {props.isResult === true ? null : <CopyButton text={props.code} />}
+        <span className={styles.label} translate="no">
+          {props.label}
+        </span>
+        <CopyButton text={props.code} />
       </figcaption>
-      <pre className={styles.code} translate="no">
-        <code>
-          {tokens.map((token, index) =>
-            token.kind === "plain" ? (
-              token.text
-            ) : (
-              <span key={index} className={styles[token.kind]}>
-                {token.text}
-              </span>
-            ),
-          )}
-        </code>
-      </pre>
+      <div className={classNames(!isWhole && styles.start)}>
+        <Code code={props.code} language={props.language} />
+      </div>
+      {isWhole ? null : (
+        <div className={styles.more}>
+          <Button
+            size="small"
+            shape="round"
+            onClick={() => {
+              setIsWhole(true);
+            }}
+          >
+            {t("api.showLines", { count: String(props.code.split("\n").length) })}
+          </Button>
+        </div>
+      )}
+      {props.result === undefined ? null : (
+        <div className={styles.result}>
+          <span className={styles.resultLabel}>{t("api.response")}</span>
+          <Code {...props.result} />
+        </div>
+      )}
     </figure>
   );
 }

@@ -18,6 +18,14 @@ export const SAMPLE_LANGUAGES: Readonly<Record<SampleId, Language>> = {
 export type StepId = "ask" | "pay" | "confirm" | "read";
 export const STEP_IDS: readonly StepId[] = ["ask", "pay", "confirm", "read"];
 
+/** What each step calls: the service, or the user's own node. */
+export const STEP_CALLS: Readonly<Record<StepId, string>> = {
+  ask: "POST /v1/chat",
+  pay: "send_payment",
+  confirm: "get_payment",
+  read: "POST /v1/chat",
+};
+
 export type StepSample = {
   readonly code: string;
   readonly result?: { readonly code: string; readonly language: Language };
@@ -45,9 +53,16 @@ const headers = {
   "content-type": "application/json",
   "idempotency-key": crypto.randomUUID(),
 };
-const body = JSON.stringify({ model: "auto", prompt: "${PROMPT}" });
+const body = JSON.stringify({
+  model: "auto",
+  prompt: "${PROMPT}",
+});
 
-const challenge = await fetch(\`\${SERVICE}/v1/chat\`, { method: "POST", headers, body });
+const challenge = await fetch(\`\${SERVICE}/v1/chat\`, {
+  method: "POST",
+  headers,
+  body,
+});
 const auth = challenge.headers.get("www-authenticate") ?? "";
 const token = /token="([0-9a-f]+)"/.exec(auth)?.[1];
 const invoice = /invoice="([^"]+)"/.exec(auth)?.[1];`,
@@ -76,7 +91,9 @@ for (let i = 0; i < 60 && payment.status !== "Success"; i += 1) {
   await new Promise((resolve) => setTimeout(resolve, 1000));
   payment = await rpc("get_payment", { payment_hash: sent.payment_hash });
 }
-if (payment.status !== "Success") throw new Error(\`Not confirmed yet: keep \${token}\`);
+if (payment.status !== "Success") {
+  throw new Error(\`Not confirmed yet: keep \${token}\`);
+}
 const preimage = String(payment.payment_preimage).replace(/^0x/, "");`,
   },
   read: {
@@ -114,7 +131,8 @@ const curlSteps = (base: string): Readonly<Record<StepId, StepSample>> => ({
        "params":[{"payment_hash":"<payment_hash>"}]}'`,
     result: {
       language: "json",
-      code: `{"jsonrpc":"2.0","id":1,"result":{"status":"Success","payment_preimage":"0x<preimage>"}}`,
+      code: `{"jsonrpc":"2.0","id":1,
+ "result":{"status":"Success","payment_preimage":"0x<preimage>"}}`,
     },
   },
   read: {
@@ -146,11 +164,20 @@ async function rpc(method: string, params: unknown) {
 }
 
 export async function ask(prompt: string, model = "auto"): Promise<string> {
-  const headers = { "content-type": "application/json", "idempotency-key": crypto.randomUUID() };
+  const headers = {
+    "content-type": "application/json",
+    "idempotency-key": crypto.randomUUID(),
+  };
   const body = JSON.stringify({ model, prompt });
 
-  const challenge = await fetch(\`\${SERVICE}/v1/chat\`, { method: "POST", headers, body });
-  if (challenge.status !== 402) throw new Error(\`Expected 402, got \${challenge.status}\`);
+  const challenge = await fetch(\`\${SERVICE}/v1/chat\`, {
+    method: "POST",
+    headers,
+    body,
+  });
+  if (challenge.status !== 402) {
+    throw new Error(\`Expected 402, got \${challenge.status}\`);
+  }
   const auth = challenge.headers.get("www-authenticate") ?? "";
   const token = /token="([0-9a-f]+)"/.exec(auth)?.[1];
   const invoice = /invoice="([^"]+)"/.exec(auth)?.[1];
@@ -159,11 +186,15 @@ export async function ask(prompt: string, model = "auto"): Promise<string> {
   const sent = await rpc("send_payment", { invoice, max_fee_rate: "0x96" });
   let payment = sent;
   for (let i = 0; i < 60 && payment.status !== "Success"; i += 1) {
-    if (payment.status === "Failed") throw new Error(payment.failed_error ?? "Payment failed");
+    if (payment.status === "Failed") {
+      throw new Error(payment.failed_error ?? "Payment failed");
+    }
     await new Promise((resolve) => setTimeout(resolve, 1000));
     payment = await rpc("get_payment", { payment_hash: sent.payment_hash });
   }
-  if (payment.status !== "Success") throw new Error(\`Not confirmed yet: keep \${token}\`);
+  if (payment.status !== "Success") {
+    throw new Error(\`Not confirmed yet: keep \${token}\`);
+  }
   const preimage = String(payment.payment_preimage).replace(/^0x/, "");
 
   const answer = await fetch(\`\${SERVICE}/v1/chat\`, {
@@ -185,8 +216,11 @@ console.log(await ask("Write a three-line summary of HTTP 402 Payment Required")
 export const cliExample = (base: string): string => `export PAYASYOUASK_SERVICE_URL=${base}
 export FIBER_RPC_URL=${FNN}
 
-pnpm --filter @payasyouask/agent-cli ask --max-ckb 5 "Explain HTTP 402 Payment Required in two sentences"
-echo "Write a haiku about channels" | pnpm --filter @payasyouask/agent-cli ask --json`;
+pnpm --filter @payasyouask/agent-cli ask --max-ckb 5 \\
+  "Explain HTTP 402 Payment Required in two sentences"
+
+echo "Write a haiku about channels" \\
+  | pnpm --filter @payasyouask/agent-cli ask --json`;
 
 export type Endpoint = {
   readonly method: "GET" | "POST";

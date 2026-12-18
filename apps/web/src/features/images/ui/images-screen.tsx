@@ -155,6 +155,7 @@ function statusKey(item: ImageItem): MessageKey {
 }
 
 const AUTO_RATIO = "auto";
+const DEFAULT_RATIO: ImageAspectRatio = "16:9";
 
 const RATIO_KEYS: Readonly<Record<ImageAspectRatio, MessageKey>> = {
   "1:1": "images.ratio.square",
@@ -172,7 +173,6 @@ function PriceChip({ quote }: { readonly quote: QuoteView }): JSX.Element {
         className={classNames(composer.price, quote.kind !== "loading" && composer.priceOff)}
         data-state={quote.kind}
       >
-        {quote.kind === "loading" && <Spinner size={12} />}
         {t(QUOTE_KEYS[quote.kind])}
       </p>
     );
@@ -292,7 +292,7 @@ export function ImagesScreen({
   const [handed] = useState(() => takeHandoff("images"));
   const [prompt, setPrompt] = useState(handed?.text ?? "");
   const [ratio, setRatio] = useState<ImageAspectRatio | typeof AUTO_RATIO>(
-    IMAGE_ASPECT_RATIOS.find((offered) => offered === handed?.aspectRatio) ?? AUTO_RATIO,
+    IMAGE_ASPECT_RATIOS.find((offered) => offered === handed?.aspectRatio) ?? DEFAULT_RATIO,
   );
   const { quote, funds } = state;
   const isVideo = quote.kind === "ready" && quote.quote.videoSeconds !== undefined;
@@ -354,7 +354,9 @@ export function ImagesScreen({
                 <div className={composer.senderTools}>
                   <div className={composer.senderPickers}>
                     {quote.kind === "loading" ? (
-                      <span className={composer.modelLoading} aria-hidden="true" />
+                      <span className={composer.modelLoading}>
+                        <Spinner size={18} />
+                      </span>
                     ) : null}
                     {quote.kind === "ready" && quote.quotes.length > 1 ? (
                       <MenuSelect

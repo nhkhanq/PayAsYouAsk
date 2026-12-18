@@ -103,7 +103,6 @@
 }
 
 .price[data-state="loading"] {
-  gap: 6px;
   color: var(--text-subtle);
 }
 
@@ -223,17 +222,9 @@
 }
 
 .modelLoading {
-  width: 5rem;
-  height: 24px;
-  border-radius: var(--radius-round);
-  background: var(--surface-sunken);
-  animation: model-loading 1.2s ease-in-out infinite alternate;
-}
-
-@keyframes model-loading {
-  to {
-    opacity: 0.4;
-  }
+  display: inline-flex;
+  padding-inline: var(--space-2);
+  color: var(--text-subtle);
 }
 
 /* A phone keeps one quiet row: menus shrink to fit, and the line below shows the price and a
