@@ -14,6 +14,7 @@ const MODEL = "test-model";
 
 const limits = (override: Partial<LedgerLimits> = {}): LedgerLimits => ({
   freeTriesPerDevicePerDay: 5,
+  freeTriesPerClientPerDay: 1000,
   freeTryDailyCap: 100,
   freeTryModel: MODEL,
   modelDailyCaps: new Map(),
@@ -52,6 +53,20 @@ describe("free tries", () => {
     const ledger = ledgerOf({ freeTriesPerDevicePerDay: 1 });
     expect(ledger.takeFreeTry("device-a", MODEL, NOON_MS)).toHaveProperty("ok");
     expect(ledger.takeFreeTry("device-b", MODEL, NOON_MS)).toHaveProperty("ok");
+  });
+
+  it("limits one client's free tries whatever device ids it sends, until UTC midnight", () => {
+    const ledger = ledgerOf({ freeTriesPerClientPerDay: 2 });
+    expect(ledger.takeFreeTry("device-a", MODEL, NOON_MS, "client-a")).toHaveProperty("ok");
+    expect(ledger.takeFreeTry("device-b", MODEL, NOON_MS, "client-a")).toHaveProperty("ok");
+    expect(ledger.takeFreeTry("device-c", MODEL, NOON_MS, "client-a")).toMatchObject({
+      refuse: "FREE_TRY_POOL_EXHAUSTED",
+    });
+    expect(ledger.takeFreeTry("device-c", MODEL, NOON_MS, "client-b")).toHaveProperty("ok");
+    ledger.refundFreeTry("device-b", MODEL, NOON_MS, "client-a");
+    expect(ledger.takeFreeTry("device-d", MODEL, NOON_MS, "client-a")).toHaveProperty("ok");
+    const tomorrowMs = NOON_MS + 86_400_000;
+    expect(ledger.takeFreeTry("device-e", MODEL, tomorrowMs, "client-a")).toHaveProperty("ok");
   });
 
   it("refuses another model than the free one and counts nothing", () => {

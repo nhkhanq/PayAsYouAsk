@@ -44,26 +44,84 @@ export function decodeEntities(text: string): string {
   });
 }
 
-const BLOCK_END =
-  /<\/?(?:p|div|br|li|ul|ol|h[1-6]|tr|table|section|article|header|footer|nav|main|aside|blockquote|pre|hr|dt|dd)\b[^>]*>/gi;
+const BLOCK_TAGS: ReadonlySet<string> = new Set(
+  (
+    "p div br li ul ol h1 h2 h3 h4 h5 h6 tr table section article header footer nav main aside " +
+    "blockquote pre hr dt dd"
+  ).split(" "),
+);
+const UNSEEN_TAGS: ReadonlySet<string> = new Set(
+  "script style noscript template svg head title".split(" "),
+);
+
+const TAG_NAME = /^<(\/?)([a-z][a-z0-9]*)/i;
+const TAG_NAME_MAX_CHARS = 32;
+
+// Same length as the text, so an index in one is an index in the other.
+const asciiLower = (text: string): string =>
+  text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
+/** Where `</name>` ends, searching from `from`; the end of the text when it never closes. */
+function closingTagEnd(html: string, lower: string, name: string, from: number): number {
+  const closer = `</${name}`;
+  for (let at = lower.indexOf(closer, from); at !== -1; at = lower.indexOf(closer, at + 1)) {
+    if (/[a-z0-9]/.test(lower.charAt(at + closer.length))) continue;
+    const end = html.indexOf(">", at);
+    return end === -1 ? html.length : end + 1;
+  }
+  return html.length;
+}
+
+/**
+ * The text between the tags, without the content of `unseen` ones. One pass: anyone can send the
+ * markup, and a pattern that looks ahead from every `<` takes hours on a few megabytes of them.
+ */
+export function textBetweenTags(html: string, unseen: ReadonlySet<string> = UNSEEN_TAGS): string {
+  const lower = asciiLower(html);
+  const parts: string[] = [];
+  let at = 0;
+  while (at < html.length) {
+    const open = html.indexOf("<", at);
+    if (open === -1) break;
+    parts.push(html.slice(at, open));
+    if (html.startsWith("<!--", open)) {
+      // From inside the opener: a browser takes `<!-->` for a whole comment.
+      const end = html.indexOf("-->", open + 2);
+      parts.push(" ");
+      at = end === -1 ? html.length : end + 3;
+      continue;
+    }
+    const close = html.indexOf(">", open);
+    if (close === -1) {
+      at = open;
+      break;
+    }
+    const [, slash, name = ""] = TAG_NAME.exec(lower.slice(open, open + TAG_NAME_MAX_CHARS)) ?? [];
+    parts.push(BLOCK_TAGS.has(name) ? "\n" : " ");
+    at = slash === "" && unseen.has(name) ? closingTagEnd(html, lower, name, close + 1) : close + 1;
+  }
+  parts.push(html.slice(at));
+  return parts.join("");
+}
+
+function titleOf(html: string): string | undefined {
+  const lower = asciiLower(html);
+  const open = lower.indexOf("<title");
+  const start = open === -1 ? -1 : html.indexOf(">", open);
+  const end = start === -1 ? -1 : lower.indexOf("</title", start);
+  if (end === -1) return undefined;
+  return (
+    decodeEntities(html.slice(start + 1, end))
+      .replace(/\s+/g, " ")
+      .trim() || undefined
+  );
+}
 
 export function htmlText(html: string): {
   readonly title: string | undefined;
   readonly text: string;
 } {
-  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html);
-  const title =
-    titleMatch?.[1] === undefined
-      ? undefined
-      : decodeEntities(titleMatch[1]).replace(/\s+/g, " ").trim() || undefined;
-  const text = decodeEntities(
-    html
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(/<(script|style|noscript|template|svg|head|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
-      .replace(BLOCK_END, "\n")
-      .replace(/<[^>]*>/g, " "),
-  );
-  return { title, text };
+  return { title: titleOf(html), text: decodeEntities(textBetweenTags(html)) };
 }
 
 const tidy = (text: string): string =>

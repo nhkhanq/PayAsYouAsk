@@ -1,6 +1,5 @@
 import { Sender } from "@ant-design/x";
 import {
-  formatCkb,
   formatUsdMicrosAsCents,
   isPromptWithinCap,
   PROMPT_MAX_BYTES,
@@ -26,6 +25,7 @@ import { documentPrompt } from "#src/shared/documents/document-prompt.ts";
 import { BRAND_NAME } from "#src/shared/i18n/brand.ts";
 import { useI18n } from "#src/shared/i18n/i18n-context.tsx";
 import { routeHref } from "#src/shared/routes.ts";
+import { BalanceLine } from "#src/shared/ui/balance-line.tsx";
 import composer from "#src/shared/ui/composer.module.css";
 import styles from "#src/features/chat/ui/chat-screen.module.css";
 import { MentionList, mentionOptions, withMention } from "#src/features/chat/ui/mention-list.tsx";
@@ -457,34 +457,38 @@ export function ChatScreen({
                       icon={<Icon name="plus" size={18} />}
                     />
                   </Dropdown>
-                  <ModeSelect opened={opened} own={own} />
-                  {quote.kind === "ready" && quote.quotes.length > 1 ? (
-                    <ModelSelect
-                      quote={quote}
-                      onChange={(model) => {
-                        session.selectModel(model);
-                      }}
-                    />
-                  ) : null}
-                  <PriceChip quote={quote} isDocument={isDocumentMode} />
-                  {isDocumentMode ? (
-                    <Tag
-                      closable
-                      color="cyan"
-                      icon={<Icon name="file" size={12} />}
-                      className={classNames(styles.docChip)}
-                      closeIcon={
-                        <span role="img" aria-label={t("chat.documentModeOff")}>
-                          <Icon name="close" size={12} />
-                        </span>
-                      }
-                      onClose={() => {
-                        setIsDocumentMode(false);
-                      }}
-                    >
-                      {t("chat.documentMode")}
-                    </Tag>
-                  ) : null}
+                  <div className={composer.senderPickers}>
+                    <ModeSelect opened={opened} own={own} />
+                    {quote.kind === "loading" ? (
+                      <span className={composer.modelLoading} aria-hidden="true" />
+                    ) : null}
+                    {quote.kind === "ready" && quote.quotes.length > 1 ? (
+                      <ModelSelect
+                        quote={quote}
+                        onChange={(model) => {
+                          session.selectModel(model);
+                        }}
+                      />
+                    ) : null}
+                    {isDocumentMode ? (
+                      <Tag
+                        closable
+                        color="cyan"
+                        icon={<Icon name="file" size={12} />}
+                        className={classNames(styles.docChip)}
+                        closeIcon={
+                          <span role="img" aria-label={t("chat.documentModeOff")}>
+                            <Icon name="close" size={12} />
+                          </span>
+                        }
+                        onClose={() => {
+                          setIsDocumentMode(false);
+                        }}
+                      >
+                        {t("chat.documentMode")}
+                      </Tag>
+                    ) : null}
+                  </div>
                 </div>
                 <components.SendButton
                   aria-label={t("chat.send")}
@@ -545,12 +549,12 @@ export function ChatScreen({
             {t("chat.withdrawing")}
           </p>
         ) : null}
-        {state.balanceShannons === undefined ? null : (
-          <p className={composer.balance} data-balance="">
-            <Icon name="wallet" size={14} />
-            {t("chat.balance", { amount: formatCkb(state.balanceShannons) })}
-          </p>
-        )}
+        <div className={composer.info}>
+          <PriceChip quote={quote} isDocument={isDocumentMode} />
+          {state.balanceShannons === undefined ? null : (
+            <BalanceLine shannons={state.balanceShannons} />
+          )}
+        </div>
       </div>
     </section>
   );

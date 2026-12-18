@@ -819,7 +819,7 @@ async function startImages(budget?: UsageLedger, moderation?: Moderation) {
     // 1 US cent per CKB, observed a millisecond ago: a reading from the future is stale.
     quotes: createQuoteBook({
       prices: PLACEHOLDER_IMAGE_QUOTE_TABLE,
-      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1 }),
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1_000 }),
       feeRatePpm: 100_000n,
       now: () => Date.now(),
       maxRateAgeMs: 120_000,
@@ -1200,6 +1200,7 @@ describe("free tries and daily caps", () => {
   const NOW_MS = Date.UTC(2026, 11, 7, 12);
   const limits = (override: Partial<LedgerLimits> = {}): LedgerLimits => ({
     freeTriesPerDevicePerDay: 5,
+    freeTriesPerClientPerDay: 1000,
     freeTryDailyCap: 100,
     freeTryModel: "test-model",
     modelDailyCaps: new Map(),
@@ -1692,7 +1693,10 @@ describe("response headers and cross-origin rules", () => {
         serveUse: echoUse,
         quotes: createQuoteBook({
           prices: PLACEHOLDER_QUOTE_TABLE,
-          rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1 }),
+          rate: () => ({
+            ckbRateMicroUsdCentsPerCkb: 1_000_000n,
+            observedAtMs: Date.now() - 1_000,
+          }),
           feeRatePpm: 100_000n,
           now: () => Date.now(),
           maxRateAgeMs: 120_000,
@@ -1782,6 +1786,7 @@ describe("credit routes", () => {
     const budget = createUsageLedger({
       limits: {
         freeTriesPerDevicePerDay: 5,
+        freeTriesPerClientPerDay: 1000,
         freeTryDailyCap: 100,
         freeTryModel: "test-model",
         modelDailyCaps: new Map(),
@@ -1794,7 +1799,7 @@ describe("credit routes", () => {
     });
     const quotes = createQuoteBook({
       prices: PLACEHOLDER_QUOTE_TABLE,
-      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1 }),
+      rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1_000 }),
       feeRatePpm: 100_000n,
       now: Date.now,
       maxRateAgeMs: 120_000,

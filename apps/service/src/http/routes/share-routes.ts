@@ -9,6 +9,7 @@ import {
   type ShareRefusalCode,
   type ShareStore,
 } from "#src/storage/share-store.ts";
+import { textBetweenTags } from "#src/tools/page-text.ts";
 
 // A page of up to 512 KiB, JSON-escaped.
 export const SHARE_BODY_MAX_BYTES = 2 * 1024 * 1024;
@@ -30,14 +31,11 @@ export const SHARE_REFUSAL_STATUS: Readonly<Record<ShareRefusalCode, number>> = 
   SHARE_STORE_FULL: 503,
 };
 
+const CODE_TAGS: ReadonlySet<string> = new Set(["script", "style"]);
+
 // Without markup, scripts or styles.
 export function visibleTextOf(html: string): string {
-  return html
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, PROMPT_MAX_BYTES);
+  return textBetweenTags(html, CODE_TAGS).replace(/\s+/g, " ").trim().slice(0, PROMPT_MAX_BYTES);
 }
 
 // A fixed label, so nobody takes a shared page for this site's own.
@@ -51,6 +49,11 @@ export function withShareLabel(html: string): string {
   return end === -1
     ? `${html}${SHARE_LABEL}`
     : `${html.slice(0, end)}${SHARE_LABEL}${html.slice(end)}`;
+}
+
+function shareRefused(code: ShareRefusalCode, logger: Logger): Reply {
+  logger.info("share refused", { code });
+  return { status: SHARE_REFUSAL_STATUS[code], body: { error: code } };
 }
 
 export function shareRoutes(
@@ -71,14 +74,15 @@ export function shareRoutes(
         ? (parsed as Record<string, unknown>).html
         : undefined;
     if (typeof html !== "string" || html.trim() === "") return bodyRefusal("BODY_INVALID");
+    // Before any work on the page: a client over its limit costs nothing more.
+    const client = clientOf(request, logger);
+    const early = shares.refusalOf(html, client);
+    if (early !== undefined) return shareRefused(early, logger);
     const text = visibleTextOf(html);
     const refused = text === "" ? undefined : await screenPrompt(text, logger);
     if (refused !== undefined) return refused;
-    const result = shares.put(html, clientOf(request, logger));
-    if ("refuse" in result) {
-      logger.info("share refused", { code: result.refuse });
-      return { status: SHARE_REFUSAL_STATUS[result.refuse], body: { error: result.refuse } };
-    }
+    const result = shares.put(html, client);
+    if ("refuse" in result) return shareRefused(result.refuse, logger);
     logger.info("app shared", { shareId: result.ok.id });
     return { status: 201, body: result.ok };
   };

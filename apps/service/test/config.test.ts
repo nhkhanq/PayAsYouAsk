@@ -262,6 +262,7 @@ describe("loadServiceConfig", () => {
     const { usageLimits, usageFile, usedTokensFile, operatorToken } = loadServiceConfig(fullEnv);
     expect(usageLimits).toMatchObject({
       freeTriesPerDevicePerDay: 5,
+      freeTriesPerClientPerDay: 50,
       freeTryDailyCap: 200,
       defaultModelDailyCap: 500,
       globalDailyCap: 1000,

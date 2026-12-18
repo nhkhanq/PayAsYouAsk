@@ -51,7 +51,7 @@ function routesOf(options: ServiceServerOptions): readonly Route[] {
   if (options.quotes !== undefined) routes.push(quotesRoute(options.quotes));
   if (options.channelRoutes !== undefined) routes.push(channelRoutesRoute(options.channelRoutes));
   if (options.operator !== undefined) routes.push(operatorRoute(options.operator, deps.now));
-  if (options.sync !== undefined) routes.push(syncRoute(options.sync));
+  if (options.sync !== undefined) routes.push(syncRoute(options.sync, deps));
   if (options.shares !== undefined) routes.push(shareRoutes(options.shares, deps));
   if (options.tools !== undefined) routes.push(toolRoutes(options.tools, deps));
   if (credit !== undefined) routes.push(creditRoutes(credit, deps));

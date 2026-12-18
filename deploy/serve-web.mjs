@@ -168,7 +168,9 @@ export function createWebServer({ dist: distDir, proxies, pages }) {
   };
 
   async function answer(req, res) {
-    const route = routes.find(({ prefix }) => req.url === prefix || req.url.startsWith(`${prefix}/`));
+    const route = routes.find(
+      ({ prefix }) => req.url === prefix || req.url.startsWith(`${prefix}/`),
+    );
     const retryAfter = (route?.limiter ?? pageLimiter)(clientAddress(req));
     if (retryAfter) return refuse(res, 429, { "retry-after": String(retryAfter) });
     if (Number(req.headers["content-length"] ?? 0) > BODY_MAX_BYTES) {

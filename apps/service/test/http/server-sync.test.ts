@@ -26,7 +26,12 @@ const UNUSED_NODE: InvoiceNode = {
 
 const ID = "a".repeat(64);
 const BYTES = new Uint8Array([1, 2, 3]);
-const LIMITS: SyncLimits = { maxBytes: 64, maxRecords: 2, writesPerHour: 3 };
+const LIMITS: SyncLimits = {
+  maxBytes: 64,
+  maxRecords: 2,
+  writesPerHour: 3,
+  newRecordsPerClientPerDay: 100,
+};
 
 describe("sync store", () => {
   it("keeps one version per record and refuses a write on a stale version", () => {
@@ -36,6 +41,17 @@ describe("sync store", () => {
     expect(store.put(ID, 0, BYTES, 1)).toEqual({ refuse: "SYNC_VERSION_CONFLICT", version: 1 });
     expect(store.put(ID, 1, new Uint8Array([9]), 2)).toEqual({ ok: { version: 2 } });
     expect(store.get(ID)).toEqual({ version: 2, bytes: new Uint8Array([9]) });
+  });
+
+  it("limits the new records of one client per day, never its writes to records it has", () => {
+    const limits = { ...LIMITS, maxRecords: 100, newRecordsPerClientPerDay: 1 };
+    const store = createSyncStore({ files: createMemorySyncFiles(), limits });
+    const other = "b".repeat(64);
+    expect(store.put(ID, 0, BYTES, 0, "client-a")).toHaveProperty("ok");
+    expect(store.put(other, 0, BYTES, 1, "client-a")).toEqual({ refuse: "SYNC_RATE_LIMITED" });
+    expect(store.put(ID, 1, BYTES, 2, "client-a")).toHaveProperty("ok");
+    expect(store.put(other, 0, BYTES, 3, "client-b")).toHaveProperty("ok");
+    expect(store.put("c".repeat(64), 0, BYTES, 86_400_000, "client-a")).toHaveProperty("ok");
   });
 
   it("limits writes per record per hour and the number of records", () => {
@@ -84,7 +100,7 @@ async function startSync() {
   const lines: string[] = [];
   const book = createQuoteBook({
     prices: PLACEHOLDER_QUOTE_TABLE,
-    rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1 }),
+    rate: () => ({ ckbRateMicroUsdCentsPerCkb: 1_000_000n, observedAtMs: Date.now() - 1_000 }),
     feeRatePpm: 0n,
     now: Date.now,
     maxRateAgeMs: 120_000,

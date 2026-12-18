@@ -1,5 +1,5 @@
 // Every address is checked before the charge and again at connection, against DNS rebinding.
-import { lookup as dnsLookup } from "node:dns/promises";
+import { Resolver } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -145,8 +145,21 @@ export function guardedLookup(resolve: ResolveAll): net.LookupFunction {
   return lookup as unknown as net.LookupFunction;
 }
 
-const systemResolve: ResolveAll = (hostname) =>
-  dnsLookup(hostname, { all: true, order: "verbatim" });
+const DNS_TIMEOUT_MS = 2000;
+const DNS_TRIES = 2;
+
+// Not `lookup`: it waits in the few threads every other name and file uses, so names that answer
+// slowly would hold up the whole service.
+const systemResolve: ResolveAll = async (hostname) => {
+  const resolver = new Resolver({ timeout: DNS_TIMEOUT_MS, tries: DNS_TRIES });
+  const [v4, v6] = await Promise.allSettled([
+    resolver.resolve4(hostname),
+    resolver.resolve6(hostname),
+  ]);
+  const of = (result: PromiseSettledResult<string[]>, family: number): ResolvedAddress[] =>
+    result.status === "fulfilled" ? result.value.map((address) => ({ address, family })) : [];
+  return [...of(v4, 4), ...of(v6, 6)];
+};
 
 function decoderFor(encoding: string | undefined): Transform | "identity" | undefined {
   const name = (encoding ?? "identity").trim().toLowerCase();

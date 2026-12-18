@@ -1,7 +1,7 @@
 export const en = {
   "app.skipToContent": "Skip to content",
   "app.backTo": "Back to {screen}",
-  "app.notice": "Testnet preview: never use real funds.",
+  "app.notice": "Testnet preview",
   "app.documentTitle": "{screen} - {brand}",
   "notFound.title": "Page not found",
   "notFound.body": "The address may be mistyped, or the page has moved.",
@@ -268,7 +268,6 @@ export const en = {
   "nav.agent": "Agent",
   "chat.auto": "Auto",
   "chat.autoHint": "Picks the cheapest model that fits; at most {cents}¢",
-  "chat.priceCompact": "{cents}¢",
   "chat.priceAutoShort": "Up to {cents}¢ a message",
   "chat.priceDocumentShort": "{cents}¢ a document",
   "chat.priceAutoDocumentShort": "Up to {cents}¢ a document",
@@ -347,6 +346,9 @@ export const en = {
   "images.price":
     "{model}: {cents}¢ ({ckb}) per image, plus a reseller fee of up to {fee}. Held in your " +
     "channel while it's made, charged only if delivered.",
+  "images.priceVideo":
+    "{model}: {cents}¢ ({ckb}) per video, plus a reseller fee of up to {fee}. Held in your " +
+    "channel while it's made, charged only if delivered.",
   "images.priceSimulated": "Simulated price",
   "images.priceLoading": "Getting the price…",
   "images.priceUnavailable": "Price unavailable right now. No image until it shows.",
@@ -354,7 +356,6 @@ export const en = {
   "images.send": "Make image",
   "images.checkAgain": "Check again",
   "images.gallery": "Your images",
-  "images.balance": "{amount} in your channel",
   "images.held": "{amount} held for an image, not spent",
   "images.state.paying": "Sending the payment…",
   "images.state.notYet": "Not sent yet: your wallet is getting ready. Nothing is held.",

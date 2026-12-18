@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { syncIdOfToken } from "@payasyouask/core";
 import { readBody } from "#src/http/read-request.ts";
 import { sendJson, SERVED } from "#src/http/replies.ts";
-import type { Route } from "#src/http/route.ts";
+import type { Route, RouteDeps } from "#src/http/route.ts";
 import type { Logger } from "#src/logging/logger.ts";
 import type { SyncStore } from "#src/storage/sync-store.ts";
 
@@ -22,6 +22,7 @@ async function answerSync(
   request: IncomingMessage,
   response: ServerResponse,
   logger: Logger,
+  client: string | undefined,
 ): Promise<void> {
   const token = SYNC_AUTH_PATTERN.exec(request.headers.authorization ?? "")?.[1];
   const id = token === undefined ? undefined : syncIdOfToken(token);
@@ -53,7 +54,7 @@ async function answerSync(
     sendJson(response, 400, { error: "SYNC_EMPTY" });
     return;
   }
-  const result = sync.store.put(id, Number(base), new Uint8Array(body), Date.now());
+  const result = sync.store.put(id, Number(base), new Uint8Array(body), Date.now(), client);
   if ("refuse" in result) {
     logger.info("sync refused", { code: result.refuse, record: id.slice(0, 8) });
     sendJson(response, SYNC_REFUSAL_STATUS[result.refuse], {
@@ -66,12 +67,12 @@ async function answerSync(
   sendJson(response, 200, { version: result.ok.version });
 }
 
-export function syncRoute(sync: SyncOptions): Route {
+export function syncRoute(sync: SyncOptions, { clientOf }: Pick<RouteDeps, "clientOf">): Route {
   return async ({ request, response, logger, path }) => {
     if (path !== "/v1/sync" || (request.method !== "GET" && request.method !== "PUT")) {
       return undefined;
     }
-    await answerSync(sync, request, response, logger);
+    await answerSync(sync, request, response, logger, clientOf(request, logger));
     return SERVED;
   };
 }

@@ -13,6 +13,7 @@ const c = (cents: bigint): bigint => cents * 10_000n;
 
 const limits = (override: Partial<LedgerLimits> = {}): LedgerLimits => ({
   freeTriesPerDevicePerDay: 5,
+  freeTriesPerClientPerDay: 1000,
   freeTryDailyCap: 100,
   freeTryModel: "test-model",
   modelDailyCaps: new Map(),

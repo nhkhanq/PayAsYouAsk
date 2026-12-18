@@ -72,9 +72,6 @@ export function PriceChip({
       data-document={document === undefined ? undefined : ""}
     >
       <span className={composer.priceValue}>{short()}</span>
-      <span className={composer.priceCompact} aria-hidden="true">
-        {t("chat.priceCompact", { cents })}
-      </span>
       <Popover label={t("chat.priceInfo")} icon="info" isIconOnly placement="up">
         <p>{t(isAuto ? "chat.priceAuto" : "chat.price", details)}</p>
         {document === undefined ? null : <p>{t("chat.priceDocument", details)}</p>}
@@ -182,7 +179,7 @@ export function ModeSelect({
         },
         ...own.map((workspace) => ({
           value: workspace.id,
-          label: <span className={styles.modeOption}>{workspace.name}</span>,
+          label: workspace.name,
         })),
       ]}
       onChange={(id: string) => {

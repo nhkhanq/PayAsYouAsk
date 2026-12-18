@@ -10,6 +10,7 @@ const NOON_MS = Date.UTC(2026, 11, 7, 12);
 const MODEL = "test-model";
 const limits: LedgerLimits = {
   freeTriesPerDevicePerDay: 5,
+  freeTriesPerClientPerDay: 1000,
   freeTryDailyCap: 100,
   freeTryModel: MODEL,
   modelDailyCaps: new Map(),

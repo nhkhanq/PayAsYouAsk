@@ -96,6 +96,7 @@ export type TakeFreeTry = (
     readonly bodyHash: string;
     readonly idempotencyKey: string | undefined;
     readonly shouldKeepNotFree: boolean;
+    readonly client: string | undefined;
   },
   response: ServerResponse,
   logger: Logger,
@@ -108,12 +109,13 @@ export function createTakeFreeTry(free: FreeTries, now: () => number): TakeFreeT
 
   const freeTry = async (
     deviceHash: string,
+    client: string | undefined,
     chatRequest: ChatRequest,
     response: ServerResponse,
     logger: Logger,
   ): Promise<FreeTryOutcome> => {
     const nowMs = now();
-    const taken = free.ledger.takeFreeTry(deviceHash, chatRequest.model, nowMs);
+    const taken = free.ledger.takeFreeTry(deviceHash, chatRequest.model, nowMs, client);
     if ("wait" in taken) return waitReply(taken.wait);
     if ("refuse" in taken) {
       const { refuse, resumesAtMs } = taken;
@@ -133,7 +135,8 @@ export function createTakeFreeTry(free: FreeTries, now: () => number): TakeFreeT
       return SERVED;
     } catch (error) {
       // Given back only when nothing was sent: part of an answer already cost a provider call.
-      if (!stream.hasBegun()) free.ledger.refundFreeTry(deviceHash, chatRequest.model, nowMs);
+      if (!stream.hasBegun())
+        free.ledger.refundFreeTry(deviceHash, chatRequest.model, nowMs, client);
       return answerFailed(error, stream, logger, FREE_UNAVAILABLE_MESSAGE);
     }
   };
@@ -144,9 +147,9 @@ export function createTakeFreeTry(free: FreeTries, now: () => number): TakeFreeT
       return Promise.resolve(bodyRefusal("FREE_TRY_DEVICE_INVALID"));
     }
     const deviceHash = hashDevice(free.deviceKey, deviceId);
-    const { bodyHash, idempotencyKey, shouldKeepNotFree } = request;
+    const { bodyHash, idempotencyKey, shouldKeepNotFree, client } = request;
     if (idempotencyKey === undefined) {
-      return freeTry(deviceHash, chatRequest, response, logger);
+      return freeTry(deviceHash, client, chatRequest, response, logger);
     }
     // Scoped to the device, so one device's key never replays another device's answer.
     const replayKey = `${deviceHash}:${idempotencyKey}`;
@@ -175,7 +178,7 @@ export function createTakeFreeTry(free: FreeTries, now: () => number): TakeFreeT
     const forget = (): void => {
       freeTryReplays.delete(replayKey);
     };
-    freeTry(deviceHash, chatRequest, response, logger).then(
+    freeTry(deviceHash, client, chatRequest, response, logger).then(
       (result) => {
         const isServed = "sent" in result && result.isServed;
         if (!isServed && !(shouldKeepNotFree && "payInstead" in result)) forget();

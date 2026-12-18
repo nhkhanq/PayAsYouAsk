@@ -149,9 +149,7 @@ describe("app shell", () => {
   it("shows the preview notice that it runs on testnet and takes no real funds", async () => {
     openAddress("/chat");
     await render(<App />);
-    expect(container.querySelector("[role=note]")?.textContent).toBe(
-      "Testnet preview: never use real funds.",
-    );
+    expect(container.querySelector("[role=note]")?.textContent).toBe("Testnet preview");
   });
 });
 

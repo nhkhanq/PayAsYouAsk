@@ -335,7 +335,6 @@ export function AppShell({
           }}
         />
         <p className={styles.notice} role="note">
-          <Icon name="flask" size={14} />
           {t("app.notice")}
         </p>
       </Layout.Sider>
@@ -369,7 +368,6 @@ export function AppShell({
       ) : null}
       <Layout className={classNames(styles.body)}>
         <p className={classNames(styles.notice, styles.topNotice)} role="note">
-          <Icon name="flask" size={14} />
           {t("app.notice")}
         </p>
         <header className={styles.header}>

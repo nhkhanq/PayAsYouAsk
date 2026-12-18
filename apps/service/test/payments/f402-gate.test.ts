@@ -468,6 +468,7 @@ describe("createF402Gate authorize", () => {
 describe("daily caps", () => {
   const capLimits = (cap: number): LedgerLimits => ({
     freeTriesPerDevicePerDay: 5,
+    freeTriesPerClientPerDay: 1000,
     freeTryDailyCap: 100,
     freeTryModel: MODEL,
     modelDailyCaps: new Map(),

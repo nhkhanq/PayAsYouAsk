@@ -14,6 +14,7 @@ const LIMITS: ShareLimits = {
   maxBytes: 100,
   ttlMs: 1000,
   maxShares: 3,
+  maxTotalBytes: 1000,
   perClientPerHour: 2,
 };
 
@@ -73,6 +74,16 @@ describe("share store", () => {
     expect(store.put("4", "c")).toEqual({ refuse: "SHARE_STORE_FULL" });
     clock.nowMs = 1000;
     expect("ok" in store.put("4", "c")).toBe(true);
+  });
+
+  it("refuses a page that would take all pages together above the total size", () => {
+    const { clock, store } = storeAt(0, { ...LIMITS, maxTotalBytes: 150, perClientPerHour: 100 });
+    expect(store.put("a".repeat(100), "c")).toHaveProperty("ok");
+    expect(store.refusalOf("b".repeat(51), "c")).toBe("SHARE_STORE_FULL");
+    expect(store.put("b".repeat(51), "c")).toEqual({ refuse: "SHARE_STORE_FULL" });
+    expect(store.put("b".repeat(50), "c")).toHaveProperty("ok");
+    clock.nowMs = 1000;
+    expect(store.put("c".repeat(100), "c")).toHaveProperty("ok");
   });
 
   it("loads unexpired pages saved by an earlier run and drops expired ones", () => {
